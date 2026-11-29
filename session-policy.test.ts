@@ -165,7 +165,6 @@ describe("session context rules", () => {
       skills: {
         mode: "allow",
         names: [
-          "project-folders",
           "markdown-pro",
           "bb-cli",
           "env-catalog",
@@ -321,7 +320,7 @@ describe("session context rules", () => {
     ).toEqual({
       skills: {
         mode: "allow",
-        names: ["project-folders", "markdown-pro", "bb-cli", "env-catalog"],
+        names: ["markdown-pro", "bb-cli", "env-catalog"],
       },
       bbPlugins: { mode: "deny", names: ["my-posts", "image-studio"] },
       mcpServers: { mode: "deny", names: ["discord-web"] },

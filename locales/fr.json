@@ -485,5 +485,7 @@
   "Подключаются в чатах этого места и вложенных разделов, а в других проектах и разделах выключены, и выбрать их там нельзя.": "Chargées dans les discussions d'ici et des sections imbriquées ; désactivées ailleurs, où on ne peut pas les choisir.",
   "Привязаны выше: {names}": "Liées plus haut : {names}",
   "Имя навыка": "Nom de la compétence",
-  "Привязать навык": "Lier la compétence"
+  "Привязать навык": "Lier la compétence",
+  "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.": "Règles permanentes de cet endroit : routage des modèles, délégation, manière de travailler. Elles sont ajoutées à la fin de AGENTS.md (et de CLAUDE.md s’il existe) et s’appliquent aussi bien dans BB que dans le terminal de cette machine.",
+  "Сбросить шаблоны": "Réinitialiser les modèles"
 }

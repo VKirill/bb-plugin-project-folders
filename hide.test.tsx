@@ -29,7 +29,11 @@ it("old saved preferences keep working and do not show hidden items", () => {
 it("leaves hidden projects and sections out of the tree, hides from the menu, and shows them dimmed on request", async () => {
   const saved: Array<{ key: string; style: unknown }> = [];
   let prefs = structuredClone(defaultPrefs);
-  const items: Record<string, unknown> = { "p:p2": { hidden: true }, "f:f1": { hidden: true } };
+  const items: Record<string, unknown> = {
+    "p:p2": { hidden: true },
+    "f:f1": { hidden: true },
+    "p:proj_deleted": { hidden: true },
+  };
   const rpc = {
     list: () => ({ folders, roots, bindings: {}, errors: [] }),
     prefs_get: () => ({ prefs, items, stored: true }),
@@ -45,5 +49,22 @@ it("leaves hidden projects and sections out of the tree, hides from the menu, an
   fireEvent.contextMenu(view.getByText("Code"));
   fireEvent.click(await view.findByRole("menuitem", { name: /Hide from the tree/ }));
   await waitFor(() => expect(saved).toEqual([{ key: "f:f2", style: { hidden: true } }]));
+  view.lifecycle.unmount();
+});
+
+it("renders existing hidden items in settings with a one-line Show button and omits deleted orphans", async () => {
+  const rpc = {
+    list: () => ({ folders, roots, bindings: {}, errors: [] }),
+    prefs_get: () => ({ prefs: defaultPrefs, items: {}, stored: true }),
+    item_style_save: () => ({ ok: true }),
+  };
+  const view = renderSlot(app.settingsSections[0]!, {}, { rpc });
+  await view.findByText("LP sandbox rules");
+  await waitFor(() => {
+    expect(view.queryByText("p:proj_deleted")).toBeNull();
+    const buttons = view.getAllByRole("button", { name: /Show in the tree/ });
+    expect(buttons).toHaveLength(3);
+    expect(buttons.every((b) => b.classList.contains("pf-hidden-show"))).toBe(true);
+  });
   view.lifecycle.unmount();
 });

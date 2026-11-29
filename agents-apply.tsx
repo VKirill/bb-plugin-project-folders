@@ -62,6 +62,8 @@ export function AgentsRulesEditor() {
     custom: string;
     customTarget: "file" | "session" | "both";
     startup: string;
+    defaultTemplate?: string;
+    defaultProjectTemplate?: string;
   } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -92,7 +94,16 @@ export function AgentsRulesEditor() {
     setBusy(true);
     setError("");
     try {
-      setConfig(await rpc.call("agents_config_save", config));
+      setConfig(
+        await rpc.call("agents_config_save", {
+          autoCreate: config.autoCreate,
+          template: config.template,
+          projectTemplate: config.projectTemplate,
+          custom: config.custom,
+          customTarget: config.customTarget,
+          startup: config.startup,
+        }),
+      );
       setDirty(false);
       setSaved(true);
     } catch (e) {
@@ -106,6 +117,13 @@ export function AgentsRulesEditor() {
     setDirty(true);
     setSaved(false);
   };
+  const hasDefaults =
+    config.defaultTemplate !== undefined &&
+    config.defaultProjectTemplate !== undefined;
+  const templatesDiffer =
+    hasDefaults &&
+    (config.template !== config.defaultTemplate ||
+      config.projectTemplate !== config.defaultProjectTemplate);
   return (
     <div className="pf-agents-editor">
       <label className="pf-agents-toggle">
@@ -144,7 +162,7 @@ export function AgentsRulesEditor() {
           {t("Свои правила")}
           <Help
             text={t(
-              "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. «В файл» дописывает их в конец AGENTS.md и CLAUDE.md — они действуют и в консоли на машине. «В сессии BB» ничего не пишет на диск: текст попадает в инструкции агента, запущенного из BB, и действует весь разговор.",
+              "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.",
             )}
           />
         </span>
@@ -158,23 +176,6 @@ export function AgentsRulesEditor() {
           onChange={(e) => patch({ custom: e.target.value })}
         />
       </div>
-      <label className="pf-agents-target">
-        {t("Куда применять")}
-        <select
-          className="pf-select"
-          disabled={busy}
-          value={config.customTarget}
-          onChange={(e) =>
-            patch({
-              customTarget: e.target.value as typeof config.customTarget,
-            })
-          }
-        >
-          <option value="file">{t("В файл")}</option>
-          <option value="session">{t("В сессии BB")}</option>
-          <option value="both">{t("И туда и туда")}</option>
-        </select>
-      </label>
       <div className="pf-agents-field">
         <span className="pf-agents-label">
           {t("Стартовое поручение")}
@@ -204,6 +205,21 @@ export function AgentsRulesEditor() {
           <Icon name={saved && !dirty ? "CircleCheck" : "Settings"} />
           {saved && !dirty ? t("Сохранено") : t("Сохранить")}
         </Button>
+        {hasDefaults && (
+          <Button
+            variant="outline"
+            disabled={busy || !templatesDiffer}
+            onClick={() =>
+              patch({
+                projectTemplate: config.defaultProjectTemplate!,
+                template: config.defaultTemplate!,
+              })
+            }
+          >
+            <Icon name="RotateCcw" />
+            {t("Сбросить шаблоны")}
+          </Button>
+        )}
         <AgentsApply />
       </div>
       {error && (
@@ -268,56 +284,31 @@ export function RuleFields({
   );
   const extras = (
     <div className="pf-agents-extra">
-      <div className="pf-agents-field">
-        <div className="pf-agents-labelrow">
-          <span className="pf-agents-label">
-            {t("Свои правила")}
-            <Help
-              text={t(
-                "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. «В файл» дописывает их в конец AGENTS.md и CLAUDE.md — они действуют и в консоли на машине. «В сессии BB» ничего не пишет на диск: текст попадает в инструкции агента, запущенного из BB, и действует весь разговор.",
-              )}
-            />
-          </span>
-          {draft.mode === "manual" ? (
-            <span className="pf-agents-target pf-agents-fixed">
-              {t("Куда применять")}: {t("только в сессии BB")}
+      {draft.mode !== "manual" && (
+        <div className="pf-agents-field">
+          <div className="pf-agents-labelrow">
+            <span className="pf-agents-label">
+              {t("Свои правила")}
               <Help
                 text={t(
-                  "В режиме «Свой файл» плагин не пишет в файлы, поэтому свои правила действуют только в сессиях, запущенных из BB.",
+                  "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.",
                 )}
               />
             </span>
-          ) : (
-            <label className="pf-agents-target">
-              {t("Куда применять")}
-              <select
-                className="pf-select"
-                value={draft.customTarget}
-                onChange={(e) =>
-                  onChange({
-                    customTarget: e.target.value as RuleDraft["customTarget"],
-                  })
-                }
-              >
-                <option value="file">{t("В файл")}</option>
-                <option value="session">{t("В сессии BB")}</option>
-                <option value="both">{t("В файл и в сессию BB")}</option>
-              </select>
-            </label>
-          )}
+          </div>
+          <textarea
+            className="pf-rules pf-rules-grow"
+            rows={2}
+            dir="ltr"
+            aria-label={t("Свои правила")}
+            placeholder={t(
+              "Например: отвечай по-русски, коммиты — по Conventional Commits",
+            )}
+            value={draft.custom}
+            onChange={(e) => onChange({ custom: e.target.value })}
+          />
         </div>
-        <textarea
-          className="pf-rules pf-rules-grow"
-          rows={2}
-          dir="ltr"
-          aria-label={t("Свои правила")}
-          placeholder={t(
-            "Например: отвечай по-русски, коммиты — по Conventional Commits",
-          )}
-          value={draft.custom}
-          onChange={(e) => onChange({ custom: e.target.value })}
-        />
-      </div>
+      )}
       <div className="pf-agents-field">
         <span className="pf-agents-label">
           {t("Стартовое поручение")}

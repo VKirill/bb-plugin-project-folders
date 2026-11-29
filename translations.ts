@@ -194,6 +194,7 @@ export const english = {
   "Этот раздел живёт на устройстве": "This section lives on the device",
   "Выберите это устройство или создайте раздел на нужном сервере.":
     "Pick that device for the chat, or create a section on the target server.",
+  "Сбросить шаблоны": "Reset templates",
   "Свои правила": "Custom rules",
   "Куда применять": "Where it applies",
   "В файл": "Into the file",
@@ -201,6 +202,8 @@ export const english = {
   "И туда и туда": "Both",
   "В файл и в сессию BB": "Into file and BB sessions",
   "Стартовое поручение": "Startup instruction",
+  "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.":
+    "Standing rules for this place: model routing, delegation, how work is done. Appended to the end of AGENTS.md (and an existing CLAUDE.md), so they apply both in BB and in a terminal on that machine.",
   "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. «В файл» дописывает их в конец AGENTS.md и CLAUDE.md — они действуют и в консоли на машине. «В сессии BB» ничего не пишет на диск: текст попадает в инструкции агента, запущенного из BB, и действует весь разговор.":
     "Standing rules for this place: model routing, delegation, how work is done. “Into the file” appends them to the end of AGENTS.md and CLAUDE.md, so they also apply in a terminal on that machine. “Into BB sessions” writes nothing to disk: the text goes into the instructions of an agent started from BB and holds for the whole conversation.",
   "Одноразовый текст: дописывается к первому сообщению нового чата в этой папке — например «запусти скилл и пришли текущие задачи». В файлы не пишется, в следующих ходах не участвует и в инструкциях сессии не висит.":

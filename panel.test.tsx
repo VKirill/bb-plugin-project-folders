@@ -34,18 +34,37 @@ const rpc = {
   archive_list: () => ({ archives: [] }),
 };
 
-it("renders the management page as a sidebar tree with a settings pane", async () => {
+const expandProject = (
+  view: Pick<ReturnType<typeof renderSlot>, "getByRole">,
+  name = "Project",
+) => fireEvent.click(view.getByRole("button", { name, expanded: false }));
+
+it("renders the management page as a sidebar tree with projects collapsed by default", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
   expect(view.baseElement.querySelector(".pf-layout")).toBeTruthy();
   expect(view.baseElement.querySelector(".pf-side .pf-side-row")).toBeTruthy();
   expect(view.baseElement.textContent).toContain("Settings");
+  expect(view.queryByText("Section")).toBeNull();
+  expandProject(view);
+  expect(view.getByText("Section")).toBeTruthy();
+  view.lifecycle.unmount();
+});
+
+it("auto-expands the project when opened by a section deep link", async () => {
+  const view = renderSlot(app.navPanels[0]!, { subPath: "select/p1/f1" }, { rpc });
+  const side = (await view.findByRole("complementary")) as HTMLElement;
+  await within(side).findByText("Section");
+  expect(
+    within(side).getByRole("button", { name: "Project", expanded: true }),
+  ).toBeTruthy();
   view.lifecycle.unmount();
 });
 
 it("shows the selected section details with allowed actions", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  expandProject(view);
   view.getByText("Section").click();
   await view.findByDisplayValue("/work/Section");
   expect(view.baseElement.textContent).toContain("New section");
@@ -68,6 +87,7 @@ it("switches the section card between rules, provider and session blocks", async
     },
   );
   await view.findByText("Project");
+  expandProject(view);
   view.getByText("Section").click();
   await view.findByDisplayValue("/work/Section");
   const nav = view.getByRole("tablist", { name: "Place settings" });
@@ -113,6 +133,7 @@ it("shows one project entry even when the project has copies on several devices"
   expect(
     view.baseElement.querySelectorAll(".pf-side .pf-side-project"),
   ).toHaveLength(1);
+  expandProject(view);
   // Sections of every device stay visible under the single project entry.
   expect(view.baseElement.textContent).toContain("Section");
   expect(view.baseElement.textContent).toContain("Server");
@@ -380,6 +401,7 @@ it("loads AGENTS.md and CLAUDE.md in the rules dialog Own file tab", async () =>
     },
   );
   await view.findByText("Project");
+  expandProject(view);
   const rowMore = await view.findByRole("button", { name: "Actions: Section" });
   fireEvent.pointerDown(rowMore, { button: 0, ctrlKey: false, pointerType: "mouse" });
   fireEvent.click(await view.findByRole("menuitem", { name: "Rules" }));
@@ -567,7 +589,7 @@ it("adopts an existing folder instead of moving the files", async () => {
   view.lifecycle.unmount();
 });
 
-it("saves custom rules for BB sessions and a startup instruction", async () => {
+it("saves custom rules to AGENTS.md and a startup instruction without a session-target picker", async () => {
   const saves: { customTarget?: string; startup?: string }[] = [];
   const view = renderSlot(
     app.navPanels[0]!,
@@ -585,7 +607,7 @@ it("saves custom rules for BB sessions and a startup instruction", async () => {
             template: "",
             projectTemplate: "",
             custom: "",
-            customTarget: "session" as const,
+            customTarget: "file" as const,
             startup: "",
             suggestedSection: "",
             suggestedProject: "",
@@ -598,9 +620,11 @@ it("saves custom rules for BB sessions and a startup instruction", async () => {
     },
   );
   await view.findByText("Project");
+  expandProject(view);
   view.getByText("Section").click();
   const rules = await view.findByRole("textbox", { name: /Custom rules/ });
   const startup = view.getByRole("textbox", { name: /Startup instruction/ });
+  expect(view.queryByLabelText(/Where it applies/)).toBeNull();
   // Both fields sit outside the mode tabs and explain themselves.
   expect(
     view.getAllByRole("button", { name: /Standing rules for this place/ }),
@@ -610,10 +634,29 @@ it("saves custom rules for BB sessions and a startup instruction", async () => {
   view.getByRole("button", { name: /^Save$/ }).click();
   await waitFor(() => expect(saves).toHaveLength(1));
   expect(saves[0]).toMatchObject({
-    customTarget: "session",
+    customTarget: "file",
     startup: "Run the tasks skill",
     custom: "Ads go to the agency",
   });
+  view.lifecycle.unmount();
+});
+
+it("formats export errors with errorText and strips raw pf-error markers", async () => {
+  const rawErr =
+    'thr_abc123: Error: The device is offline.\n\u2063pf-error:{"id":"srv_export_waiting","params":{}}';
+  const view = renderSlot(
+    app.navPanels[0]!,
+    { subPath: "" },
+    {
+      rpc: {
+        ...rpc,
+        list: () => ({ ...rpc.list(), errors: [rawErr] }),
+      },
+    },
+  );
+  const alert = await view.findByText(/thr_abc123:/);
+  expect(alert.getAttribute("role")).toBe("alert");
+  expect(alert.textContent).not.toContain("pf-error:");
   view.lifecycle.unmount();
 });
 
@@ -634,6 +677,7 @@ it("lists the plugin settings sections in the tree sidebar and opens them", asyn
   await view.findByRole("textbox", { name: "New project starting folder" });
   fireEvent.click(view.getByRole("button", { name: "Section archive" }));
   await view.findByText("Archive is empty");
+  expandProject(view);
   view.getByText("Section").click();
   await view.findByDisplayValue("/work/Section");
   expect(
@@ -684,6 +728,8 @@ it("offers Rules on a third-level section and not on a group", async () => {
       },
     },
   );
+  await view.findByText("Project");
+  expandProject(view);
   await view.findByText("L3");
   view.getByText("L3").click();
   await view.findByDisplayValue("/work/a/b/c");
@@ -722,6 +768,8 @@ it("shows a group as a folderless card with group actions", async () => {
       },
     },
   );
+  await view.findByText("Project");
+  expandProject(view);
   await view.findByText("VK bot");
   view.getByText("Apps").click();
   await view.findByText(/creates no folder/);
@@ -926,6 +974,7 @@ it("shows a repo icon left of new-chat only when repoUrl is set", async () => {
 it("keeps appearance, rules, change path and move to group on the Actions menu", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  expandProject(view);
   const rowMore = await view.findByRole("button", { name: "Actions: Section" });
   fireEvent.pointerDown(rowMore, { button: 0, ctrlKey: false, pointerType: "mouse" });
   expect(await view.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
@@ -987,6 +1036,7 @@ it("marks unread section chats read from the Panel Actions menu", async () => {
     },
   );
   await view.findByText("Project");
+  expandProject(view);
   const rowMore = await view.findByRole("button", { name: "Actions: Section" });
   fireEvent.pointerDown(rowMore, {
     button: 0,

@@ -485,5 +485,7 @@
   "Подключаются в чатах этого места и вложенных разделов, а в других проектах и разделах выключены, и выбрать их там нельзя.": "Carregadas nos chats daqui e das seções aninhadas; desligadas em outros projetos e seções, onde não podem ser escolhidas.",
   "Привязаны выше: {names}": "Vinculadas acima: {names}",
   "Имя навыка": "Nome da habilidade",
-  "Привязать навык": "Vincular habilidade"
+  "Привязать навык": "Vincular habilidade",
+  "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.": "Regras permanentes deste lugar: roteamento de modelos, delegação, forma de trabalhar. São acrescentadas ao final de AGENTS.md (e de CLAUDE.md se existir), valendo tanto no BB quanto no terminal dessa máquina.",
+  "Сбросить шаблоны": "Redefinir modelos"
 }

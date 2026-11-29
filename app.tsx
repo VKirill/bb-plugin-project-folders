@@ -3565,6 +3565,15 @@ function Panel({ subPath }: PluginNavPanelProps) {
         : (folderId ?? null),
     );
   }, [action, projectId, folderId]);
+  // Expand the project when management opens directly on one of its sections.
+  useEffect(() => {
+    if (action !== "select" || !projectId || !folderId || folderId.startsWith("root:"))
+      return;
+    const projRoot = data.roots.find((r) => r.projectId === projectId);
+    if (!projRoot) return;
+    const rootKey = `${projRoot.projectId}|${projRoot.hostId}`;
+    setSideClosed((old) => (old[rootKey] === false ? old : { ...old, [rootKey]: false }));
+  }, [action, projectId, folderId, data.roots]);
   const machineName = (hostId: string) =>
     data.machines.find((m) => m.id === hostId)?.name ?? hostId;
   const projectCopies = (projectId: string) =>
@@ -3675,7 +3684,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
     const children = data.folders.filter(
       (c) => c.projectId === f.projectId && c.parentId === (root ? null : f.id),
     );
-    const open = !sideClosed[key];
+    const open = root ? sideClosed[key] === false : !sideClosed[key];
     const level = root ? 0 : levelOf(f);
     const group = !root && isGroupFolder(f);
     const target = { projectId: f.projectId, folderId: root ? null : f.id };
@@ -5084,11 +5093,18 @@ function Panel({ subPath }: PluginNavPanelProps) {
               archive={<ArchiveList bare />}
             />
           )}
-          {[error, ...data.errors].filter(Boolean).map((e, i) => (
-            <p className="text-destructive" role="alert" key={i}>
-              {e}
-            </p>
-          ))}
+          {[error, ...data.errors].filter(Boolean).map((e, i) => {
+            const sep = e.indexOf(": ");
+            const text =
+              sep > 0 && /^thr_[\w-]+$/.test(e.slice(0, sep))
+                ? `${e.slice(0, sep)}: ${errorText(e.slice(sep + 2))}`
+                : errorText(e);
+            return (
+              <p className="text-destructive" role="alert" key={i}>
+                {text}
+              </p>
+            );
+          })}
         </main>
       </div>
       <MoveDialog

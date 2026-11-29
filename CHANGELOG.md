@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.14 — Zero prompt noise, universal rules, collapsed management tree, cleaner export errors and CLI
+
+- **No text injected into thread system prompts.** Removed the `.bb/chats/<id>/{artifacts,notes,tmp}` supporting-files prompt block and session-only custom-rule injection from `bb.agents.configure`. The plugin now attaches only its optional `project-folders` skill (which can also be toggled in Session context). Chat history exports no longer create empty `artifacts/`, `notes/`, and `tmp/` subdirectories.
+- **Custom rules always write to `AGENTS.md`.** Removed the “Where it applies / Into BB sessions” channel selector; custom rules are written to `AGENTS.md` (and an existing `CLAUDE.md`) and hidden in Own file mode where the user manages the file directly.
+- **Universal default templates, auto-create off by default, and Reset templates.** Replaced the built-in project and section `AGENTS.md` templates with concise, tool-agnostic guidelines free of Git/service assumptions and cross-thread restrictions, turned `AGENTS.md` auto-creation off by default, and added a **Reset templates** button in plugin settings.
+- **Projects start collapsed on the management page.** The **Projects** tree on the management page now opens with projects folded by default and automatically expands the project when opened via a section deep link.
+- **No more false export errors and raw `pf-error:` markers.** Non-actionable export outcomes (`srv_chat_no_workspace`, `srv_chat_not_in_tree`) are no longer persisted into the `exports` table (stale rows are purged automatically on list), and real export errors are formatted through `errorText()` in the UI language.
+- **Fixed Hidden projects & sections layout.** Styled `.pf-hidden-list` and `.pf-hidden-show` so the Eye icon and “Show in the tree” label stay on a single line, and omitted deleted project/section orphans from the list.
+- **Expanded CLI and streamlined `project-folders` skill.** Added `list --project <id>`, `rename`, `group-create`, `group-delete`, `reparent`, and `rules apply` to `bb project-folders`, and reorganized `skills/project-folders/` into a compact `SKILL.md` with focused `references/`.
+
 ## 0.8.13 — Errors people can read; a new folder is the one you choose
 
 - **Every error now says what happened, where and what to do, in the interface language.** About 190 messages from projects, sections, archives, moves, chat filing, backups and the device's disk were rewritten: they name the project, section, device, chat or folder involved and the next step. They are shown in all 11 UI languages instead of English, without the `experimental_PluginRpcCallError:` prefix. Example: “The folder … is already connected as the project “Мои проекты”. Choose another folder (for example, create a subfolder like “…/My projects/New project”) or open that project.”

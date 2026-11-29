@@ -173,6 +173,38 @@ describe("project folder boundaries", () => {
             String(w.path).startsWith("/work/.bb/chats/t1/"),
         ),
       ).toBe(true);
+      expect(
+        h.writes.some((w) => /\/(artifacts|notes|tmp)$/.test(String(w.path))),
+      ).toBe(false);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("does not persist non-actionable export errors (no workspace or outside section tree)", async () => {
+    const h = await setup();
+    try {
+      h.harness.inspection.sdk.stub("threads.get", async ({ threadId }) =>
+        makeThreadResponse({
+          id: threadId,
+          projectId: "p1",
+          environmentId: threadId === "t_unstarted" ? null : "e_outside",
+        }),
+      );
+      h.harness.inspection.sdk.stub("environments.get", async () => ({
+        projectId: "p1",
+        hostId: "h1",
+        path: "/somewhere/else",
+      }));
+      await expect(
+        h.harness.behavior.callRpc("sync", { threadId: "t_unstarted" }),
+      ).rejects.toThrow(/srv_chat_no_workspace/);
+      await expect(
+        h.harness.behavior.callRpc("sync", { threadId: "t_outside" }),
+      ).rejects.toThrow(/srv_chat_not_in_tree/);
+      const listed = (await h.harness.behavior.callRpc("list", null)) as {
+        errors: string[];
+      };
+      expect(listed.errors).toEqual([]);
     } finally {
       await h.harness.lifecycle.dispose();
     }
@@ -574,6 +606,7 @@ describe("groups", () => {
     const h = await setup();
     const call = h.harness.behavior.callRpc;
     try {
+      await setAgents(h, { agents_auto_create: true });
       const group = (await call("group_create", {
         projectId: "p1",
         folderId: null,
@@ -668,10 +701,37 @@ describe("AGENTS.md template", () => {
       relativePath: name.toLowerCase(),
     });
 
+  it("keeps autoCreate off by default and ships universal, tool-agnostic default templates", async () => {
+    const h = await setup();
+    try {
+      const config = (await h.harness.behavior.callRpc("agents_config", null)) as {
+        autoCreate: boolean;
+        template: string;
+        projectTemplate: string;
+        defaultTemplate?: string;
+        defaultProjectTemplate?: string;
+      };
+      expect(config.autoCreate).toBe(false);
+      expect(config.defaultProjectTemplate).toBe(config.projectTemplate);
+      expect(config.defaultTemplate).toBe(config.template);
+      expect(config.projectTemplate.toLowerCase()).not.toContain("git");
+      expect(config.projectTemplate.toLowerCase()).not.toContain(
+        "not instructions",
+      );
+      await createSection(h, "Quiet");
+      expect(agentsWrites(h)).toHaveLength(0);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("seeds a new section with the managed template block", async () => {
     const h = await setup();
     try {
-      await setAgents(h, { agents_template: "Тише едешь." });
+      await setAgents(h, {
+        agents_auto_create: true,
+        agents_template: "Тише едешь.",
+      });
       await createSection(h, "Alpha");
       const agents = agentsWrites(h);
       expect(agents).toHaveLength(1);
@@ -757,7 +817,7 @@ describe("AGENTS.md template", () => {
     }
   });
 
-  it("keeps session-only custom rules out of the files and puts them in the instructions", async () => {
+  it("always writes custom rules to AGENTS.md and never injects them into session instructions", async () => {
     const h = await setup();
     try {
       const section = (await createSection(h, "Ads")) as { id: string };
@@ -770,29 +830,19 @@ describe("AGENTS.md template", () => {
         custom: "Рекламные задачи делегируй в Агентство.",
         customTarget: "session",
       });
-      // Nothing about those rules reaches AGENTS.md or CLAUDE.md.
+      // Legacy customTarget="session" still writes to AGENTS.md and never injects into system instructions.
       expect(
         h.writes
           .slice(before)
           .some((w) => String(w.content ?? "").includes("Агентство")),
-      ).toBe(false);
+      ).toBe(true);
       const resolved = await h.harness.behavior.resolveAgentConfiguration(
         makePluginAgentConfigurationContext({
           host: { id: "h1", name: "Mac" },
           environment: { path: "/work/ads" },
         }),
       );
-      expect(resolved.instructions).toContain(
-        "Рекламные задачи делегируй в Агентство.",
-      );
-      // A chat in another folder of the project does not inherit it upwards.
-      const other = await h.harness.behavior.resolveAgentConfiguration(
-        makePluginAgentConfigurationContext({
-          host: { id: "h1", name: "Mac" },
-          environment: { path: "/work" },
-        }),
-      );
-      expect(other.instructions ?? "").not.toContain("Агентство");
+      expect(resolved.instructions).toBeNull();
     } finally {
       await h.harness.lifecycle.dispose();
     }
@@ -821,13 +871,13 @@ describe("AGENTS.md template", () => {
           environment: { path: "/work/docs" },
         }),
       );
-      expect(resolved.instructions ?? "").not.toContain("по-русски");
+      expect(resolved.instructions).toBeNull();
     } finally {
       await h.harness.lifecycle.dispose();
     }
   });
 
-  it("sends plugin-wide rules to sessions when the settings say so", async () => {
+  it("writes plugin-wide custom rules to AGENTS.md on apply and never into session instructions", async () => {
     const h = await setup();
     try {
       await h.harness.behavior.callRpc("agents_config_save", {
@@ -839,23 +889,19 @@ describe("AGENTS.md template", () => {
         startup: "",
       });
       const before = h.writes.length;
-      const applied = (await h.harness.behavior.callRpc(
-        "agents_apply",
-        null,
-      )) as { updated: number };
-      void applied;
+      await h.harness.behavior.callRpc("agents_apply", null);
       expect(
         h.writes
           .slice(before)
           .some((w) => String(w.content ?? "").includes("Отвечай по-русски.")),
-      ).toBe(false);
+      ).toBe(true);
       const resolved = await h.harness.behavior.resolveAgentConfiguration(
         makePluginAgentConfigurationContext({
           host: { id: "h1", name: "Mac" },
           environment: { path: "/work" },
         }),
       );
-      expect(resolved.instructions).toContain("Отвечай по-русски.");
+      expect(resolved.instructions).toBeNull();
     } finally {
       await h.harness.lifecycle.dispose();
     }
@@ -990,7 +1036,10 @@ describe("AGENTS.md template", () => {
   it("seeds subsections from a custom section template at any depth", async () => {
     const h = await setup();
     try {
-      await setAgents(h, { agents_template: "Общий шаблон" });
+      await setAgents(h, {
+        agents_auto_create: true,
+        agents_template: "Общий шаблон",
+      });
       const l1 = (await createSection(h, "L1")) as { id: string };
       await h.harness.behavior.callRpc("rules_settings_save", {
         projectId: "p1",
@@ -1166,7 +1215,10 @@ describe("AGENTS.md template", () => {
     const h = await setup();
     const call = h.harness.behavior.callRpc;
     try {
-      await setAgents(h, { agents_template: "Шаблон разделов" });
+      await setAgents(h, {
+        agents_auto_create: true,
+        agents_template: "Шаблон разделов",
+      });
       const l1 = (await createSection(h, "L1")) as { id: string };
       const l2 = (await call("create", {
         projectId: "p1",
@@ -1287,6 +1339,7 @@ describe("AGENTS.md template", () => {
     const h = await setup();
     try {
       await setAgents(h, {
+        agents_auto_create: true,
         agents_custom: "Глобальное индивидуальное правило",
       });
       await createSection(h, "Eta");
@@ -1433,6 +1486,7 @@ describe("AGENTS.md template", () => {
     const h = await setup();
     try {
       await setAgents(h, {
+        agents_auto_create: true,
         agents_template: "Общий шаблон разделов",
         agents_project_template: "Общий шаблон проектов",
       });
@@ -1489,7 +1543,10 @@ describe("AGENTS.md template", () => {
   it("inherits individual custom rules into the managed block", async () => {
     const h = await setup();
     try {
-      await setAgents(h, { agents_template: "Общий шаблон" });
+      await setAgents(h, {
+        agents_auto_create: true,
+        agents_template: "Общий шаблон",
+      });
       await h.harness.behavior.callRpc("rules_settings_save", {
         projectId: "p1",
         folderId: null,
@@ -1717,6 +1774,7 @@ describe("multi-device working copies", () => {
       };
       expect(list.roots).toHaveLength(1);
       expect(list.machines.map((m) => m.name)).toEqual(["Mac Mini", "OVH"]);
+      await setAgents(h, { agents_auto_create: true });
       await h.harness.behavior.callRpc("copy_add", {
         projectId: "p1",
         hostId: "h2",
@@ -2445,7 +2503,7 @@ describe("rules from the CLI", () => {
       expect(saved.mode).toBe("custom");
       expect(saved.template).toContain("Restart the service");
       expect(saved.startup).toBe("Tell me the bot status first.");
-      expect(saved.customTarget).toBe("session");
+      expect(saved.customTarget).toBe("file");
       // The card reads the same record.
       const shown = JSON.parse(
         (await run(["rules", "show", "p1", section.id, "--json"])).stdout ??
@@ -2496,6 +2554,87 @@ describe("rules from the CLI", () => {
       const bad = await run(["rules", "set", "p1", "-", "--mode", "loud"]);
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr).toContain("default, custom or own-file");
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("applies managed rule templates via rules apply", async () => {
+    const h = await setup();
+    try {
+      await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "Docs",
+      });
+      const res = await h.harness.behavior.runCli(["rules", "apply", "--json"]);
+      expect(res.exitCode).toBe(0);
+      const out = JSON.parse(res.stdout ?? "{}");
+      expect(out.updated).toBeGreaterThanOrEqual(1);
+      expect(out.failed).toBe(0);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+});
+
+describe("tree CLI commands", () => {
+  it("filters list by --project and manages groups, rename, and reparent", async () => {
+    const h = await setup();
+    try {
+      h.harness.inspection.sdk.stub("projects.list", async () => [
+        root,
+        {
+          id: "p2",
+          name: "Other",
+          kind: "standard",
+          sources: [{ type: "local_path", hostId: "h1", path: "/other" }],
+        },
+      ]);
+      const run = (argv: string[]) => h.harness.behavior.runCli(argv);
+      const sec1 = JSON.parse(
+        (await run(["create", "p1", "-", "App", "app", "--json"])).stdout ??
+          "{}",
+      );
+      await run(["create", "p2", "-", "Site", "site", "--json"]);
+
+      const filtered = JSON.parse(
+        (await run(["list", "--project", "p1", "--json"])).stdout ?? "{}",
+      );
+      expect(filtered.roots.map((r: { projectId: string }) => r.projectId)).toEqual(["p1"]);
+      expect(filtered.folders.map((f: { id: string }) => f.id)).toEqual([sec1.id]);
+
+      const missingProject = await run(["list", "--project", "--json"]);
+      expect(missingProject.exitCode).toBe(1);
+
+      const grp = JSON.parse(
+        (await run(["group-create", "p1", "-", "Core", "--json"])).stdout ??
+          "{}",
+      );
+      expect(grp.kind).toBe("group");
+      expect(grp.name).toBe("Core");
+
+      const reparented = await run(["reparent", sec1.id, grp.id, "--json"]);
+      expect(reparented.exitCode).toBe(0);
+
+      const renamed = await run(["rename", sec1.id, "Backend", "--json"]);
+      expect(renamed.exitCode).toBe(0);
+
+      const after = JSON.parse(
+        (await run(["list", "--project", "p1", "--json"])).stdout ?? "{}",
+      );
+      const updatedSec = after.folders.find(
+        (f: { id: string }) => f.id === sec1.id,
+      );
+      expect(updatedSec.name).toBe("Backend");
+      expect(updatedSec.parentId).toBe(grp.id);
+
+      // Move back to project root so the group becomes empty and can be deleted.
+      expect((await run(["reparent", sec1.id, "-", "--json"])).exitCode).toBe(0);
+      expect((await run(["group-delete", grp.id, "--json"])).exitCode).toBe(0);
+
+      const badRename = await run(["rename", "missing-id", "Nope", "--json"]);
+      expect(badRename.exitCode).toBe(1);
     } finally {
       await h.harness.lifecycle.dispose();
     }

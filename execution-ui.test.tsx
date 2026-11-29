@@ -308,6 +308,7 @@ it("starts a section chat on the home host when the pinned machine has no folder
 it("shows a section where its unpinned model comes from", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   // The card opens on Rules; provider defaults live on their own tab.
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
@@ -322,6 +323,7 @@ it("shows a section where its unpinned model comes from", async () => {
 it("pins an agent on the section and saves it", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   // The card opens on Rules; provider defaults live on their own tab.
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
@@ -350,6 +352,7 @@ it("pins an agent on the section and saves it", async () => {
 it("hides as-in-BB on environment and machine when nothing above pins them", async () => {
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -396,6 +399,7 @@ it("pins an isolated worktree on the section and shows the inherited origin when
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -456,6 +460,7 @@ it("pins a machine on the section and shows the inherited origin when off", asyn
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -514,6 +519,7 @@ it("labels a pin outside the offered list with its BB name", async () => {
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -543,6 +549,7 @@ it("labels an unknown pin as unknown machine", async () => {
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -580,6 +587,7 @@ it("seeds an offered host when the inherited pin is outside the list", async () 
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
   await view.findByText("Provider, model and agent");
@@ -623,6 +631,7 @@ it("offers the CLI Agents plugin when agents are not available", async () => {
     },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   // The card opens on Rules; provider defaults live on their own tab.
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
@@ -640,6 +649,7 @@ it("never sends a switched-off group as undefined", async () => {
   // refused the whole save.
   const view = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc });
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   // The card opens on Rules; provider defaults live on their own tab.
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));
@@ -688,6 +698,7 @@ it("does not argue with the picker about a service tier it dropped", async () =>
     { rpc: withTier },
   );
   await view.findByText("Project");
+  fireEvent.click(view.getByRole("button", { name: "Project", expanded: false }));
   view.getByText("Section").click();
   // The card opens on Rules; provider defaults live on their own tab.
   fireEvent.click(await view.findByRole("tab", { name: "Provider" }));

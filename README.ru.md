@@ -154,7 +154,7 @@ bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
 
 Чаты из проекта или раздела сохраняют параметры сессии и service tier, выбранные в штатном редакторе BB. Наличие переключателей параметров зависит от версии BB и провайдера; на старых версиях BB создание чатов без этих параметров продолжает работать.
 
-Каждый чат, запущенный из BB, получает короткие инструкции: отчёты складывать в `.bb/chats/<id чата>/artifacts/`, заметки в `notes/`, временные файлы в `tmp/`, не трогать выгруженные `thread.json` и `history/` и читать применимые `AGENTS.md`, включая родительские папки.
+Плагин не добавляет текстовых врезок в системное сообщение старта треда: постоянные правила проекта и раздела («Шаблон» и «Свои правила») записываются в `AGENTS.md` на диске, а «Стартовое поручение» при необходимости дописывается один раз к первому сообщению нового чата.
 
 ## Родной экран нового чата BB
 
@@ -366,9 +366,6 @@ bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
     thread.json
     history/index.json
     history/<снимок>/page-00000.json
-    artifacts/     отчёты и результаты
-    notes/         рабочие заметки и передача дел
-    tmp/           временные файлы
 ```
 
 Основное хранилище чатов — BB. Автовыгрузка истории работает в сохраняемой фоновой очереди после создания чата, завершённых ходов и архивирования. Повторные события объединяются за 2 секунды; одновременно выгружается один чат, с интервалом не менее 30 секунд между автовыгрузками одного чата. После ошибки повтор выполняется через минуту. Неизменившиеся снимки пропускаются; ручной sync всегда полностью пересобирает выгрузку. История запрашивается по 20 сегментов с паузой между страницами, а индекс публикуется только после записи всего снимка. Изменившаяся история пока требует полного обхода: формат инкрементального архива не вводился. Вложения остаются в BB, поэтому выгрузка не заменяет полную резервную копию. Скрытые папки может отслеживать Git — добавьте правила игнорирования, прежде чем делиться репозиторием.
@@ -376,17 +373,28 @@ bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
 ## Команды
 
 ```sh
-bb project-folders list
+bb project-folders list [--project <project-id>]
 bb project-folders create <project-id> <parent-id-or-dash> <name> <relative-path> [host-id]
+bb project-folders rename <folder-id> <name>
+bb project-folders group-create <project-id> <parent-id-or-dash> <name> [host-id]
+bb project-folders group-delete <folder-id>
+bb project-folders reparent <folder-id> <parent-id-or-dash>
 bb project-folders move-section <folder-id> <absolute-path>
+bb project-folders rules show|set <project-id> <folder-id-or-dash> [flags]
+bb project-folders rules apply
 bb project-folders place-chat <thread-id> <project-id> <folder-id-or-dash>
 bb project-folders unplace-chat <thread-id>
 bb project-folders move-chat <thread-id> <project-id> <folder-id-or-dash> <host-id>
 bb project-folders archive <folder-id>
+bb project-folders remove-section <folder-id> archive|unbind|purge
 bb project-folders archives
-bb project-folders restore <archive-id>
+bb project-folders restore <archive-id|file> [--merge]
+bb project-folders backup [--out file]
 bb project-folders copy-add <project-id> <host-id> <path>
 bb project-folders copy-remove <project-id> <host-id>
+bb project-folders path-set <folder-id> <host-id> <path>
+bb project-folders path-remove <folder-id> <host-id>
+bb project-folders home-set <folder-id> <host-id>
 bb project-folders delete-project <project-id> keep|archive
 bb project-folders sync <thread-id>
 ```

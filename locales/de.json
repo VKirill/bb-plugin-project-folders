@@ -485,5 +485,7 @@
   "Подключаются в чатах этого места и вложенных разделов, а в других проектах и разделах выключены, и выбрать их там нельзя.": "Werden in Chats hier und in verschachtelten Abschnitten geladen; in anderen Projekten und Abschnitten aus und dort nicht wählbar.",
   "Привязаны выше: {names}": "Oben gebunden: {names}",
   "Имя навыка": "Skill-Name",
-  "Привязать навык": "Skill binden"
+  "Привязать навык": "Skill binden",
+  "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.": "Dauerhafte Regeln für diesen Ort: Modell-Routing, Delegation, Arbeitsweise. Sie werden ans Ende von AGENTS.md (und einer vorhandenen CLAUDE.md) angehängt und gelten sowohl in BB als auch im Terminal auf diesem Gerät.",
+  "Сбросить шаблоны": "Vorlagen zurücksetzen"
 }

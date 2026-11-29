@@ -46,7 +46,7 @@ export const REQUIRED_SESSION_ITEMS = {
     "aif-chat",
     "lane-pilot",
   ],
-  skills: ["project-folders", "markdown-pro", "bb-cli", "env-catalog"],
+  skills: ["markdown-pro", "bb-cli", "env-catalog"],
   mcpServers: ["bb-bridge"],
 } as const satisfies Partial<Record<SessionPolicyGroup, readonly string[]>>;
 

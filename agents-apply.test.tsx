@@ -94,3 +94,42 @@ it("shows rpc failures instead of a fake success", async () => {
   expect(view.baseElement.textContent).not.toContain("Updated:");
   view.lifecycle.unmount();
 });
+
+it("resets customized templates back to the built-in defaults", async () => {
+  const saved: Record<string, unknown>[] = [];
+  const view = renderSlot(
+    app.settingsSections[0]!,
+    {},
+    {
+      rpc: {
+        agents_config: () => ({
+          ...agentsConfig(),
+          projectTemplate: "Old project rules",
+          template: "Old section rules",
+          defaultProjectTemplate: "# Fresh project rules",
+          defaultTemplate: "# Fresh section rules",
+        }),
+        agents_config_save: (input: Record<string, unknown>) => {
+          saved.push(input);
+          return {
+            ...input,
+            defaultProjectTemplate: "# Fresh project rules",
+            defaultTemplate: "# Fresh section rules",
+          };
+        },
+      },
+    },
+  );
+  await openRules(view);
+  const reset = await view.findByRole("button", { name: /Reset templates/ });
+  fireEvent.click(reset);
+  expect(view.getByDisplayValue("# Fresh project rules")).toBeTruthy();
+  expect(view.getByDisplayValue("# Fresh section rules")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: /^Save$/ }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({
+    projectTemplate: "# Fresh project rules",
+    template: "# Fresh section rules",
+  });
+  view.lifecycle.unmount();
+});

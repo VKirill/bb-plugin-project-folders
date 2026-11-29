@@ -364,45 +364,63 @@ function HiddenList() {
   const rpc = useRpc<typeof rpcContract>();
   const { items, saveItem } = usePrefs();
   const [names, setNames] = useState<Record<string, string>>({});
+  const [loaded, setLoaded] = useState(false);
   const keys = Object.keys(items).filter((key) => items[key]?.hidden);
   useEffect(() => {
-    if (!keys.length) return;
+    if (!keys.length) {
+      setLoaded(true);
+      return;
+    }
+    let live = true;
     rpc.call("list").then(
       (d) => {
+        if (!live) return;
         const projects = new Map(d.roots.map((r) => [r.projectId, r.name]));
         const out: Record<string, string> = {};
         for (const r of d.roots) out[`p:${r.projectId}`] = r.name;
         for (const f of d.folders)
           out[`f:${f.id}`] = `${projects.get(f.projectId) ?? ""} / ${f.name}`;
         setNames(out);
+        setLoaded(true);
       },
       () => undefined,
     );
+    return () => {
+      live = false;
+    };
   }, [rpc, keys.join("|")]);
+  const visibleKeys = loaded
+    ? keys.filter((key) => Object.hasOwn(names, key))
+    : keys;
   return (
     <div className="pf-hidden-list" data-testid="pf-hidden-list">
-      <div className="text-xs font-medium">{t("Скрытые проекты и разделы")}</div>
-      {keys.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("Ничего не скрыто")}</p>
+      <div className="pf-hidden-title">{t("Скрытые проекты и разделы")}</div>
+      {visibleKeys.length === 0 ? (
+        <p className="pf-hidden-empty">{t("Ничего не скрыто")}</p>
       ) : (
-        <ul className="space-y-1">
-          {keys.map((key) => (
-            <li key={key} className="flex items-center justify-between gap-2 text-sm">
-              <span>{names[key] ?? key}</span>
-              <button
-                type="button"
-                className="pf-link"
-                onClick={() =>
-                  void saveItem(key, { ...items[key], hidden: undefined }).catch(
-                    () => undefined,
-                  )
-                }
-              >
-                <Icon name="Eye" />
-                {t("Показать в дереве")}
-              </button>
-            </li>
-          ))}
+        <ul className="pf-hidden-items">
+          {visibleKeys.map((key) => {
+            const label = names[key] ?? key;
+            return (
+              <li key={key} className="pf-hidden-row">
+                <span className="pf-hidden-name" title={label}>
+                  {label}
+                </span>
+                <button
+                  type="button"
+                  className="pf-hidden-show"
+                  onClick={() =>
+                    void saveItem(key, { ...items[key], hidden: undefined }).catch(
+                      () => undefined,
+                    )
+                  }
+                >
+                  <Icon name="Eye" />
+                  <span>{t("Показать в дереве")}</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

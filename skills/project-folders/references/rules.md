@@ -34,12 +34,13 @@ templates.
 - The managed block sits at the **end** of `AGENTS.md` between
   `<!-- bb-project-folders:agents:start -->` and `:end`. Everything above the
   markers belongs to the user and is never touched.
-- `CLAUDE.md` of a project root becomes a one-line bridge (`@AGENTS.md`), so
-  Claude Code reads the same rules.
-- Custom rules have a target: `file` writes them into `AGENTS.md`/`CLAUDE.md`
-  (terminal agents read them too), `session` passes them only to agents started
-  from BB and writes nothing to disk, `both` does both. Choose `session` for
-  routing and delegation talk that has no business in a repository.
+- The plugin does not create `CLAUDE.md` (Claude Code 2.1.277+ reads `AGENTS.md`
+  directly). If a `CLAUDE.md` already exists, custom rules targeting `file` or
+  `both` are synchronized into its bottom custom block as well.
+- Custom rules are appended to the bottom of `AGENTS.md` (and synchronized into
+  an existing `CLAUDE.md`) between `<!-- bb-project-folders:custom:start -->`
+  and `:end`. They apply to both BB chats and terminal agents; the plugin never
+  injects them into the thread system prompt.
 - The startup instruction is a one-shot line added to the first message of
   every new chat in that place. It never lands in a file and never repeats.
 
@@ -68,10 +69,13 @@ bb project-folders rules set <project-id> <folder-id> \
 bb project-folders rules set <project-id> - \
   --mode custom --template "<markdown>" --sections-template "<markdown>" --json
 
-# Rules for BB sessions only, plus a startup instruction.
+# Add custom rules (written to AGENTS.md) and a one-shot startup instruction.
 bb project-folders rules set <project-id> <folder-id> \
-  --custom "Ask the owner before deploying." --target session \
+  --custom "Ask the owner before deploying." \
   --startup "Report the service status first." --json
+
+# Re-stamp managed blocks across all eligible projects and sections (skips own-file).
+bb project-folders rules apply --json
 ```
 
 Flags that are not passed keep their current value, so a second call can add a

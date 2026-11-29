@@ -73,19 +73,22 @@ it("reproduces P0: with stored mode manual, editing custom rules or startup show
   await view.findAllByText("Project");
   view.getAllByText("Project")[0].click();
 
-  // Find the custom rules textarea and change it
-  const customInput = await view.findByRole("textbox", {
-    name: "Custom rules",
+  // In Own file (manual) mode, Custom rules is hidden because the plugin does not edit AGENTS.md.
+  expect(view.queryByRole("textbox", { name: "Custom rules" })).toBeNull();
+
+  // Find the startup instruction textarea and change it
+  const startupInput = await view.findByRole("textbox", {
+    name: "Startup instruction",
   });
-  expect((customInput as HTMLTextAreaElement).value).toBe("initial custom");
+  expect((startupInput as HTMLTextAreaElement).value).toBe("initial startup");
 
   // In stored manual mode before editing, save bar should not be visible
   expect(
     view.queryByRole("button", { name: "Save", exact: true }),
   ).toBeNull();
 
-  // Edit custom rules
-  fireEvent.change(customInput, { target: { value: "edited custom rules" } });
+  // Edit startup instruction
+  fireEvent.change(startupInput, { target: { value: "edited startup" } });
 
   // Save button should now appear in the save bar
   const saveBtn = await view.findByRole("button", {
@@ -100,8 +103,7 @@ it("reproduces P0: with stored mode manual, editing custom rules or startup show
   await waitFor(() => expect(settingsSaves).toHaveLength(1));
   expect(settingsSaves[0]).toMatchObject({
     mode: "manual",
-    custom: "edited custom rules",
-    startup: "initial startup",
+    startup: "edited startup",
   });
 
   view.lifecycle.unmount();
