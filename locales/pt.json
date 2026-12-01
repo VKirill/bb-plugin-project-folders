@@ -502,5 +502,7 @@
   "Правила шаблона": "Regras do modelo",
   "Сбросить к стандарту": "Redefinir para o padrão",
   "Применить к существующим": "Aplicar aos existentes",
-  "пропущено": "ignorados"
+  "пропущено": "ignorados",
+  "Стиль": "Estilo",
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Ícone, cor e preenchimento individuais para este projeto ou seção. Ative a cascata para que as seções filhas herdem a cor."
 }

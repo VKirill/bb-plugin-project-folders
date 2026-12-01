@@ -502,5 +502,7 @@
   "Правила шаблона": "Vorlagenregeln",
   "Сбросить к стандарту": "Auf Standard zurücksetzen",
   "Применить к существующим": "Auf bestehende anwenden",
-  "пропущено": "übersprungen"
+  "пропущено": "übersprungen",
+  "Стиль": "Stil",
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Individuelles Symbol, Farbe und Füllung für dieses Projekt oder diesen Bereich. Kaskade aktivieren, damit Unterbereiche die Farbe erben."
 }

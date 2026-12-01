@@ -17,6 +17,7 @@ import {
 import {
   AppearanceDialog,
   Glyph,
+  ItemStyleEditor,
   rowDecoration,
   useFolderLook,
 } from "./appearance";
@@ -3411,7 +3412,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
   const [cardRuleError, setCardRuleError] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailsPane, setDetailsPane] = useState<
-    "rules" | "execution" | "session"
+    "rules" | "execution" | "session" | "style"
   >("rules");
   /** Settings section shown while no project or section is selected. */
   const [settingsView, setSettingsView] = useState<SettingsSection>("list");
@@ -4790,47 +4791,67 @@ function Panel({ subPath }: PluginNavPanelProps) {
               )}
             </div>
           )}
-          {selRulesAllowed && (
+          {sel && (
             <div
               className="pf-tabs pf-details-nav pf-tabs-underline"
               role="tablist"
               aria-label={t("Настройки места")}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailsPane === "rules"}
-                className={
-                  "pf-tab" + (detailsPane === "rules" ? " pf-selected" : "")
-                }
-                onClick={() => setDetailsPane("rules")}
-              >
-                {t("Правила")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailsPane === "execution"}
-                className={
-                  "pf-tab" + (detailsPane === "execution" ? " pf-selected" : "")
-                }
-                onClick={() => setDetailsPane("execution")}
-              >
-                {t("Провайдер")}
-              </button>
-              {sessionPolicyAvailable && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={detailsPane === "session"}
-                  className={
-                    "pf-tab" + (detailsPane === "session" ? " pf-selected" : "")
-                  }
-                  onClick={() => setDetailsPane("session")}
-                >
-                  {t("Контекст сессии")}
-                </button>
+              {selRulesAllowed && (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={detailsPane === "rules"}
+                    className={
+                      "pf-tab" + (detailsPane === "rules" ? " pf-selected" : "")
+                    }
+                    onClick={() => setDetailsPane("rules")}
+                  >
+                    {t("Правила")}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={detailsPane === "execution"}
+                    className={
+                      "pf-tab" +
+                      (detailsPane === "execution" ? " pf-selected" : "")
+                    }
+                    onClick={() => setDetailsPane("execution")}
+                  >
+                    {t("Провайдер")}
+                  </button>
+                  {sessionPolicyAvailable && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={detailsPane === "session"}
+                      className={
+                        "pf-tab" +
+                        (detailsPane === "session" ? " pf-selected" : "")
+                      }
+                      onClick={() => setDetailsPane("session")}
+                    >
+                      {t("Контекст сессии")}
+                    </button>
+                  )}
+                </>
               )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailsPane === "style" || !selRulesAllowed}
+                className={
+                  "pf-tab" +
+                  (detailsPane === "style" || !selRulesAllowed
+                    ? " pf-selected"
+                    : "")
+                }
+                onClick={() => setDetailsPane("style")}
+              >
+                {t("Стиль")}
+              </button>
             </div>
           )}
           {selRulesAllowed && detailsPane === "rules" && (
@@ -4960,6 +4981,26 @@ function Panel({ subPath }: PluginNavPanelProps) {
                 />
               </div>
             )}
+          {sel && (detailsPane === "style" || !selRulesAllowed) && (
+            <div className="pf-agents-rule">
+              <h3>
+                {t("Оформление")}
+                <Help
+                  text={t(
+                    "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.",
+                  )}
+                />
+              </h3>
+              <ItemStyleEditor
+                target={{
+                  projectId: sel.projectId,
+                  folder: selRoot ? null : sel,
+                  name: sel.name,
+                }}
+                folders={data.folders}
+              />
+            </div>
+          )}
         </section>
       );
   if (action === "chat")

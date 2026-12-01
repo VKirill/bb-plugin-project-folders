@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- **Inline Style tab (`Стиль`) in project, section, and group details**: set custom icons, emoji, custom hex colors, row fill, and cascade inheritance directly alongside Rules / Provider / Session Context tabs.
+
 ## 0.8.17
 
 - Added  to the default standardized  template.
