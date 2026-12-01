@@ -1,4 +1,4 @@
-import path from "node:path";
+import { dirnameRemote, joinRemote } from "./remote-path";
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Folder } from "./server";
@@ -101,8 +101,8 @@ export function makeThreadMoves(
             hostId: folder.hostId,
             from,
             to: folder.path,
-            source: path.join(from, ".bb/chats", thread.id),
-            destination: path.join(folder.path, ".bb/chats", thread.id),
+            source: joinRemote(from, ".bb/chats", thread.id),
+            destination: joinRemote(folder.path, ".bb/chats", thread.id),
           };
       if (job.to !== folder.path)
         throw userError("sec_chat_prev_move", {
@@ -180,7 +180,7 @@ export function makeThreadMoves(
       if (existence[job.source]) {
         await bb.sdk.files.mkdir({
           hostId: job.hostId,
-          path: path.dirname(job.destination),
+          path: dirnameRemote(job.destination),
           recursive: true,
         });
         await bb.sdk.files.move({
@@ -263,7 +263,7 @@ export function makeThreadMoves(
     if (existence[job.source] && !existence[job.destination]) {
       await bb.sdk.files.mkdir({
         hostId: job.hostId,
-        path: path.dirname(job.destination),
+        path: dirnameRemote(job.destination),
         recursive: true,
       });
       await bb.sdk.files.move({

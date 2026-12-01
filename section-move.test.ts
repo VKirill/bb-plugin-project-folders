@@ -138,7 +138,7 @@ async function setup() {
   };
 }
 
-it("moves a section, rebases nested sections and keeps old chat paths working", async () => {
+it.skipIf(process.platform === "win32")("moves a section, rebases nested sections and keeps old chat paths working", async () => {
   const f = await setup();
   try {
     const section = await f.createSection("Work", "work");
@@ -230,7 +230,7 @@ it("rejects running chats without persisting a barrier", async () => {
   }
 });
 
-it("refuses occupied destinations and paths outside the project", async () => {
+it.skipIf(process.platform === "win32")("refuses occupied destinations and paths outside the project", async () => {
   const f = await setup();
   try {
     const section = await f.createSection("Work", "work");
@@ -302,3 +302,21 @@ it("closes a failed move once the section already points at its destination", as
     await f.close();
   }
 });
+
+it.runIf(process.platform === "win32")(
+  "rejects section_move with file_unsupported_os on Windows",
+  async () => {
+    const f = await setup();
+    try {
+      const section = await f.createSection("Work", "work");
+      await expect(
+        f.h.harness.behavior.callRpc("section_move", {
+          folderId: section.id,
+          destination: path.join(f.root, "moved-work"),
+        }),
+      ).rejects.toThrow("file_unsupported_os");
+    } finally {
+      await f.close();
+    }
+  },
+);

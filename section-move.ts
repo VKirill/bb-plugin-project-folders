@@ -1,9 +1,8 @@
 import { listAll } from "./list-all";
-import path from "node:path";
+import { resolveRemote, withinRemote as within } from "./remote-path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Folder } from "./server";
 import { moveHostContract } from "./move-contract";
-import { within } from "./move-files";
 import { userError } from "./user-error";
 
 type SectionMove = {
@@ -66,7 +65,7 @@ export function makeSectionMoves(
         throw userError("sec_project_moving", { section: folder.name });
       if (deps.pendingArchives(folder.projectId))
         throw userError("sec_archives_pending", { section: folder.name });
-      const destination = path.resolve(input.destination);
+      const destination = resolveRemote(input.destination);
       const saved = list().find(
         (x) => x.folderId === folder.id && !x.complete,
       );

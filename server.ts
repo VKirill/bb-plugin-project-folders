@@ -8,11 +8,19 @@ import { handleMessageDispatch } from "./dispatch-hook";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import { makeProjectMoves } from "./project-move";
 import { makeSectionMoves } from "./section-move";
-import { within } from "./move-files";
+import {
+  isAbsoluteRemote,
+  joinRemote,
+  normalizeRemote,
+  relativeRemote,
+  resolveRemote,
+  rootOfRemote,
+  sepFor,
+  withinRemote as within,
+} from "./remote-path";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { makeExportQueue } from "./export-queue";
-import path from "node:path";
 import { userError } from "./user-error";
 import {
   BACKUP_KIND,
@@ -789,21 +797,22 @@ const safeJson = (text: string): unknown => {
     return null;
   }
 };
-const withinTree = (p: string, r: string) =>
-  p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+const withinTree = within;
 export function resolveFolderPath(root: string, relative: string) {
   if (
-    path.isAbsolute(relative) ||
+    isAbsoluteRemote(relative) ||
     relative
       .split(/[\\/]/)
       .some((p) => p === ".." || p === ".bb" || p === ".git") ||
     /[\x00-\x1f]/.test(relative)
   )
     throw userError("srv_path_relative_invalid");
-  const result = path.resolve(root, relative);
+  const normRoot = resolveRemote(root);
+  const sep = sepFor(normRoot);
+  const result = resolveRemote(normRoot, relative);
   if (
-    result === path.resolve(root) ||
-    !result.startsWith(path.resolve(root) + path.sep)
+    result === normRoot ||
+    !result.startsWith(normRoot.endsWith(sep) ? normRoot : normRoot + sep)
   )
     throw userError("srv_path_outside_parent");
   return result;
@@ -1951,12 +1960,12 @@ export default async function plugin(bb: BbPluginApi) {
     hostId: string,
     input: string,
   ) {
-    if (/[\x00-\x1f]/.test(input) || !path.isAbsolute(input))
+    if (/[\x00-\x1f]/.test(input) || !isAbsoluteRemote(input))
       throw userError("srv_path_not_absolute");
-    const p = path.resolve(input);
+    const p = resolveRemote(input);
     if (
-      p === path.parse(p).root ||
-      p.split(path.sep).some((s) => s === ".bb" || s === ".git")
+      p === rootOfRemote(p) ||
+      p.split(sepFor(p)).some((s) => s === ".bb" || s === ".git")
     )
       throw userError("srv_path_disk_root");
     const projects = await bb.sdk.projects.list();
@@ -1986,14 +1995,14 @@ export default async function plugin(bb: BbPluginApi) {
     return host;
   };
   notifyGithubChange = changed;
-  const agentsFile = (f: Folder) => path.join(f.path, "AGENTS.md");
+  const agentsFile = (f: Folder) => joinRemote(f.path, "AGENTS.md");
   const isMissing = (e: unknown) =>
     /not.found|ENOENT|does not exist/i.test(String(e));
   async function readAgents(f: Folder, name = "AGENTS.md") {
     try {
       const raw: unknown = await bb.sdk.files.read({
         hostId: f.hostId,
-        path: path.join(f.path, name),
+        path: joinRemote(f.path, name),
         rootPath: f.path,
       });
       return typeof raw === "string"
@@ -2041,7 +2050,7 @@ export default async function plugin(bb: BbPluginApi) {
       await bb.sdk.files.write({
         hostId: f.hostId,
         rootPath: f.path,
-        path: path.join(f.path, "CLAUDE.md"),
+        path: joinRemote(f.path, "CLAUDE.md"),
         content: merged,
       });
   }
@@ -2081,7 +2090,7 @@ export default async function plugin(bb: BbPluginApi) {
     await bb.sdk.files.write({
       hostId: targetDir.hostId,
       rootPath: targetDir.path,
-      path: path.join(targetDir.path, ".gitignore"),
+      path: joinRemote(targetDir.path, ".gitignore"),
       content: merged,
     });
     return "updated";
@@ -2106,8 +2115,8 @@ export default async function plugin(bb: BbPluginApi) {
     const parent = await folderBase(node, input.hostId);
     // An absolute path inside the parent is an ordinary subfolder; outside it
     // the section points at a folder elsewhere on the device.
-    const absolute = path.isAbsolute(input.relativePath)
-      ? path.resolve(input.relativePath)
+    const absolute = isAbsoluteRemote(input.relativePath)
+      ? resolveRemote(input.relativePath)
       : null;
     const external =
       absolute !== null && !within(absolute, parent.path)
@@ -2115,12 +2124,12 @@ export default async function plugin(bb: BbPluginApi) {
         : null;
     const relativePath =
       absolute !== null && external === null
-        ? path.relative(parent.path, absolute)
+        ? relativeRemote(parent.path, absolute)
         : input.relativePath;
     const sameAsParent =
       absolute !== null &&
       external === null &&
-      path.resolve(absolute) === path.resolve(parent.path);
+      resolveRemote(absolute) === resolveRemote(parent.path);
     if (archives.moving(parent.hostId, parent.path))
       throw userError("srv_section_moving", { section: parent.name });
     if (
@@ -2160,7 +2169,7 @@ export default async function plugin(bb: BbPluginApi) {
     });
     await bb.sdk.files.mkdir({
       hostId: folder.hostId,
-      path: path.join(folder.path, ".bb/chats"),
+      path: joinRemote(folder.path, ".bb/chats"),
       rootPath: folder.path,
       recursive: true,
     });
@@ -2239,12 +2248,12 @@ export default async function plugin(bb: BbPluginApi) {
   const exportedHeads = new Map<string, { digest: string; snapshot: string }>();
   async function exportChat(threadId: string, automatic = false) {
     const { t, f } = await locate(threadId);
-    const dir = path.join(f.path, ".bb/chats", threadId);
+    const dir = joinRemote(f.path, ".bb/chats", threadId);
     const write = async (name: string, content: string) => {
       await bb.sdk.files.write({
         hostId: f.hostId,
         rootPath: f.path,
-        path: path.join(dir, name),
+        path: joinRemote(dir, name),
         content,
         createParents: true,
       });
@@ -2255,7 +2264,7 @@ export default async function plugin(bb: BbPluginApi) {
       const old = await bb.sdk.files.read({
         hostId: f.hostId,
         rootPath: f.path,
-        path: path.join(dir, "history/index.json"),
+        path: joinRemote(dir, "history/index.json"),
       });
       const index = JSON.parse(old.content);
       if (
@@ -2337,7 +2346,7 @@ export default async function plugin(bb: BbPluginApi) {
         .remove({
           hostId: f.hostId,
           rootPath: f.path,
-          path: path.join(dir, "history", previous),
+          path: joinRemote(dir, "history", previous),
           recursive: true,
         })
         .catch((e) => bb.log.debug(String(e)));
@@ -2873,7 +2882,7 @@ export default async function plugin(bb: BbPluginApi) {
     }),
     folder_edit: async (input) => {
       if (
-        !path.isAbsolute(input.parent) ||
+        !isAbsoluteRemote(input.parent) ||
         input.name === "." ||
         input.name === ".." ||
         /[\\/\x00-\x1f]/.test(input.name)
@@ -2882,7 +2891,7 @@ export default async function plugin(bb: BbPluginApi) {
       const host = await connectedHost(input.hostId);
       let protectedPaths: string[] = [];
       if (input.action === "delete") {
-        const target = path.resolve(input.parent, input.name);
+        const target = resolveRemote(input.parent, input.name);
         const projects = await bb.sdk.projects.list();
         protectedPaths = [
           ...folders()
@@ -2896,14 +2905,14 @@ export default async function plugin(bb: BbPluginApi) {
         ];
         if (
           folders().some(
-            (f) => f.hostId === host.id && path.resolve(f.path) === target,
+            (f) => f.hostId === host.id && resolveRemote(f.path) === target,
           ) ||
           projects.some((p) =>
             p.sources.some(
               (s) =>
                 s.type === "local_path" &&
                 s.hostId === host.id &&
-                path.resolve(s.path) === target,
+                resolveRemote(s.path) === target,
             ),
           )
         )
@@ -2925,9 +2934,9 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     project_create: async (input) => {
-      if (!path.isAbsolute(input.path) || /[\x00-\x1f]/.test(input.path))
+      if (!isAbsoluteRemote(input.path) || /[\x00-\x1f]/.test(input.path))
         throw userError("srv_path_not_absolute");
-      const p = path.normalize(input.path);
+      const p = normalizeRemote(input.path);
       const h = await connectedHost(input.hostId);
       const projects = await bb.sdk.projects.list();
       const taken = projects.find((project) =>
@@ -2961,8 +2970,8 @@ export default async function plugin(bb: BbPluginApi) {
     copy_add: async (input) => {
       if (moves.busy(input.projectId))
         throw userError("srv_project_moving");
-      const p = path.normalize(input.path);
-      if (!path.isAbsolute(p) || /[\x00-\x1f]/.test(p))
+      const p = normalizeRemote(input.path);
+      if (!isAbsoluteRemote(p) || /[\x00-\x1f]/.test(p))
         throw userError("srv_path_not_absolute");
       const h = await connectedHost(input.hostId);
       const project = (await bb.sdk.projects.list()).find(
@@ -3047,8 +3056,8 @@ export default async function plugin(bb: BbPluginApi) {
     copy_edit: async (input) => {
       if (moves.busy(input.projectId))
         throw userError("srv_project_moving");
-      const p = path.normalize(input.path);
-      if (!path.isAbsolute(p) || /[\x00-\x1f]/.test(p))
+      const p = normalizeRemote(input.path);
+      if (!isAbsoluteRemote(p) || /[\x00-\x1f]/.test(p))
         throw userError("srv_path_not_absolute");
       const h = await connectedHost(input.hostId);
       const project = (await bb.sdk.projects.list()).find(
@@ -3203,7 +3212,7 @@ export default async function plugin(bb: BbPluginApi) {
       });
       await bb.sdk.files.mkdir({
         hostId: input.hostId,
-        path: path.join(p, ".bb/chats"),
+        path: joinRemote(p, ".bb/chats"),
         rootPath: p,
         recursive: true,
       });
@@ -3351,7 +3360,7 @@ export default async function plugin(bb: BbPluginApi) {
           .filter((e) => e.kind === "directory" && !e.name.startsWith("."))
           .map((e) => ({
             name: e.name,
-            relative: path.relative(f.path, e.path),
+            relative: relativeRemote(f.path, e.path),
           })),
       };
     },
@@ -3385,7 +3394,7 @@ export default async function plugin(bb: BbPluginApi) {
           : raw;
       if (!rulesAllowed(input.folderId ? f : null))
         throw userError("srv_rules_groups");
-      const p = path.join(f.path, "AGENTS.md");
+      const p = joinRemote(f.path, "AGENTS.md");
       const folderOverride = input.folderId ? folderRule(f.id) : undefined;
       const projectOverride = projectRule(f.projectId);
       const s = shared;
@@ -3435,7 +3444,7 @@ export default async function plugin(bb: BbPluginApi) {
       const r = await bb.sdk.files.write({
         hostId: f.hostId,
         rootPath: f.path,
-        path: path.join(f.path, file),
+        path: joinRemote(f.path, file),
         content: input.content,
         expectedSha256: input.sha,
       });
@@ -4234,7 +4243,7 @@ export default async function plugin(bb: BbPluginApi) {
     remove: async () => ({ status: "removed" as const }),
   });
   const resolveCliPath = (file: string, cwd?: string) =>
-    path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file);
+    isAbsoluteRemote(file) ? file : resolveRemote(cwd ?? process.cwd(), file);
   const isBackupRestoreArg = (
     file: string | undefined,
     raw: string[],

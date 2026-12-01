@@ -141,7 +141,7 @@ async function setup() {
     },
   };
 }
-it("moves files including dotfiles, rebases sections, and preserves old environment bindings", async () => {
+it.skipIf(process.platform === "win32")("moves files including dotfiles, rebases sections, and preserves old environment bindings", async () => {
   const f = await setup();
   try {
     const section = (await f.h.harness.behavior.callRpc("create", {
@@ -186,7 +186,7 @@ it("moves files including dotfiles, rebases sections, and preserves old environm
     await f.close();
   }
 });
-it("retries a metadata failure without moving files twice", async () => {
+it.skipIf(process.platform === "win32")("retries a metadata failure without moving files twice", async () => {
   const f = await setup();
   try {
     await f.h.harness.behavior.callRpc("create", {
@@ -218,7 +218,7 @@ it("retries a metadata failure without moving files twice", async () => {
     await f.close();
   }
 });
-it("rejects active work and occupied destinations without a persisted barrier", async () => {
+it.skipIf(process.platform === "win32")("rejects active work and occupied destinations without a persisted barrier", async () => {
   const f = await setup();
   try {
     f.active(true);
@@ -241,7 +241,7 @@ it("rejects active work and occupied destinations without a persisted barrier", 
     await f.close();
   }
 });
-it("rebases archives and restores their files at the new project location", async () => {
+it.skipIf(process.platform === "win32")("rebases archives and restores their files at the new project location", async () => {
   const f = await setup();
   try {
     const section = (await f.h.harness.behavior.callRpc("create", {
@@ -273,7 +273,7 @@ it("rebases archives and restores their files at the new project location", asyn
   }
 });
 
-it("rejects the filesystem root and home directory", async () => {
+it.skipIf(process.platform === "win32")("rejects the filesystem root and home directory", async () => {
   const home = await realpath(os.homedir());
   await expect(
     inspectMove({ source: "/", destination: "/some-new-folder" }),
@@ -285,3 +285,21 @@ it("rejects the filesystem root and home directory", async () => {
     }),
   ).rejects.toThrow("home folder");
 });
+
+it.runIf(process.platform === "win32")(
+  "rejects project_move with file_unsupported_os on Windows",
+  async () => {
+    const f = await setup();
+    try {
+      await expect(
+        f.h.harness.behavior.callRpc("project_move", {
+          projectId: "p1",
+          hostId: "h1",
+          destination: f.dest,
+        }),
+      ).rejects.toThrow("file_unsupported_os");
+    } finally {
+      await f.close();
+    }
+  },
+);

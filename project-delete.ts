@@ -1,12 +1,10 @@
-import path from "node:path";
+import { dirnameRemote, joinRemote, withinRemote as within } from "./remote-path";
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Folder } from "./server";
 import { busyThread } from "./archive";
 import { userError } from "./user-error";
 
-const within = (p: string, r: string) =>
-  p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 
 async function threadInventory(bb: BbPluginApi, projectId: string) {
   const result: Awaited<ReturnType<typeof bb.sdk.threads.list>> = [];
@@ -102,15 +100,15 @@ export async function deleteProject(
     }
     const archiveId = randomUUID();
     for (const source of sources) {
-      const dest = path.join(
-        path.dirname(source.path),
+      const dest = joinRemote(
+        dirnameRemote(source.path),
         ".bb/archive/projects",
         archiveId,
         "folder",
       );
       await bb.sdk.files.mkdir({
         hostId: source.hostId,
-        path: path.dirname(dest),
+        path: dirnameRemote(dest),
         recursive: true,
       });
       await bb.sdk.files.move({
