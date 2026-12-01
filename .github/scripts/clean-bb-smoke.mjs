@@ -76,6 +76,7 @@ try {
 
   mkdirSync(cloneParent, { recursive: true });
   run("create local bare repo of HEAD", "git", ["init", "--bare", "--initial-branch=main", bareDir], cleanEnv);
+  run("allow shallow push", "git", ["-C", bareDir, "config", "receive.shallowUpdate", "true"], cleanEnv);
   run("push HEAD to local bare repo", "git", ["push", "--quiet", bareDir, "HEAD:refs/heads/main"], cleanEnv, repoDir);
   // Enforce Windows default MAX_PATH (`core.longpaths=false`) to catch long-path regressions before release.
   run(
