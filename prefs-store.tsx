@@ -55,6 +55,10 @@ function load(rpc: Rpc) {
   return loading;
 }
 
+/** Strip undefined keys recursively so BB RPC strict JSON validation never rejects cleared optional fields. */
+const stripUndefined = <T,>(value: T): T =>
+  JSON.parse(JSON.stringify(value)) as T;
+
 export function usePrefs() {
   const rpc = useRpc<typeof rpcContract>();
   const snap = useSyncExternalStore(
@@ -69,11 +73,13 @@ export function usePrefs() {
   const savePrefs = useCallback(
     async (next: Prefs, items?: ItemStyles) => {
       const previous = state;
-      set({ ...state, prefs: next, items: items ?? state.items });
+      const cleanPrefs = stripUndefined(next);
+      const cleanItems = items ? stripUndefined(items) : undefined;
+      set({ ...state, prefs: cleanPrefs, items: cleanItems ?? state.items });
       try {
         await rpc.call(
           "prefs_save",
-          items ? { prefs: next, items } : { prefs: next },
+          cleanItems ? { prefs: cleanPrefs, items: cleanItems } : { prefs: cleanPrefs },
         );
       } catch (e) {
         set(previous);
@@ -85,14 +91,16 @@ export function usePrefs() {
   const saveItem = useCallback(
     async (key: string, style: ItemStyle | null) => {
       const previous = state;
+      const clean = style ? stripUndefined(style) : null;
+      const value = clean && !isEmptyItem(clean) ? clean : null;
       const items = { ...state.items };
-      if (style && !isEmptyItem(style)) items[key] = style;
+      if (value) items[key] = value;
       else delete items[key];
       set({ ...state, items });
       try {
         await rpc.call("item_style_save", {
           key,
-          style: style && !isEmptyItem(style) ? style : null,
+          style: value,
         });
       } catch (e) {
         set(previous);

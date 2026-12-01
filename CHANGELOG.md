@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.20
+
+- Fixed  when resetting icon or color to inherited/none in Style tab or Appearance dialog by stripping  keys before sending  and  RPC payloads.
+
 ## 0.8.19
 
 - Updated bundled `skills/project-folders/SKILL.md` and added `references/appearance-and-gitignore.md` documenting the inline Style tab, native BB Hugeicons catalog, valid `fill` values (`none|badge|stripe|row`), cascading color hierarchy RPCs, and standardized `.gitignore` automation.
