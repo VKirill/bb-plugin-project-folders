@@ -67,6 +67,7 @@ tmp/
 
 # BB & local AI agent state
 .bb/
+.ai-factory/
 .repowise/
 .gitnexus/
 .worktrees/

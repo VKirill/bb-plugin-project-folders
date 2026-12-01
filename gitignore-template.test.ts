@@ -57,6 +57,7 @@ describe("gitignore-template", () => {
     expect(DEFAULT_GITIGNORE_TEMPLATE).toContain(".repowise/");
     expect(DEFAULT_GITIGNORE_TEMPLATE).toContain(".gitnexus/");
     expect(DEFAULT_GITIGNORE_TEMPLATE).toContain(".bb/");
+    expect(DEFAULT_GITIGNORE_TEMPLATE).toContain(".ai-factory/");
     expect(DEFAULT_GITIGNORE_TEMPLATE).toContain(".env");
   });
 });
