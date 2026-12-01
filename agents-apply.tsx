@@ -41,7 +41,7 @@ export function AgentsApply() {
         <p className="pf-agents-result">
           {t("Обновлено")}: {result.updated} · {t("без изменений")}:{" "}
           {result.unchanged} · {t("с ошибками")}: {result.failed}
-          {result.error ? ` — ${result.error}` : ""}
+          {result.error ? ` — ${errorText(result.error)}` : ""}
         </p>
       )}
       {error && (

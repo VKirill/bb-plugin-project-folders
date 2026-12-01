@@ -472,7 +472,7 @@ export function ExecutionEditor({
             ? t(
                 "Выбор агента даёт плагин CLI Agents. Без него провайдер и модель работают как обычно.",
               )
-            : state.agents.error ||
+            : (state.agents.error ? errorText(state.agents.error) : "") ||
               t("У этого CLI нет своих агентов: Claude Code, Codex, OpenCode.")}
         </p>
       )}

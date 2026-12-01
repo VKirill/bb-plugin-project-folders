@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.15
+
+- Human-readable localized errors everywhere in UI: persisted section/project move errors, archive errors, agent-apply errors, and raw `symlink` `ENOENT` failures now pass through `errorText()` instead of showing raw Node.js `ENOENT` strings.
+- `linkDirectory()` now wraps `symlink()` failures in localized `file_link_failed` errors matching `moveDirectory()`.
+
 ## 0.8.14 — Zero prompt noise, universal rules, collapsed management tree, cleaner export errors and CLI
 
 - **No text injected into thread system prompts.** Removed the `.bb/chats/<id>/{artifacts,notes,tmp}` supporting-files prompt block and session-only custom-rule injection from `bb.agents.configure`. The plugin now attaches only its optional `project-folders` skill (which can also be toggled in Session context). Chat history exports no longer create empty `artifacts/`, `notes/`, and `tmp/` subdirectories.
