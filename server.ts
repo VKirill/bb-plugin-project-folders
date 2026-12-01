@@ -47,6 +47,13 @@ import {
   readManagedBlock,
 } from "./agents-template";
 import {
+  applyGitignoreBlock,
+  defaultGitignoreConfig,
+  gitignoreConfigSchema,
+  parseGitignoreConfig,
+  type GitignoreConfig,
+} from "./gitignore-template";
+import {
   itemStyleSchema,
   parseItemStyles,
   parsePrefs,
@@ -734,6 +741,24 @@ export const rpcContract = defineRpcContract({
     input: z.null(),
     output: z.object({ archived: z.number().int() }),
   },
+  gitignore_get: {
+    input: z.null(),
+    output: gitignoreConfigSchema,
+  },
+  gitignore_save: {
+    input: gitignoreConfigSchema,
+    output: gitignoreConfigSchema,
+  },
+  gitignore_apply_all: {
+    input: z.null(),
+    output: z.object({
+      updated: z.number().int(),
+      unchanged: z.number().int(),
+      skipped: z.number().int(),
+      failed: z.number().int(),
+      error: z.string().optional(),
+    }),
+  },
 });
 /**
  * The bundle runs from dist/server.js. Newer BB (checked: 0.48.1) copies
@@ -905,6 +930,15 @@ export default async function plugin(bb: BbPluginApi) {
     return row ? parseAutoArchiveConfig(safeJson(row.data)) : defaultAutoArchiveConfig;
   };
   let currentAutoArchiveConfig = loadAutoArchiveConfig();
+  const loadGitignoreConfig = (): GitignoreConfig => {
+    const row = db
+      .prepare("SELECT data FROM preferences WHERE key='gitignore'")
+      .get() as { data: string } | undefined;
+    return row
+      ? parseGitignoreConfig(safeJson(row.data))
+      : defaultGitignoreConfig;
+  };
+  let currentGitignoreConfig = loadGitignoreConfig();
   const autoArchive = createAutoArchive({
     sdk: bb.sdk,
     getConfig: () => currentAutoArchiveConfig,
@@ -2026,6 +2060,47 @@ export default async function plugin(bb: BbPluginApi) {
     );
     if (merged !== null) await writeAgents(f, merged);
   }
+  async function writeGitignoreIfNeeded(
+    targetDir: { hostId: string; path: string },
+    mergeExisting: boolean,
+    template: string,
+  ): Promise<"updated" | "unchanged" | "skipped"> {
+    const stub = {
+      id: "",
+      projectId: "",
+      hostId: targetDir.hostId,
+      parentId: null,
+      name: "",
+      path: targetDir.path,
+      sort: 0,
+    };
+    const existing = await readAgents(stub, ".gitignore");
+    if (existing !== null && !mergeExisting) return "skipped";
+    const merged = applyGitignoreBlock(existing, template);
+    if (merged === null) return "unchanged";
+    await bb.sdk.files.write({
+      hostId: targetDir.hostId,
+      rootPath: targetDir.path,
+      path: path.join(targetDir.path, ".gitignore"),
+      content: merged,
+    });
+    return "updated";
+  }
+  async function seedGitignore(
+    targetDir: { hostId: string; path: string },
+    kind: "project" | "section",
+  ) {
+    const enabled =
+      kind === "project"
+        ? currentGitignoreConfig.createOnProject
+        : currentGitignoreConfig.createOnSection;
+    if (!enabled) return;
+    await writeGitignoreIfNeeded(
+      targetDir,
+      currentGitignoreConfig.mergeExisting,
+      currentGitignoreConfig.template,
+    );
+  }
   async function create(input: z.infer<typeof createSchema>) {
     const node = await target(input, { allowGroup: true, anyHost: true });
     const parent = await folderBase(node, input.hostId);
@@ -2095,6 +2170,9 @@ export default async function plugin(bb: BbPluginApi) {
     writePath(folder.id, folder.hostId, folder.path);
     await seedAgents(folder, input.folderId ? node : null).catch((e) =>
       bb.log.warn(`AGENTS.md template for ${folder.path}: ${String(e)}`),
+    );
+    await seedGitignore(folder, "section").catch((e) =>
+      bb.log.warn(`.gitignore template for ${folder.path}: ${String(e)}`),
     );
     forgetGithub(folder.hostId, folder.path);
     changed();
@@ -2873,6 +2951,9 @@ export default async function plugin(bb: BbPluginApi) {
         path: p,
         sort: 0,
       }).catch((e) => bb.log.warn(`AGENTS.md template for ${p}: ${String(e)}`));
+      await seedGitignore({ hostId: h.id, path: p }, "project").catch((e) =>
+        bb.log.warn(`.gitignore template for ${p}: ${String(e)}`),
+      );
       changed();
       return { id: project.id };
     },
@@ -2917,6 +2998,9 @@ export default async function plugin(bb: BbPluginApi) {
         path: p,
         sort: 0,
       }).catch((e) => bb.log.warn(`AGENTS.md template for ${p}: ${String(e)}`));
+      await seedGitignore({ hostId: h.id, path: p }, "project").catch((e) =>
+        bb.log.warn(`.gitignore template for ${p}: ${String(e)}`),
+      );
       changed();
       return { ok: true as const };
     },
@@ -3164,6 +3248,9 @@ export default async function plugin(bb: BbPluginApi) {
         { ...folder, hostId: input.hostId, path: p },
         null,
       ).catch((e) => bb.log.warn(`AGENTS.md template for ${p}: ${String(e)}`));
+      await seedGitignore({ hostId: input.hostId, path: p }, "section").catch(
+        (e) => bb.log.warn(`.gitignore template for ${p}: ${String(e)}`),
+      );
       changed();
       return { ok: true as const, path: p };
     },
@@ -3893,6 +3980,12 @@ export default async function plugin(bb: BbPluginApi) {
       shared = agentsRow
         ? parseAgents(safeJson(agentsRow.data))
         : agentsDefaults;
+      const giRow = db
+        .prepare("SELECT data FROM preferences WHERE key='gitignore'")
+        .get() as { data: string } | undefined;
+      currentGitignoreConfig = giRow
+        ? parseGitignoreConfig(safeJson(giRow.data))
+        : defaultGitignoreConfig;
       changed();
       bb.realtime.publish("prefs", {});
       return Object.keys(parsed.settings).length > 0
@@ -3918,6 +4011,76 @@ export default async function plugin(bb: BbPluginApi) {
       return currentAutoArchiveConfig;
     },
     auto_archive_run: async () => ({ archived: await autoArchive.sweep() }),
+    gitignore_get: () => currentGitignoreConfig,
+    gitignore_save: (config) => {
+      currentGitignoreConfig = parseGitignoreConfig(config);
+      db.prepare(
+        "INSERT INTO preferences (key, data) VALUES ('gitignore', ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
+      ).run(JSON.stringify(currentGitignoreConfig));
+      return currentGitignoreConfig;
+    },
+    gitignore_apply_all: async () => {
+      const seen = new Set<string>();
+      const targets: { hostId: string; path: string }[] = [];
+      if (currentGitignoreConfig.createOnProject) {
+        const projects = await bb.sdk.projects.list();
+        for (const p of projects) {
+          for (const s of p.sources) {
+            if (s.type !== "local_path" || !s.hostId || !s.path) continue;
+            const key = `${s.hostId}:${s.path}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            targets.push({ hostId: s.hostId, path: s.path });
+          }
+        }
+      }
+      if (currentGitignoreConfig.createOnSection) {
+        for (const f of folders()) {
+          if (f.kind === "group" || !f.hostId || !f.path) continue;
+          const key = `${f.hostId}:${f.path}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          targets.push({ hostId: f.hostId, path: f.path });
+        }
+      }
+      const connected = new Set(
+        (await bb.sdk.hosts.list())
+          .filter((h) => h.status === "connected")
+          .map((h) => h.id),
+      );
+      let updated = 0;
+      let unchanged = 0;
+      let skipped = 0;
+      let failed = 0;
+      let firstError: string | undefined;
+      for (const tDir of targets) {
+        if (!connected.has(tDir.hostId)) {
+          skipped++;
+          continue;
+        }
+        try {
+          const outcome = await writeGitignoreIfNeeded(
+            tDir,
+            currentGitignoreConfig.mergeExisting,
+            currentGitignoreConfig.template,
+          );
+          if (outcome === "updated") updated++;
+          else if (outcome === "unchanged") unchanged++;
+          else skipped++;
+        } catch (e) {
+          failed++;
+          if (!firstError)
+            firstError = e instanceof Error ? e.message : String(e);
+        }
+      }
+      return {
+        updated,
+        unchanged,
+        skipped,
+        failed,
+        ...(firstError ? { error: firstError } : {}),
+      };
+    },
   };
   bb.rpc.register(rpcContract, handlers);
   // Read-only section tree for other plugins (Lane Pilot scopes its settings by section).

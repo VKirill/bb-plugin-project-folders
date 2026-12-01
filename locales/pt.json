@@ -487,5 +487,20 @@
   "Имя навыка": "Nome da habilidade",
   "Привязать навык": "Vincular habilidade",
   "Постоянные правила этого места: роутинг моделей, делегирование, порядок работы. Дописываются в конец AGENTS.md (и существующего CLAUDE.md) — действуют и в BB, и в консоли на машине.": "Regras permanentes deste lugar: roteamento de modelos, delegação, forma de trabalhar. São acrescentadas ao final de AGENTS.md (e de CLAUDE.md se existir), valendo tanto no BB quanto no terminal dessa máquina.",
-  "Сбросить шаблоны": "Redefinir modelos"
+  "Сбросить шаблоны": "Redefinir modelos",
+  "Шаблон .gitignore": "Modelo .gitignore",
+  "Автоматическое создание стандартного .gitignore для новых проектов и разделов.": "Cria automaticamente um .gitignore padrão para novos projetos e seções.",
+  "Автосоздание .gitignore": "Criação automática de .gitignore",
+  "Плагин добавляет управляемый блок правил, не затирая ваши строки в существующем .gitignore.": "O plugin gerencia seu próprio bloco marcado sem sobrescrever suas linhas em um .gitignore existente.",
+  "Создавать .gitignore при создании проекта": "Criar .gitignore ao criar um projeto",
+  "Записывает стандартный .gitignore в папку нового проекта или новой копии проекта.": "Grava o .gitignore padrão na pasta de um novo projeto ou cópia do projeto.",
+  "Создавать .gitignore при создании раздела": "Criar .gitignore ao criar uma seção",
+  "Полезно, когда разделы внутри проекта являются самостоятельными git-репозиториями.": "Útil quando as seções dentro de um projeto são repositórios Git independentes.",
+  "Дополнять существующий .gitignore": "Mesclar com .gitignore existente",
+  "Если .gitignore уже есть, добавляет или обновляет только управляемый блок. Выключите, чтобы не трогать существующие файлы.": "Se .gitignore já existir, adiciona ou atualiza apenas o bloco gerenciado. Desative para manter os arquivos existentes intactos.",
+  "Стандарт на базе github/gitignore: ОС, секреты .env, зависимости, сборки, логи и локальные папки BB/агентов (.bb, .repowise, .gitnexus).": "Padrão baseado em github/gitignore: SO, segredos .env, dependências, builds, logs e pastas locais de BB/agentes (.bb, .repowise, .gitnexus).",
+  "Правила шаблона": "Regras do modelo",
+  "Сбросить к стандарту": "Redefinir para o padrão",
+  "Применить к существующим": "Aplicar aos existentes",
+  "пропущено": "ignorados"
 }
