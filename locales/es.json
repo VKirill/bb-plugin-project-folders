@@ -502,5 +502,7 @@
   "Правила шаблона": "Reglas de la plantilla",
   "Сбросить к стандарту": "Restablecer al estándar",
   "Применить к существующим": "Aplicar a los existentes",
-  "пропущено": "omitidos"
+  "пропущено": "omitidos",
+  "Стиль": "Estilo",
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icono, color y relleno individuales para este proyecto o sección. Activa la cascada para que las secciones anidadas hereden el color."
 }

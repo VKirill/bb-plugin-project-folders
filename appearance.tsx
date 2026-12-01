@@ -1262,3 +1262,151 @@ export function AppearanceDialog({
     </Dialog>
   );
 }
+
+/** Inline style editor for the project/section/group details "Стиль" tab. */
+export function ItemStyleEditor({
+  target,
+  folders,
+}: {
+  target: { projectId: string; folder: TreeFolder | null; name: string };
+  folders: readonly TreeFolder[];
+}) {
+  const { prefs, items, saveItem } = usePrefs();
+  const key = target.folder
+    ? folderKey(target.folder.id)
+    : projectKey(target.projectId);
+  const [draft, setDraft] = useState<ItemStyle>(() => items[key] ?? {});
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const storedJson = JSON.stringify(items[key] ?? {});
+
+  useEffect(() => {
+    setDraft(items[key] ?? {});
+    setSaved(false);
+    setError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, storedJson]);
+
+  const inherited = resolveStyle({
+    prefs,
+    items: { ...items, [key]: {} },
+    folders,
+    projectId: target.projectId,
+    folder: target.folder,
+  });
+  const effective = resolveStyle({
+    prefs,
+    items: { ...items, [key]: { ...draft, cascade: draft.cascade } },
+    folders,
+    projectId: target.projectId,
+    folder: target.folder,
+  });
+  const dirty = JSON.stringify(draft) !== storedJson;
+
+  const save = async (style: ItemStyle | null) => {
+    setBusy(true);
+    setError("");
+    try {
+      await saveItem(key, style);
+      setSaved(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pf-agents-editor">
+      <PreviewRow name={target.name} look={effective} depth={0} />
+      <StyleFields
+        inherit
+        value={draft}
+        effective={inherited}
+        onChange={(next) => {
+          setDraft({ ...draft, ...next });
+          setSaved(false);
+        }}
+      />
+      <label className="flex items-center gap-2 text-sm cursor-pointer mt-3">
+        <input
+          type="checkbox"
+          checked={!!draft.cascade}
+          onChange={(e) => {
+            setDraft({ ...draft, cascade: e.target.checked || undefined });
+            setSaved(false);
+          }}
+        />
+        <span>
+          {t(
+            "Применять ко всем вложенным разделам, если у них нет своего оформления",
+          )}
+        </span>
+      </label>
+      <div className="pf-chat-settings">
+        <label className="block text-sm">
+          {t("Сортировка чатов")}
+          <select
+            className="block w-full border rounded-md bg-background p-2 mt-1"
+            value={draft.sort ?? ""}
+            onChange={(e) => {
+              setDraft({
+                ...draft,
+                sort: (e.target.value || undefined) as ChatSort | undefined,
+              });
+              setSaved(false);
+            }}
+          >
+            <option value="">
+              {t("Как в общих настройках")} ({sortLabel(inherited.sort)})
+            </option>
+            <option value="activity">{t("По активности")}</option>
+            <option value="title">{t("По алфавиту")}</option>
+            <option value="created">{t("Сначала новые")}</option>
+          </select>
+        </label>
+        <label className="block text-sm">
+          {t("Чатов в каждом разделе")}
+          <input
+            className="block w-full border rounded-md bg-background p-2 mt-1"
+            type="number"
+            min={1}
+            max={100}
+            placeholder={String(inherited.limit)}
+            value={draft.limit ?? ""}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setDraft({
+                ...draft,
+                limit:
+                  e.target.value && Number.isInteger(n) && n >= 1 && n <= 100
+                    ? n
+                    : undefined,
+              });
+              setSaved(false);
+            }}
+          />
+        </label>
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+      <div className="pf-agents-actions">
+        <Button disabled={busy || !dirty} onClick={() => void save(draft)}>
+          <Icon name={saved && !dirty ? "CircleCheck" : "Settings"} />
+          {saved && !dirty ? t("Сохранено") : t("Сохранить")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy || !items[key]}
+          onClick={() => void save(null)}
+        >
+          {t("Сбросить")}
+        </Button>
+      </div>
+    </div>
+  );
+}

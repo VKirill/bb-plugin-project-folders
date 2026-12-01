@@ -665,4 +665,6 @@ export const english = {
   "Сбросить к стандарту": "Reset to standard",
   "Применить к существующим": "Apply to existing",
   "пропущено": "skipped",
+  "Стиль": "Style",
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Custom icon, color, and fill for this project or section. Enable cascading so nested sections inherit the color.",
 } as const;
