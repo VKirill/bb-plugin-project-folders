@@ -1,0 +1,5 @@
+{
+  "profile": "bb-plugin",
+  "targets": ["linux", "macos", "windows"],
+  "bb": "latest"
+}
