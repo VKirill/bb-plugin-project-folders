@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.16
+
+- **Standardized `.gitignore` automation**: new **`.gitignore` template** settings screen with independent toggles for creating `.gitignore` on new projects and new sections, a safe managed block (`# bb-project-folders:gitignore:start/end`) modeled on `github/gitignore` plus BB/AI-agent folders (`.bb/`, `.repowise/`, `.gitnexus/`, `.agents/runs/`), template editor with reset-to-standard, and one-click apply to existing folders.
+
 ## 0.8.15
 
 - Human-readable localized errors everywhere in UI: persisted section/project move errors, archive errors, agent-apply errors, and raw `symlink` `ENOENT` failures now pass through `errorText()` instead of showing raw Node.js `ENOENT` strings.

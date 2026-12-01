@@ -8,6 +8,7 @@ import { Icon } from "./components/ui/icon";
 import { ChatSettings } from "./chat-settings";
 import { AppearanceSettings, TransferSettings } from "./appearance";
 import { AgentsMarkersHint, AgentsRulesEditor } from "./agents-apply";
+import { GitignoreSettings } from "./gitignore-settings";
 import { ExecutionSettings } from "./execution-ui";
 import { SettingRow, SettingsGroup, Switch } from "./settings-ui";
 import { usePrefs } from "./prefs-store";
@@ -32,6 +33,7 @@ export const SETTINGS_SECTIONS = [
   "autoArchive",
   "appearance",
   "rules",
+  "gitignore",
   "execution",
   "session",
   "cache",
@@ -69,6 +71,11 @@ const meta = (section: SettingsSection) =>
       icon: "FileText",
       title: t("Правила AGENTS.md"),
       hint: t("Шаблоны и свои правила для новых проектов и разделов."),
+    },
+    gitignore: {
+      icon: "FileText",
+      title: t("Шаблон .gitignore"),
+      hint: t("Автоматическое создание стандартного .gitignore для новых проектов и разделов."),
     },
     execution: {
       icon: "Bot",
@@ -447,6 +454,7 @@ export function SettingsPane({
           </SettingsGroup>
         </>
       )}
+      {section === "gitignore" && <GitignoreSettings />}
       {section === "execution" && (
         <SettingsGroup
           title={t("По умолчанию для новых чатов")}
