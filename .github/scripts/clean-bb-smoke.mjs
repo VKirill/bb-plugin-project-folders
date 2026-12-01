@@ -1,28 +1,33 @@
 #!/usr/bin/env node
 // Clean BB smoke check for GitHub Actions (ubuntu-latest, macos-latest, windows-latest).
-// Starts an isolated bb-server with a fresh HOME & data-dir, installs this plugin via
-// `bb plugin install git:<repo>@<ref> --yes`, verifies status === "running", removes it,
-// and cleans up the entire process tree.
+// 1. Always tests the exact checked-out commit in a clean git clone with `core.longpaths=false`
+//    inside a deep BB-like plugins path, installs deps-only (`npm ci --omit=dev`), builds via
+//    `bb plugin build`, starts a clean `bb-server`, runs `bb plugin install path:... --yes`,
+//    verifies `status === "running"`, and removes it.
+// 2. When `CLEAN_BB_VERIFY_REMOTE_GIT=1` (e.g. push to main/tags), also runs
+//    `bb plugin install git:<PLUGIN_REPO_URL>@<PLUGIN_REPO_REF> --yes` end-to-end against GitHub.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
 const bbVersion = process.env.BB_APP_VERSION || "0.50.1";
+const repoDir = process.cwd();
+const verifyRemoteGit = process.env.CLEAN_BB_VERIFY_REMOTE_GIT === "1";
 const repoUrl = process.env.PLUGIN_REPO_URL;
 const repoRef = process.env.PLUGIN_REPO_REF;
-if (!repoUrl || !repoRef) {
-  console.error("PLUGIN_REPO_URL and PLUGIN_REPO_REF are required");
-  process.exit(2);
-}
 
 const win = process.platform === "win32";
 const baseTmp = process.env.RUNNER_TEMP || os.tmpdir();
 const work = mkdtempSync(path.join(baseTmp, "clean-bb-smoke-"));
+const bareDir = path.join(work, "plugin-origin.git");
 const appDir = path.join(work, "bb-app");
 const homeDir = path.join(work, "bb-home");
 const dataDir = path.join(work, "bb-data");
+// Mimic real BB plugin checkout depth (`<dataDir>/plugins/staging-project-folders`) to catch Windows MAX_PATH regressions.
+const cloneParent = path.join(dataDir, "plugins");
+const cloneDir = path.join(cloneParent, "staging-project-folders");
 
 function run(label, cmd, args, env, cwd = work) {
   const t0 = Date.now();
@@ -68,7 +73,25 @@ try {
   const cleanEnv = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith("BB_"))
   );
-  run(`install bb-app@${bbVersion}`, "npm", ["install", "--prefix", appDir, `bb-app@${bbVersion}`, "--no-audit", "--no-fund"], cleanEnv);
+
+  mkdirSync(cloneParent, { recursive: true });
+  run("create local bare repo of HEAD", "git", ["init", "--bare", "--initial-branch=main", bareDir], cleanEnv);
+  run("push HEAD to local bare repo", "git", ["push", "--quiet", bareDir, "HEAD:refs/heads/main"], cleanEnv, repoDir);
+  // Enforce Windows default MAX_PATH (`core.longpaths=false`) to catch long-path regressions before release.
+  run(
+    "git clone (core.longpaths=false)",
+    "git",
+    ["clone", "-c", "core.longpaths=false", "--quiet", bareDir, cloneDir],
+    cleanEnv
+  );
+  run("npm ci --omit=dev (managed install deps)", "npm", ["ci", "--omit=dev", "--no-audit", "--no-fund"], cleanEnv, cloneDir);
+
+  run(
+    `install bb-app@${bbVersion}`,
+    "npm",
+    ["install", "--prefix", appDir, `bb-app@${bbVersion}`, "--no-audit", "--no-fund"],
+    cleanEnv
+  );
 
   const dist = path.join(appDir, "node_modules", "bb-app", "dist");
   const installedVer = JSON.parse(readFileSync(path.join(appDir, "node_modules", "bb-app", "package.json"), "utf8")).version;
@@ -86,6 +109,8 @@ try {
     NO_COLOR: "1",
   };
 
+  run("bb plugin build (deps-only clone)", process.execPath, [path.join(dist, "bb.js"), "plugin", "build", "."], bbEnv, cloneDir);
+
   const tStart = Date.now();
   server = spawn(
     process.execPath,
@@ -102,27 +127,33 @@ try {
   console.log(`✔ clean bb-server up on 127.0.0.1:${port} (${((Date.now() - tStart) / 1000).toFixed(1)}s)`);
 
   const bbCli = (label, ...args) => run(label, process.execPath, [path.join(dist, "bb.js"), ...args], bbEnv);
-  const source = `git:${repoUrl}@${repoRef}`;
-  bbCli(`bb plugin install ${source}`, "plugin", "install", source, "--yes");
 
-  const listOut = bbCli("bb plugin list", "plugin", "list", "--json");
-  const all = parsePlugins(listOut);
-  const repoSlug = repoUrl.replace(/\.git$/, "");
-  const mine = all.find((p) => String(p.source ?? "").includes(repoSlug) || p.id === "project-folders");
-  if (!mine) {
-    throw new Error(`plugin not listed after install: ${JSON.stringify(all.map((p) => p.id))}`);
-  }
-  if (mine.status !== "running") {
-    try { bbCli("bb plugin logs", "plugin", "logs", mine.id); } catch {}
-    throw new Error(`expected plugin status "running", got "${mine.status}": ${JSON.stringify(mine)}`);
-  }
-  console.log(`✔ plugin running: ${mine.id}@${mine.version}`);
+  const verifyInstall = (sourceLabel, sourceArg) => {
+    bbCli(`bb plugin install (${sourceLabel})`, "plugin", "install", sourceArg, "--yes");
+    const listOut = bbCli(`bb plugin list (${sourceLabel})`, "plugin", "list", "--json");
+    const all = parsePlugins(listOut);
+    const mine = all.find((p) => p.id === "project-folders");
+    if (!mine) {
+      throw new Error(`plugin not listed after install (${sourceLabel}): ${JSON.stringify(all.map((p) => p.id))}`);
+    }
+    if (mine.status !== "running") {
+      try { bbCli("bb plugin logs", "plugin", "logs", mine.id); } catch {}
+      throw new Error(`expected plugin status "running", got "${mine.status}": ${JSON.stringify(mine)}`);
+    }
+    console.log(`✔ plugin running (${sourceLabel}): ${mine.id}@${mine.version}`);
+    bbCli(`bb plugin remove (${sourceLabel})`, "plugin", "remove", mine.id, "--yes");
+    const after = parsePlugins(bbCli(`bb plugin list post-remove (${sourceLabel})`, "plugin", "list", "--json"));
+    if (after.some((p) => p.id === mine.id)) {
+      throw new Error(`plugin ${mine.id} still listed after remove (${sourceLabel})`);
+    }
+  };
 
-  bbCli("bb plugin remove", "plugin", "remove", mine.id, "--yes");
-  const after = parsePlugins(bbCli("bb plugin list (post-remove)", "plugin", "list", "--json"));
-  if (after.some((p) => p.id === mine.id)) {
-    throw new Error(`plugin ${mine.id} still listed after remove`);
+  verifyInstall("clean-clone path", `path:${cloneDir}`);
+
+  if (verifyRemoteGit && repoUrl && repoRef) {
+    verifyInstall("remote git", `git:${repoUrl}@${repoRef}`);
   }
+
   console.log("✔ clean BB smoke test passed");
 } finally {
   if (server?.pid) {

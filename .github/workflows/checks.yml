@@ -26,6 +26,7 @@ jobs:
       - name: Clean BB install + running smoke test
         env:
           BB_APP_VERSION: '0.50.1'
-          PLUGIN_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
-          PLUGIN_REPO_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          CLEAN_BB_VERIFY_REMOTE_GIT: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && '1' || '0' }}
+          PLUGIN_REPO_URL: ${{ format('{0}/{1}.git', github.server_url, github.repository) }}
+          PLUGIN_REPO_REF: ${{ github.sha }}
         run: node .github/scripts/clean-bb-smoke.mjs
