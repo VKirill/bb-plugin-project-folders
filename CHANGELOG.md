@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.19
+
+- Updated bundled `skills/project-folders/SKILL.md` and added `references/appearance-and-gitignore.md` documenting the inline Style tab, native BB Hugeicons catalog, valid `fill` values (`none|badge|stripe|row`), cascading color hierarchy RPCs, and standardized `.gitignore` automation.
+
 ## 0.8.18
 
 - **Inline Style tab (`Стиль`) in project, section, and group details**: set custom icons, emoji, custom hex colors, row fill, and cascade inheritance directly alongside Rules / Provider / Session Context tabs.
