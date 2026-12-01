@@ -53,11 +53,17 @@ export function errorText(error: unknown): string {
   if (own) return text(own.id, own.params);
   const message = raw.replace(/^(?:[\w$.]*(?:Error|Exception):\s*)+/, "").trim();
   if (
-    /fetch failed|Failed to fetch|NetworkError|Load failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up/i.test(
+    /fetch failed|Failed to fetch|NetworkError|Load failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|Timed out waiting for/i.test(
       message,
     )
   )
     return text("bb_unreachable");
+  const symlinkMatch = /\bsymlink\s+'([^']+)'\s*->\s*'([^']+)'/.exec(message);
+  if (symlinkMatch)
+    return text("file_link_failed", {
+      destination: symlinkMatch[1],
+      source: symlinkMatch[2],
+    });
   for (const [pattern, id] of ERRNO)
     if (pattern.test(message))
       return text(id, { path: quotedPath(message) || "—" });

@@ -474,7 +474,7 @@ export function PendingSectionMoves() {
       {items.map((m) => (
         <div key={m.folderId}>
           <p className="pf-folder-path">{m.destination}</p>
-          {m.error && <p className="text-destructive text-sm">{m.error}</p>}
+          {m.error && <p className="text-destructive text-sm">{errorText(m.error)}</p>}
           <Button
             disabled={busy}
             onClick={async () => {
@@ -522,7 +522,7 @@ export function PendingMoves() {
       {items.map((m) => (
         <div key={m.projectId}>
           <p className="pf-folder-path">{m.destination}</p>
-          {m.error && <p className="text-destructive text-sm">{m.error}</p>}
+          {m.error && <p className="text-destructive text-sm">{errorText(m.error)}</p>}
           <Button
             disabled={busy}
             onClick={async () => {

@@ -46,4 +46,17 @@ describe("errorText", () => {
       errorText(new Error("experimental_PluginRpcCallError: Some plain text.")),
     ).toBe("Some plain text.");
   });
+
+  it("translates raw symlink ENOENT errors into localized file_link_failed text", () => {
+    setLanguage("ru");
+    const msg = errorText(
+      "ENOENT: no such file or directory, symlink '/Users/u/workspace/clients/a' -> '/Volumes/SSD/Old/a'",
+    );
+    expect(msg).toContain("не удалось создать ссылку");
+    expect(msg).toContain("/Users/u/workspace/clients/a");
+    expect(msg).toContain("/Volumes/SSD/Old/a");
+    expect(errorText("Timed out waiting for command result")).toContain(
+      "Нет связи с сервером BB",
+    );
+  });
 });

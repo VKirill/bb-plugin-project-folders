@@ -3299,7 +3299,7 @@ function ArchiveList({ bare = false }: { bare?: boolean }) {
             </span>
             {a.error && (
               <span role="alert" className="text-destructive pf-archive-meta">
-                {a.error}
+                {errorText(a.error)}
               </span>
             )}
           </div>

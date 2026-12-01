@@ -104,6 +104,10 @@ export async function linkDirectory(input: {
     throw userError("file_dest_not_dir", { path: destination });
   if ((await realpath(destination)) !== destination)
     throw userError("file_dest_symlink_parent", { path: destination });
-  await symlink(destination, source, "dir");
+  try {
+    await symlink(destination, source, "dir");
+  } catch {
+    throw userError("file_link_failed", { source, destination });
+  }
   return { source, destination, moved: true };
 }
