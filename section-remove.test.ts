@@ -299,3 +299,96 @@ it("refuses to purge a folder that holds another BB project, and unbind still wo
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("refuses to purge a Windows-device section whose folder holds another BB project", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-nested-win-"));
+  const winSection = "C:\\work\\Content\\Dzen";
+  const p1 = {
+    id: "p1",
+    name: "Content",
+    sources: [
+      {
+        type: "local_path" as const,
+        hostId: "h1",
+        path: root,
+        isDefault: true,
+      },
+    ],
+  };
+  let projects: unknown[] = [p1];
+  const h = createFakePluginHost({
+    pluginId: "project-folders",
+    agentSkillIds: ["project-folders"],
+    sdk: {
+      projects: {
+        list: async () => projects as never,
+      },
+      environments: { list: async () => [] },
+      threads: { list: async () => [] },
+      hosts: {
+        list: async () =>
+          [
+            { id: "h1", name: "Mac", status: "connected" },
+            { id: "h2", name: "Laptop", status: "connected" },
+          ] as never,
+        pathsExist: async () => ({ existence: {} }) as never,
+      },
+      // No real disk sits behind the device's Windows paths.
+      files: {
+        mkdir: async () => ({}) as never,
+        read: async () => {
+          throw new Error("ENOENT: no such file or directory");
+        },
+        write: async () => ({
+          outcome: "written",
+          sha256: "test",
+          sizeBytes: 1,
+        }) as never,
+        remove: async () => ({}) as never,
+      },
+    },
+  });
+  await plugin(h.bb);
+  try {
+    const f = (await h.harness.behavior.callRpc("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Dzen",
+      relativePath: "dzen",
+    })) as { id: string };
+    await h.harness.behavior.callRpc("section_path_set", {
+      folderId: f.id,
+      hostId: "h2",
+      path: winSection,
+    });
+    await h.harness.behavior.callRpc("section_home_set", {
+      folderId: f.id,
+      hostId: "h2",
+    });
+    // A project created later inside the section's folder on the device.
+    projects = [
+      p1,
+      {
+        id: "p2",
+        name: "Nested",
+        sources: [
+          {
+            type: "local_path",
+            hostId: "h2",
+            path: `${winSection}\\Nested`,
+            isDefault: true,
+          },
+        ],
+      },
+    ];
+    await expect(
+      h.harness.behavior.callRpc("section_remove", {
+        folderId: f.id,
+        mode: "purge",
+      }),
+    ).rejects.toThrow(/another BB project/);
+  } finally {
+    await h.harness.lifecycle.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

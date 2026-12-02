@@ -3043,3 +3043,144 @@ describe("sections for other plugins", () => {
     }
   });
 });
+
+describe("windows device paths on a POSIX hub", () => {
+  const winRoot = "C:\\Users\\me\\Documents\\bb_workspace";
+
+  async function windowsDeviceSetup(extraProjects: unknown[] = []) {
+    const h = await setup();
+    const sources = [
+      { type: "local_path", hostId: "h1", path: "/work", isDefault: true },
+      { type: "local_path", hostId: "h2", path: winRoot, isDefault: false },
+    ];
+    h.harness.inspection.sdk.stub("projects.list", async () => [
+      { ...root, sources },
+      ...extraProjects,
+    ]);
+    h.harness.inspection.sdk.stub("hosts.list", async () => [
+      { id: "h1", name: "Hub", status: "connected" },
+      { id: "h2", name: "Laptop", status: "connected" },
+    ]);
+    return { h, sources };
+  }
+
+  it("accepts a full Windows path for a section pinned to the Windows device", async () => {
+    const { h } = await windowsDeviceSetup();
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "docs",
+      })) as { id: string };
+      const set = (await h.harness.behavior.callRpc("section_path_set", {
+        folderId: section.id,
+        hostId: "h2",
+        // Mixed separators must normalize to Windows form, not POSIX.
+        path: "C:/Users/me/Documents/bb_workspace/Техническая документация",
+      })) as { path: string };
+      expect(set.path).toBe(`${winRoot}\\Техническая документация`);
+      // The section's support folders are created on the device with Windows separators.
+      expect(
+        h.writes.some(
+          (w) =>
+            w.hostId === "h2" &&
+            w.path === `${winRoot}\\Техническая документация\\.bb\\chats`,
+        ),
+      ).toBe(true);
+      const list = (await h.harness.behavior.callRpc("list", null)) as {
+        folders: {
+          id: string;
+          paths?: { hostId: string; path: string }[];
+        }[];
+      };
+      expect(
+        list.folders.find((f) => f.id === section.id)?.paths,
+      ).toEqual(
+        expect.arrayContaining([
+          { hostId: "h1", path: "/work/docs" },
+          { hostId: "h2", path: `${winRoot}\\Техническая документация` },
+        ]),
+      );
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("still demands a full path on the Windows device", async () => {
+    const { h } = await windowsDeviceSetup();
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "docs",
+      })) as { id: string };
+      await expect(
+        h.harness.behavior.callRpc("section_path_set", {
+          folderId: section.id,
+          hostId: "h2",
+          path: "Documents\\bb_workspace\\Docs",
+        }),
+      ).rejects.toThrow(/full folder path/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("rejects Windows paths that overlap another project's device folder", async () => {
+    const { h } = await windowsDeviceSetup([
+      {
+        id: "p2",
+        name: "Other",
+        sources: [
+          {
+            type: "local_path",
+            hostId: "h2",
+            path: `${winRoot}\\Other`,
+            isDefault: true,
+          },
+        ],
+      },
+    ]);
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "docs",
+      })) as { id: string };
+      await expect(
+        h.harness.behavior.callRpc("section_path_set", {
+          folderId: section.id,
+          hostId: "h2",
+          path: `${winRoot}\\Other\\Sub`,
+        }),
+      ).rejects.toThrow(/already connected as the project/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("rejects a drive root and reserved .bb segments in Windows paths", async () => {
+    const { h } = await windowsDeviceSetup();
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "docs",
+      })) as { id: string };
+      for (const p of ["C:\\", `${winRoot}\\.bb`, `${winRoot}\\x\\.git`])
+        await expect(
+          h.harness.behavior.callRpc("section_path_set", {
+            folderId: section.id,
+            hostId: "h2",
+            path: p,
+          }),
+        ).rejects.toThrow(/not the disk root|reserved/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+});

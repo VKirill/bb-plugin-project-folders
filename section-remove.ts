@@ -1,15 +1,12 @@
 import { listAll } from "./list-all";
-import path from "node:path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Folder } from "./server";
 import { busyThread } from "./archive";
 import { userError } from "./user-error";
+import { withinRemote as within } from "./remote-path";
 
 export const sectionRemoveMode = ["archive", "unbind", "purge"] as const;
 export type SectionRemoveMode = (typeof sectionRemoveMode)[number];
-
-const within = (p: string, r: string) =>
-  p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 
 function isGroup(f: { kind?: string } | null | undefined) {
   return f?.kind === "group";

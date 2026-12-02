@@ -4,7 +4,7 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { moveHostContract } from "./move-contract";
-import { within } from "./move-files";
+import { withinRemote as within } from "./remote-path";
 import type { SessionInventory } from "./session-inventory";
 import {
   bindSkills,
