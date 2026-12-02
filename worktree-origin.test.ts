@@ -7,7 +7,7 @@ import { worktreeMainPath, worktreeOrigins } from "./worktree-origin";
 
 let base: string;
 beforeEach(() => {
-  base = realpathSync(mkdtempSync(path.join(tmpdir(), "pf-worktree-")));
+  base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "pf-worktree-")));
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 

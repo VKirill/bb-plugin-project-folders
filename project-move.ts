@@ -1,5 +1,5 @@
 import { listAll } from "./list-all";
-import path from "node:path";
+import { dirnameRemote, joinRemote, resolveRemote, withinRemote as within } from "./remote-path";
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { moveHostContract } from "./move-contract";
@@ -15,8 +15,6 @@ type Move = {
   complete: boolean;
   error: string | null;
 };
-const within = (p: string, r: string) =>
-  p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 export function makeProjectMoves(
   bb: BbPluginApi,
   changed: () => void,
@@ -123,7 +121,7 @@ export function makeProjectMoves(
           hostId: input.hostId,
           sourceId: source.id,
           source: source.path,
-          destination: path.resolve(input.destination),
+          destination: resolveRemote(input.destination),
           complete: false,
           error: null,
         };
@@ -244,7 +242,7 @@ export function makeProjectMoves(
       for (const a of newArchives)
         await bb.sdk.files.write({
           hostId: m.hostId,
-          path: path.join(path.dirname(a.archivePath), "manifest.json"),
+          path: joinRemote(dirnameRemote(a.archivePath), "manifest.json"),
           content: JSON.stringify(a, null, 2),
           rootPath: m.destination,
         });

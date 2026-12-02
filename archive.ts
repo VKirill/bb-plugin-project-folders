@@ -1,5 +1,5 @@
 import { listAll } from "./list-all";
-import path from "node:path";
+import { basenameRemote, dirnameRemote, joinRemote, withinRemote } from "./remote-path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
@@ -78,15 +78,14 @@ export function makeArchives(
     db
       .prepare("INSERT OR REPLACE INTO folder_archives VALUES (?,?,?)")
       .run(a.id, a.createdAt, JSON.stringify(a));
-  const inside = (p: string, root: string) =>
-    p === root || p.startsWith(root + path.sep);
+  const inside = withinRemote;
   const matches = (projectId: string, hostId: string, name: string) =>
     list().filter(
       (a) =>
         a.state === "archived" &&
         a.folder.projectId === projectId &&
         a.folder.hostId === hostId &&
-        [a.folder.name, path.basename(a.folder.path)].some(
+        [a.folder.name, basenameRemote(a.folder.path)].some(
           (n) =>
             n.normalize("NFC").toLocaleLowerCase() ===
             name.trim().normalize("NFC").toLocaleLowerCase(),
@@ -256,7 +255,7 @@ export function makeArchives(
           rootPath: root.path,
           archivePath: external
             ? f.path
-            : path.join(root.path, ".bb/archive/sections", id, "folder"),
+            : joinRemote(root.path, ".bb/archive/sections", id, "folder"),
           external,
           createdAt: Date.now(),
           state: "archiving",
@@ -338,13 +337,13 @@ export function makeArchives(
             await bb.sdk.files.mkdir({
               hostId: a.folder.hostId,
               rootPath: a.rootPath,
-              path: path.dirname(a.archivePath),
+              path: dirnameRemote(a.archivePath),
               recursive: true,
             });
             await bb.sdk.files.write({
               hostId: a.folder.hostId,
               rootPath: a.rootPath,
-              path: path.join(path.dirname(a.archivePath), "manifest.json"),
+              path: joinRemote(dirnameRemote(a.archivePath), "manifest.json"),
               content: JSON.stringify(a, null, 2),
             });
             await bb.sdk.files.move({
@@ -435,7 +434,7 @@ export function makeArchives(
           await bb.sdk.files.mkdir({
             hostId: a.folder.hostId,
             rootPath: a.rootPath,
-            path: path.dirname(a.folder.path),
+            path: dirnameRemote(a.folder.path),
             recursive: true,
           });
           await bb.sdk.files.move({
