@@ -43,7 +43,7 @@ it("preserves all files and rejects traversal and symlinks", async () => {
     await expect(
       editFolder({ parent, name, action: "create" }),
     ).rejects.toThrow();
-  await symlink(child, path.join(parent, "Link"));
+  await symlink(child, path.join(parent, "Link"), process.platform === "win32" ? "junction" : "dir");
   await expect(
     editFolder({ parent, name: "Link", action: "delete" }),
   ).rejects.toThrow();
@@ -52,7 +52,7 @@ it("protects registered folders even through a parent alias", async () => {
   const parent = await root();
   const alias = parent + "-alias";
   roots.push(alias);
-  await symlink(parent, alias);
+  await symlink(parent, alias, process.platform === "win32" ? "junction" : "dir");
   await mkdir(path.join(parent, "Project"));
   await expect(
     editFolder({

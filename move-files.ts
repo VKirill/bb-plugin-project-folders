@@ -105,7 +105,7 @@ export async function linkDirectory(input: {
   if ((await realpath(destination)) !== destination)
     throw userError("file_dest_symlink_parent", { path: destination });
   try {
-    await symlink(destination, source, "dir");
+    await symlink(destination, source, process.platform === "win32" ? "junction" : "dir");
   } catch {
     throw userError("file_link_failed", { source, destination });
   }
