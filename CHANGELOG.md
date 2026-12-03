@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.23
+
+- Correct the marketplace overview requirements: connected Windows devices are supported, sections accept full Windows paths even when BB runs on Linux or macOS, and removing a Windows section from the tree keeps its files. Permanent deletion and moving of Windows section folders remain unavailable; the READMEs now note the move limitation too.
+
 ## 0.8.22
 
 - Correct the Russian README: connected Windows devices support full section paths even when the BB server runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent folder deletion remains unavailable. Thanks to @VKirill ([#20](https://github.com/VKirill/bb-plugin-project-folders/pull/20)).
