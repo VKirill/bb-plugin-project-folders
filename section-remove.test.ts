@@ -409,11 +409,44 @@ it("guards a Windows-device purge by normalized path: nested project and shared 
       call("section_remove", { folderId: f.id, mode: "purge" }),
     ).rejects.toThrow(/Another section also uses the folder/);
     expect(removed).toHaveLength(0);
-
-    // Nothing else claims the folder: the purge removes it on the device, recursively.
     await call("section_remove", { folderId: twin.id, mode: "unbind" });
+
+    // A section whose only device copy sits INSIDE the folder loses its files
+    // with the purge: refused the same way.
+    const inner = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Inner",
+      relativePath: "inner",
+    })) as { id: string };
+    await call("section_path_set", {
+      folderId: inner.id,
+      hostId: "h2",
+      path: `${winSection}/Inner`,
+    });
+    await expect(
+      call("section_remove", { folderId: f.id, mode: "purge" }),
+    ).rejects.toThrow(/Another section also uses the folder/);
+    expect(removed).toHaveLength(0);
+    await call("section_remove", { folderId: inner.id, mode: "unbind" });
+
+    // The section's own subsection goes with it: one recursive removal of
+    // the section folder on the device.
+    const sub = (await call("create", {
+      projectId: "p1",
+      folderId: f.id,
+      name: "Sub",
+      relativePath: "sub",
+      hostId: "h2",
+    })) as { id: string; hostId: string; path: string };
+    expect(sub).toMatchObject({
+      hostId: "h2",
+      path: `${winSection}\\sub`,
+    });
     await call("section_remove", { folderId: f.id, mode: "purge" });
     expect(removed).toEqual([{ hostId: "h2", path: winSection, recursive: true }]);
+    const left = (await call("list", null)) as { folders: { id: string }[] };
+    expect(left.folders.map((x) => x.id)).not.toContain(sub.id);
   } finally {
     await h.harness.lifecycle.dispose();
     await rm(root, { recursive: true, force: true });
@@ -508,3 +541,32 @@ it("refuses to purge a section registered on its own project root, before any si
   }
 });
 
+
+it("refuses to purge a section registered on its own project root (POSIX), before any side effects", async () => {
+  const h = await fixture();
+  try {
+    const f = (await h.harness.behavior.callRpc("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Gone",
+      relativePath: "gone",
+    })) as { id: string };
+    await writeFile(path.join(h.root, "keep.txt"), "stay");
+    await h.harness.behavior.callRpc("section_path_set", {
+      folderId: f.id,
+      hostId: "h1",
+      path: h.root,
+    });
+    await expect(
+      h.harness.behavior.callRpc("section_remove", {
+        folderId: f.id,
+        mode: "purge",
+      }),
+    ).rejects.toThrow(/Only a folder inside the project/);
+    expect(h.harness.inspection.sdk.callsTo("files.remove")).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
+    expect(await readFile(path.join(h.root, "keep.txt"), "utf8")).toBe("stay");
+  } finally {
+    await h.close();
+  }
+});

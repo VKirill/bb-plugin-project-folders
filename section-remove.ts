@@ -116,15 +116,17 @@ export async function removeSection(
   if (input.mode === "purge" && nestedProject)
     throw userError("sec_nested_project_purge", { section: f.name });
 
-  // Any other section that registers this folder — as its home or as a
-  // secondary location from section_path_set — shares the files: no purge.
+  // Any other section that registers this folder or a folder inside it — as
+  // its home or as a secondary location from section_path_set — would lose
+  // files with the purge. The section's own subsections go with it instead.
   const pathShared = all.some(
     (c) =>
       c.id !== f.id &&
+      !memberIds.has(c.id) &&
       !isGroup(c) &&
       deps
         .registeredPaths(c.id)
-        .some((r) => r.hostId === f.hostId && sameRemotePath(r.path, f.path)),
+        .some((r) => r.hostId === f.hostId && within(r.path, f.path)),
   );
   if (input.mode === "purge" && pathShared)
     throw userError("sec_purge_shared_path", { section: f.name, path: f.path });

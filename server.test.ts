@@ -3249,6 +3249,10 @@ describe("windows device paths on a POSIX hub", () => {
         scope: { kind: "project", projectId: "p1" },
         value: { onlyHere: ["my-skill"] },
       });
+      // The hook reads the project list ahead asynchronously; a read waits for it.
+      await call("session_policy_read", {
+        scope: { kind: "project", projectId: "p1" },
+      });
       expect(resolvePolicy).toBeTypeOf("function");
       // A nested workspace under another spelling: the section's rule applies and
       // the skill bound at the project stays on.

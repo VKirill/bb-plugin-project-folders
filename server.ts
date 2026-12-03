@@ -2753,10 +2753,11 @@ export default async function plugin(bb: BbPluginApi) {
           registeredPaths: (folderId) => {
             const home = folders().find((x) => x.id === folderId);
             const out: { hostId: string; path: string }[] = [];
-            if (home) out.push({ hostId: home.hostId, path: home.path });
+            if (home?.path) out.push({ hostId: home.hostId, path: home.path });
+            // A device copy registered for the home host too is kept: a stale
+            // row there is still a path somebody may rely on.
             for (const r of pathsOf(folderId))
-              if (!out.some((x) => x.hostId === r.hostId))
-                out.push({ hostId: r.hostId, path: r.path });
+              out.push({ hostId: r.hostId, path: r.path });
             return out;
           },
           root: (projectId, hostId) =>
