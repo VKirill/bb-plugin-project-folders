@@ -142,6 +142,7 @@ export const english = {
     "Show the provider and current status beside each chat title. Classic keeps the existing row appearance.",
   Обычный: "Classic",
   "Провайдер и статус": "Provider and status",
+  "Провайдер и статус-иконка": "Provider and status icon",
   Сбой: "Failed",
   "Нужно ваше внимание": "Needs you",
   Работает: "Working",

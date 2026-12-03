@@ -114,6 +114,9 @@ export function ChatSettings() {
           >
             <option value="classic">{t("Обычный")}</option>
             <option value="provider-status">{t("Провайдер и статус")}</option>
+            <option value="provider-status-icon">
+              {t("Провайдер и статус-иконка")}
+            </option>
           </select>
         </SettingRow>
         <SettingRow

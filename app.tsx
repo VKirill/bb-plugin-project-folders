@@ -120,7 +120,13 @@ import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./repo-link";
-import { statusLabels, threadStatus } from "./thread-status";
+import {
+  statusLabels,
+  statusIcons,
+  threadStatus,
+  worstStatus,
+  type ConcreteStatus,
+} from "./thread-status";
 import {
   sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
   TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
@@ -1738,7 +1744,7 @@ function ThreadRow({
   };
   /** Reserve the toggle column so chats beside a branch line up with it. */
   branchSlot?: boolean;
-  threadDisplay: "classic" | "provider-status";
+  threadDisplay: "classic" | "provider-status" | "provider-status-icon";
   provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
   onMove: (thread: PluginSidebarThread) => void;
   /** Present while the chat is filed somewhere it does not work. */
@@ -1832,6 +1838,27 @@ function ThreadRow({
     }
   };
   const status = threadStatus(thread);
+  // Icon mode swaps the provider artwork for a status icon. An unfolded
+  // branch parent wears its own status — its children sit right below and
+  // the branch markers already speak for them. A folded parent wears the
+  // worst of its own status and the statuses hidden below it — failed
+  // first, then waiting, working, unread — the same priority the markers
+  // use.
+  let statusIcon: ConcreteStatus | null = null;
+  if (threadDisplay === "provider-status-icon") {
+    if (status !== "inactive") statusIcon = status;
+    if (branch?.summary) {
+      statusIcon = worstStatus(
+        statusIcon,
+        branch.summary.attention ??
+          (branch.summary.busy
+            ? "working"
+            : branch.summary.unread
+              ? "unread"
+              : null),
+      );
+    }
+  }
   const touchHandlers = compact
     ? {
         onTouchStart: (event: React.TouchEvent<HTMLAnchorElement>) => {
@@ -1992,6 +2019,38 @@ function ThreadRow({
                   className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
                   role="img"
                   aria-label={t(statusLabels[status])}
+                />
+              )}
+            </span>
+          )}
+          {threadDisplay === "provider-status-icon" && (
+            <span
+              className="pf-provider"
+              data-provider-id={thread.providerId}
+              data-status-icon={statusIcon ?? undefined}
+              role={statusIcon ? "img" : undefined}
+              title={
+                statusIcon
+                  ? thread.indicatorLabel ?? t(statusLabels[statusIcon])
+                  : provider?.displayName ?? thread.providerId
+              }
+              aria-label={
+                statusIcon
+                  ? thread.indicatorLabel ?? t(statusLabels[statusIcon])
+                  : provider?.displayName ?? thread.providerId
+              }
+            >
+              {statusIcon ? (
+                <Icon
+                  name={statusIcons[statusIcon]}
+                  className={`pf-provider-icon pf-status-icon pf-state-${statusIcon}`}
+                  aria-hidden="true"
+                />
+              ) : (
+                <ProviderIcon
+                  providerKind="agent"
+                  provider={provider ?? { id: thread.providerId }}
+                  className="pf-provider-icon"
                 />
               )}
             </span>

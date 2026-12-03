@@ -115,6 +115,129 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
   document.documentElement.lang = "en";
 });
 
+it("icon mode swaps the provider artwork for a status icon and restores it when idle", async () => {
+  installTestMatchMedia();
+  state.display = "provider-status-icon";
+  const app = await loadPluginApp(() => import("./app"));
+  const baseThread: PluginSidebarThread = {
+    id: "t1",
+    projectId: "p1",
+    title: "Chat",
+    titleFallback: null,
+    parentThreadId: null,
+    sectionId: null,
+    originKind: null,
+    originPluginId: null,
+    providerId: "codex",
+    hasPendingInteraction: false,
+    activity: {
+      workflows: 0,
+      backgroundAgents: 0,
+      backgroundCommands: 0,
+      planMode: 0,
+      goals: 0,
+    },
+    indicator: "none",
+    indicatorLabel: null,
+    isUnread: false,
+    isPinned: false,
+    isArchived: false,
+    environment: {
+      id: "e1",
+      name: null,
+      branchName: null,
+      providerId: null,
+      workspaceDisplayKind: null,
+    },
+    host: { id: "h1", name: "Mini" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    lastReadAt: Date.now(),
+    latestAttentionAt: Date.now(),
+  };
+
+  const root = {
+    id: "p1",
+    projectId: "p1",
+    hostId: "h1",
+    parentId: null,
+    path: "/work",
+    name: "Project",
+  };
+  const mount = (...threads: PluginSidebarThread[]) =>
+    renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: { threads, projects: [] },
+        rpc: {
+          list: () => ({
+            roots: [root],
+            folders: [],
+            bindings: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+          }),
+        },
+      },
+    );
+  const expectNoPill = (view: ReturnType<typeof mount>) => {
+    expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
+    expect(view.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+  };
+
+  // An unread chat: the provider icon is replaced by the status icon.
+  let view = mount({ ...baseThread, id: "unread", isUnread: true });
+  await view.findByText("Chat");
+  const swapped = view.baseElement.querySelector('[data-status-icon="unread"]');
+  expect(swapped).toBeTruthy();
+  expect(
+    swapped!.querySelector("svg.pf-status-icon.pf-state-unread"),
+  ).toBeTruthy();
+  expect(swapped!.getAttribute("aria-label")).toBe("Unread");
+  expectNoPill(view);
+  view.lifecycle.unmount();
+
+  document.documentElement.lang = "ru";
+  view = mount({ ...baseThread, id: "unread", isUnread: true });
+  await view.findByText("Chat");
+  expect(
+    view.baseElement
+      .querySelector('[data-status-icon="unread"]')!
+      .getAttribute("aria-label"),
+  ).toBe("Непрочитано");
+  expectNoPill(view);
+  view.lifecycle.unmount();
+  document.documentElement.lang = "en";
+
+  // An idle chat keeps the provider artwork.
+  view = mount({ ...baseThread, id: "idle" });
+  await view.findByText("Chat");
+  expect(
+    view.baseElement.querySelector("[data-status-icon]"),
+  ).toBeNull();
+  expect(view.baseElement.querySelector(".pf-status-icon")).toBeNull();
+  expectNoPill(view);
+  view.lifecycle.unmount();
+
+  // An unfolded branch parent wears its own status even though its
+  // children sit right below it: nothing is hidden, so the summary is
+  // empty and no worst-of-children upgrade applies.
+  view = mount(
+    { ...baseThread, id: "parent", isUnread: true },
+    { ...baseThread, id: "child", parentThreadId: "parent", isUnread: true },
+  );
+  await view.findAllByText("Chat");
+  const parentRow = view.baseElement.querySelector(
+    '[data-sidebar-thread-id="parent"]',
+  );
+  expect(parentRow).toBeTruthy();
+  expect(
+    parentRow!.querySelector('[data-status-icon="unread"]'),
+  ).toBeTruthy();
+  view.lifecycle.unmount();
+  state.display = "classic";
+});
 it("keeps root, section and nested chat lists and Show all inside their own indented chat container", async () => {
   installTestMatchMedia();
   state.display = "classic";
