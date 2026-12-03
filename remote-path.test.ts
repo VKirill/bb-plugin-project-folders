@@ -92,3 +92,9 @@ describe("remote-path", () => {
     expect(hasReservedComponentRemote("C:\\work\\.bbbackup")).toBe(false);
   });
 });
+
+it("matches a Windows folder against another case of its name, with or without a trailing separator", () => {
+  expect(withinRemoteNormalized("c:/work/content/DZEN/inner", "C:\\work\\Content\\Dzen")).toBe(true);
+  expect(withinRemoteNormalized("c:/work/content/DZEN/inner", "C:\\work\\Content\\Dzen\\")).toBe(true);
+  expect(withinRemoteNormalized("C:\\work\\Content\\DZEN\\inner", "C:\\work\\Content\\Dzen")).toBe(true);
+});

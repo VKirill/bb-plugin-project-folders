@@ -120,15 +120,20 @@ export async function removeSection(
   // Device folders that stay in the tree but sit at or inside this section's
   // folder: another section's home, or a secondary location registered with
   // section_path_set. The recursive removal would take their files along.
-  const retained = all.flatMap((c) =>
-    c.id === f.id || memberIds.has(c.id) || isGroup(c)
-      ? []
-      : deps
-          .registeredPaths(c.id)
-          .filter((r) => r.hostId === f.hostId && within(r.path, f.path))
-          .map((r) => r.path),
-  );
-  if (input.mode === "purge" && retained.length)
+  // Read live, and again right before deleting: registrations can complete
+  // while the preflight awaits.
+  const retainedNow = () =>
+    deps
+      .folders()
+      .flatMap((c) =>
+        c.id === f.id || memberIds.has(c.id) || isGroup(c)
+          ? []
+          : deps
+              .registeredPaths(c.id)
+              .filter((r) => r.hostId === f.hostId && within(r.path, f.path))
+              .map((r) => r.path),
+      );
+  if (input.mode === "purge" && retainedNow().length)
     throw userError("sec_purge_shared_path", { section: f.name, path: f.path });
   // The folder BB keeps for itself is never deleted, whatever case its
   // name was registered in.
@@ -141,7 +146,7 @@ export async function removeSection(
   const insideProject =
     within(f.path, root.path) && !sameRemotePath(f.path, root.path);
   if (input.mode === "purge" && !insideProject)
-    throw userError("sec_purge_outside_project", { section: f.name, path: f.path });
+    throw userError("sec_purge_not_in_project", { section: f.name, path: f.path });
 
   const envs = await listAll((p) => bb.sdk.environments.list(p));
   /** The environment's workspace, followed through finished relocations. */
@@ -174,7 +179,7 @@ export async function removeSection(
     envs
       .filter((e) => {
         const workspace = workspaceOf(e);
-        return !!workspace && retained.some((r) => within(workspace, r));
+        return !!workspace && retainedNow().some((r) => within(workspace, r));
       })
       .map((e) => e.id),
   );
@@ -236,6 +241,10 @@ export async function removeSection(
   }
 
   if (input.mode === "purge") {
+    // The device lock keeps writers out during the preflight, but the
+    // registrations are read once more right before deleting.
+    if (retainedNow().length)
+      throw userError("sec_purge_shared_path", { section: f.name, path: f.path });
     const exists = await bb.sdk.hosts.pathsExist({
       hostId: f.hostId,
       paths: [f.path],

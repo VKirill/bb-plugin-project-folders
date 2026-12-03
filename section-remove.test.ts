@@ -529,7 +529,7 @@ it("refuses to purge a section registered on its own project root, before any si
     // happens to the chats or the files before the guard.
     await expect(
       call("section_remove", { folderId: f.id, mode: "purge" }),
-    ).rejects.toThrow(/Only a folder inside the project/);
+    ).rejects.toThrow(/strictly inside the project/);
     expect(removed).toHaveLength(0);
     expect(h.harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(0);
     expect(h.harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
@@ -562,7 +562,7 @@ it("refuses to purge a section registered on its own project root (POSIX), befor
         folderId: f.id,
         mode: "purge",
       }),
-    ).rejects.toThrow(/Only a folder inside the project/);
+    ).rejects.toThrow(/strictly inside the project/);
     expect(h.harness.inspection.sdk.callsTo("files.remove")).toHaveLength(0);
     expect(h.harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
     expect(await readFile(path.join(h.root, "keep.txt"), "utf8")).toBe("stay");
@@ -744,3 +744,110 @@ it("unbind archives the section's own workspace chat and keeps the chat in a ret
     await h.close();
   }
 });
+
+it("a registration landing under the device lock makes the concurrent purge refuse", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-win-race-"));
+  const winRoot = "C:\\work\\Content";
+  const winSection = `${winRoot}\\Dzen`;
+  const p1 = {
+    id: "p1",
+    name: "Content",
+    sources: [
+      {
+        type: "local_path" as const,
+        hostId: "h1",
+        path: root,
+        isDefault: true,
+      },
+      { type: "local_path" as const, hostId: "h2", path: winRoot, isDefault: false },
+    ],
+  };
+  const removed: unknown[] = [];
+  const h = createFakePluginHost({
+    pluginId: "project-folders",
+    agentSkillIds: ["project-folders"],
+    sdk: {
+      projects: {
+        list: async () => [p1] as never,
+      },
+      environments: { list: async () => [] },
+      threads: { list: async () => [] },
+      hosts: {
+        list: async () =>
+          [
+            { id: "h1", name: "Mac", status: "connected" },
+            { id: "h2", name: "Laptop", status: "connected" },
+          ] as never,
+        pathsExist: async () => ({ existence: {} }) as never,
+      },
+      files: {
+        mkdir: async () => ({}) as never,
+        read: async () => {
+          throw new Error("ENOENT: no such file or directory");
+        },
+        write: async () =>
+          ({ outcome: "written", sha256: "test", sizeBytes: 1 }) as never,
+        remove: async (a) => {
+          removed.push(a);
+          return {} as never;
+        },
+      },
+    },
+  });
+  await plugin(h.bb);
+  const call = h.harness.behavior.callRpc;
+  try {
+    const f = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Dzen",
+      relativePath: "Dzen",
+      hostId: "h2",
+    })) as { id: string };
+    const keep = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Keep",
+      relativePath: "Keep",
+      hostId: "h1",
+    })) as { id: string };
+    // The registration takes the device lock and blocks mid-write: the
+    // conflicting folder is inside the section about to be purged.
+    let releaseGate: () => void;
+    const gate = new Promise<void>((r) => {
+      releaseGate = r;
+    });
+    let gated = false;
+    h.harness.inspection.sdk.stub("files.mkdir", async (a) => {
+      if (
+        (a as { hostId?: string }).hostId === "h2" &&
+        String((a as { path?: string }).path).endsWith(".bb\\chats") &&
+        !gated
+      ) {
+        gated = true;
+        await gate;
+      }
+      return {} as never;
+    });
+    const conflict = call("section_path_set", {
+      folderId: keep.id,
+      hostId: "h2",
+      path: "c:/work/content/DZEN/inner",
+    });
+    conflict.catch(() => {});
+    await new Promise((r) => setTimeout(r, 30));
+    // The purge queues behind the same device lock; when its turn comes, the
+    // registration is already in the tables.
+    const purge = call("section_remove", { folderId: f.id, mode: "purge" });
+    purge.catch(() => {});
+    await new Promise((r) => setTimeout(r, 30));
+    releaseGate();
+    await conflict;
+    await expect(purge).rejects.toThrow(/Another section also uses the folder/);
+    expect(removed).toHaveLength(0);
+  } finally {
+    await h.harness.lifecycle.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+

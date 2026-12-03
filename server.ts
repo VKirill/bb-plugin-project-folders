@@ -1985,6 +1985,19 @@ export default async function plugin(bb: BbPluginApi) {
     return p;
   }
   const changed = () => bb.realtime.publish("changed", {});
+  /**
+   * Serializes device-path writers against a purge: a registration either
+   * lands completely before the purge reads the tables, or after it has
+   * finished deleting — never between its preflight and its removal.
+   */
+  const deviceQueues = new Map<string, Promise<unknown>>();
+  const onDevice = async <T>(hostId: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = deviceQueues.get(hostId) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    deviceQueues.set(hostId, run.catch(() => {}));
+    await run;
+    return run as Promise<T>;
+  };
   /** The connected device, or a message naming it (its id when the list lacks it). */
   const connectedHost = async (hostId: string) => {
     const hosts = await bb.sdk.hosts.list();
@@ -2747,70 +2760,71 @@ export default async function plugin(bb: BbPluginApi) {
       return archives.archive(folderId);
     },
     section_remove: (input) => {
-      // One snapshot of every registered path per call: the guards ask for
-      // many sections, and the tables do not change under them.
-      const registered = new Map<string, { hostId: string; path: string }[]>();
-      const add = (folderId: string, entry: { hostId: string; path: string }) => {
-        const list = registered.get(folderId) ?? [];
-        list.push(entry);
-        registered.set(folderId, list);
-      };
-      for (const r of pathRows())
-        add(r.folderId, { hostId: r.hostId, path: r.path });
-      for (const h of folders())
-        if (h.path) add(h.id, { hostId: h.hostId, path: h.path });
-      return removeSection(
-        bb,
-        {
-          folders,
-          registeredPaths: (folderId) => registered.get(folderId) ?? [],
-          root: (projectId, hostId) =>
-            target({ projectId, hostId, folderId: null }),
-          canonical: canonicalPath,
-          sync,
-          pending: () => Promise.allSettled([...syncing.values()]),
-          pendingArchives: (projectId) =>
-            archives
-              .list()
-              .some(
-                (a) =>
-                  a.folder.projectId === projectId && a.state !== "archived",
-              ),
-          sectionMoving: (folderId) =>
-            sectionMoves
-              .list()
-              .some((m) => m.folderId === folderId && !m.complete),
-          chatMoving: () => threadMoves.any(),
-          dropMembers: (members) => {
-            db.transaction(() => {
-              for (const m of members) {
-                db.prepare("DELETE FROM folder_paths WHERE folderId=?").run(
-                  m.id,
-                );
-                db.prepare("DELETE FROM folders WHERE id=?").run(m.id);
-                db.prepare("DELETE FROM folder_rules WHERE folderId=?").run(
-                  m.id,
-                );
-                db.prepare("DELETE FROM item_styles WHERE key=?").run(
-                  `f:${m.id}`,
-                );
-                db.prepare("DELETE FROM execution_defaults WHERE key=?").run(
-                  `f:${m.id}`,
-                );
-                db.prepare("DELETE FROM thread_places WHERE folderId=?").run(
-                  m.id,
-                );
-                db.prepare("DELETE FROM section_moves WHERE folderId=?").run(
-                  m.id,
-                );
-              }
-            })();
+      // The device is known from the folder itself: the RPC only carries its id.
+      const removing = folders().find((x) => x.id === input.folderId);
+      return onDevice(removing?.hostId ?? "", () =>
+        removeSection(
+          bb,
+          {
+            folders,
+            // Live reads: the guards act on the tables as of their own check,
+            // and the final revalidation reads them again right before deleting.
+            registeredPaths: (folderId) => {
+              const home = folders().find((x) => x.id === folderId);
+              const out: { hostId: string; path: string }[] = [];
+              if (home?.path) out.push({ hostId: home.hostId, path: home.path });
+              for (const r of pathsOf(folderId))
+                out.push({ hostId: r.hostId, path: r.path });
+              return out;
+            },
+            root: (projectId, hostId) =>
+              target({ projectId, hostId, folderId: null }),
+            canonical: canonicalPath,
+            sync,
+            pending: () => Promise.allSettled([...syncing.values()]),
+            pendingArchives: (projectId) =>
+              archives
+                .list()
+                .some(
+                  (a) =>
+                    a.folder.projectId === projectId && a.state !== "archived",
+                ),
+            sectionMoving: (folderId) =>
+              sectionMoves
+                .list()
+                .some((m) => m.folderId === folderId && !m.complete),
+            chatMoving: () => threadMoves.any(),
+            dropMembers: (members) => {
+              db.transaction(() => {
+                for (const m of members) {
+                  db.prepare("DELETE FROM folder_paths WHERE folderId=?").run(
+                    m.id,
+                  );
+                  db.prepare("DELETE FROM folders WHERE id=?").run(m.id);
+                  db.prepare("DELETE FROM folder_rules WHERE folderId=?").run(
+                    m.id,
+                  );
+                  db.prepare("DELETE FROM item_styles WHERE key=?").run(
+                    `f:${m.id}`,
+                  );
+                  db.prepare("DELETE FROM execution_defaults WHERE key=?").run(
+                    `f:${m.id}`,
+                  );
+                  db.prepare("DELETE FROM thread_places WHERE folderId=?").run(
+                    m.id,
+                  );
+                  db.prepare("DELETE FROM section_moves WHERE folderId=?").run(
+                    m.id,
+                  );
+                }
+              })();
+            },
+            forgetGithub,
+            changed,
+            archive: (folderId) => archives.archive(folderId),
           },
-          forgetGithub,
-          changed,
-          archive: (folderId) => archives.archive(folderId),
-        },
-        input,
+          input,
+        ),
       );
     },
     restore: ({ id }) => {
@@ -3208,7 +3222,8 @@ export default async function plugin(bb: BbPluginApi) {
       changed();
       return { ok: true as const };
     },
-    section_path_set: async (input) => {
+    section_path_set: (input) =>
+      onDevice(input.hostId, async () => {
       const folder = folders().find((f) => f.id === input.folderId);
       if (!folder || isGroup(folder)) throw userError("srv_section_not_found");
       const host = await connectedHost(input.hostId);
@@ -3277,7 +3292,7 @@ export default async function plugin(bb: BbPluginApi) {
       );
       changed();
       return { ok: true as const, path: p };
-    },
+      }),
     section_path_remove: async (input) => {
       const folder = folders().find((f) => f.id === input.folderId);
       if (!folder || isGroup(folder)) throw userError("srv_section_not_found");
@@ -3301,7 +3316,8 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const };
     },
     /** Make a device copy the section's home; the old home stays a device copy. */
-    section_home_set: async (input) => {
+    section_home_set: (input) =>
+      onDevice(input.hostId, async () => {
       const folder = folders().find((f) => f.id === input.folderId);
       if (!folder || isGroup(folder)) throw userError("srv_section_not_found");
       if (sectionMoves.busyProject(folder.projectId))
@@ -3322,7 +3338,7 @@ export default async function plugin(bb: BbPluginApi) {
         changed();
       }
       return { ok: true as const, hostId: next.hostId, path: next.path };
-    },
+      }),
     create,
     locations: async (input) => {
       const hosts = await bb.sdk.hosts.list();
