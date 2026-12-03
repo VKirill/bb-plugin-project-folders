@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Add the optional **Provider and status icon** chat display style for narrow sidebars. It replaces the provider logo with one status icon when active, and folded branches keep their hidden-chat count and show the highest-priority status. Thanks to @iQwaz ([#21](https://github.com/VKirill/bb-plugin-project-folders/pull/21)).
+
 ## 0.8.24
 
 - Shorten the marketplace overview to 3,741 characters: the marketplace drops overviews longer than 4,000 characters, so the corrected Windows requirements never reached the listing. Custom rules are described as written to AGENTS.md and an existing CLAUDE.md. A test now guards the length limit.

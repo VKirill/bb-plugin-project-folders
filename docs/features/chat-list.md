@@ -2,7 +2,7 @@
 title: Chat list and activity
 type: component
 created: 2026-09-27
-updated: 2026-11-16
+updated: 2026-12-03
 status: active
 confidence: high
 tags: [chat-list, activity, sidebar, nested-chats]
@@ -10,6 +10,7 @@ sources:
   - chat-list.ts
   - chat-tree.ts
   - thread-status.ts
+  - src/modules/chat-list/ui/thread-status-icon.tsx
   - app.tsx
   - preferences.ts
 ---
@@ -36,7 +37,11 @@ Pinned, unread, busy and currently open chats bypass the short-list limit togeth
 
 A branch with hidden descendants shows their count, excluding descendants already drawn elsewhere in that branch. Unread state remains visible. Actual execution and attention are resolved through the existing `threadStatus` helper: failures take priority over input requests, which take priority over running work. A completed unread result is not labelled as running.
 
-The row switches between status words and accessible markers using its own width, not the viewport width. CSS container queries account for the row's own status and device badge; the same theme tokens work in Pokecut and Default, light and dark. Labels use the existing locale dictionaries.
+In the existing display styles, the row switches between branch status words and accessible markers using its own width, not the viewport width. CSS container queries account for the row's own status and device badge.
+
+In **Provider and status icon**, idle chats show their provider logo. Other chats show a single status icon in the same space. A folded branch shows the highest-priority status of the parent and its hidden descendants: failed, needs input, working, then unread. An expanded branch shows only the parent's own status, even when a nested branch is still folded. The hidden-chat count stays visible without status badges or dots. The working icon does not spin when reduced motion is enabled.
+
+Both styles use theme tokens for Pokecut and Default, and labels fall back to the locale dictionaries.
 
 ## Browser state and navigation
 
