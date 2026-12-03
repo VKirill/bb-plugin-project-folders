@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.22
+
+- Correct the Russian README: connected Windows devices support full section paths even when the BB server runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent folder deletion remains unavailable. Thanks to @VKirill ([#20](https://github.com/VKirill/bb-plugin-project-folders/pull/20)).
+
 ## 0.8.21
 
 - Match Windows workspaces to their section session-context rules and project-bound skills, independently of the hub OS. Thanks to @iQwaz ([#19](https://github.com/VKirill/bb-plugin-project-folders/pull/19)).
