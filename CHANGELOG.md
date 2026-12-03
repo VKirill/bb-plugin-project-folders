@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.24
+
+- Shorten the marketplace overview to 3,741 characters: the marketplace drops overviews longer than 4,000 characters, so the corrected Windows requirements never reached the listing. Custom rules are described as written to AGENTS.md and an existing CLAUDE.md. A test now guards the length limit.
+
 ## 0.8.23
 
 - Correct the marketplace overview requirements: connected Windows devices are supported, sections accept full Windows paths even when BB runs on Linux or macOS, and removing a Windows section from the tree keeps its files. Permanent deletion and moving of Windows section folders remain unavailable; the READMEs now note the move limitation too.
