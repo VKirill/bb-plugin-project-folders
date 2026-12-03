@@ -170,7 +170,7 @@ it("unbinds a section from the tree without moving files and archives its chats"
   }
 });
 
-it("purges files and deletes chats", async () => {
+it("purges POSIX files and chats but preserves both on Windows", async () => {
   const h = await fixture();
   try {
     const f = (await h.harness.behavior.callRpc("create", {
@@ -182,10 +182,19 @@ it("purges files and deletes chats", async () => {
     const note = path.join(h.root, "gone/file.txt");
     await writeFile(note, "bye");
     await idleChat(h, path.join(h.root, "gone"));
-    await h.harness.behavior.callRpc("section_remove", {
+    const purge = h.harness.behavior.callRpc("section_remove", {
       folderId: f.id,
       mode: "purge",
     });
+    if (process.platform === "win32") {
+      await expect(purge).rejects.toThrow(
+        /Windows section folders cannot be deleted completely/,
+      );
+      expect(await readFile(note, "utf8")).toBe("bye");
+      expect(h.harness.inspection.sdk.callsTo("threads.delete")).toHaveLength(0);
+      return;
+    }
+    await purge;
     expect(
       await stat(path.join(h.root, "gone")).then(
         () => true,
@@ -288,7 +297,11 @@ it("refuses to purge a folder that holds another BB project, and unbind still wo
         folderId: f.id,
         mode: "purge",
       }),
-    ).rejects.toThrow(/another BB project/);
+    ).rejects.toThrow(
+      process.platform === "win32"
+        ? /Windows section folders cannot be deleted completely/
+        : /another BB project/,
+    );
     await h.harness.behavior.callRpc("section_remove", {
       folderId: f.id,
       mode: "unbind",
