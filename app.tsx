@@ -121,6 +121,7 @@ import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./repo-link";
 import { statusLabels, threadStatus } from "./thread-status";
+import { ThreadStatusIcon } from "./src/modules/chat-list";
 import {
   sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
   TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
@@ -1738,7 +1739,7 @@ function ThreadRow({
   };
   /** Reserve the toggle column so chats beside a branch line up with it. */
   branchSlot?: boolean;
-  threadDisplay: "classic" | "provider-status";
+  threadDisplay: "classic" | "provider-status" | "provider-status-icon";
   provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
   onMove: (thread: PluginSidebarThread) => void;
   /** Present while the chat is filed somewhere it does not work. */
@@ -1832,6 +1833,7 @@ function ThreadRow({
     }
   };
   const status = threadStatus(thread);
+  const statusIconMode = threadDisplay === "provider-status-icon";
   const touchHandlers = compact
     ? {
         onTouchStart: (event: React.TouchEvent<HTMLAnchorElement>) => {
@@ -1960,7 +1962,7 @@ function ThreadRow({
                 ) + Number(!!worksIn)
               : undefined
           }
-          title={thread.indicatorLabel ?? undefined}
+          title={statusIconMode ? undefined : thread.indicatorLabel ?? undefined}
           {...touchHandlers}
         >
           {threadDisplay === "classic" && (
@@ -1996,6 +1998,9 @@ function ThreadRow({
               )}
             </span>
           )}
+          {statusIconMode && (
+            <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} provider={provider} />
+          )}
           {thread.isPinned && <Icon name="Pin" />}
           <span
             onDoubleClick={(event) => {
@@ -2007,7 +2012,7 @@ function ThreadRow({
           >
             {thread.title || thread.titleFallback}
           </span>
-          {branch?.summary && (
+          {branch?.summary && !statusIconMode && (
             <>
               {/* Both forms are in the row; the row's own width picks one (see
                   .pf-branch-link in style.css), so a narrow sidebar on a wide
@@ -2044,15 +2049,17 @@ function ThreadRow({
                   />
                 </>
               )}
-              <span
-                className="pf-branch-count"
-                role="img"
-                aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-                title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-              >
-                {branch.summary.count}
-              </span>
             </>
+          )}
+          {branch?.summary && (
+            <span
+              className="pf-branch-count"
+              role="img"
+              aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
+              title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
+            >
+              {branch.summary.count}
+            </span>
           )}
           {threadDisplay === "provider-status" &&
             !compact &&

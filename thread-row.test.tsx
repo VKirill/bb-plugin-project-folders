@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, fireEvent, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { defaultPrefs } from "./preferences";
@@ -115,6 +115,170 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
   document.documentElement.lang = "en";
 });
 
+it("icon mode swaps the provider artwork for a status icon and restores it when idle", async () => {
+  installTestMatchMedia();
+  state.display = "provider-status-icon";
+  const app = await loadPluginApp(() => import("./app"));
+  const baseThread: PluginSidebarThread = {
+    id: "t1",
+    projectId: "p1",
+    title: "Chat",
+    titleFallback: null,
+    parentThreadId: null,
+    sectionId: null,
+    originKind: null,
+    originPluginId: null,
+    providerId: "codex",
+    hasPendingInteraction: false,
+    activity: {
+      workflows: 0,
+      backgroundAgents: 0,
+      backgroundCommands: 0,
+      planMode: 0,
+      goals: 0,
+    },
+    indicator: "none",
+    indicatorLabel: null,
+    isUnread: false,
+    isPinned: false,
+    isArchived: false,
+    environment: {
+      id: "e1",
+      name: null,
+      branchName: null,
+      providerId: null,
+      workspaceDisplayKind: null,
+    },
+    host: { id: "h1", name: "Mini" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    lastReadAt: Date.now(),
+    latestAttentionAt: Date.now(),
+  };
+
+  const root = {
+    id: "p1",
+    projectId: "p1",
+    hostId: "h1",
+    parentId: null,
+    path: "/work",
+    name: "Project",
+  };
+  const mount = (...threads: PluginSidebarThread[]) =>
+    renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: { threads, projects: [] },
+        rpc: {
+          list: () => ({
+            roots: [root],
+            folders: [],
+            bindings: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+          }),
+        },
+      },
+    );
+  const expectNoPill = (view: ReturnType<typeof mount>) => {
+    expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
+    expect(view.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+    expect(view.baseElement.querySelector(".pf-branch-flag")).toBeNull();
+  };
+
+  // An unread chat: the provider icon is replaced by the status icon.
+  let view = mount({ ...baseThread, id: "unread", isUnread: true });
+  await view.findByText("Chat");
+  const swapped = view.baseElement.querySelector('[data-status-icon="unread"]');
+  expect(swapped).toBeTruthy();
+  expect(
+    swapped!.querySelector("svg.pf-status-icon.pf-state-unread"),
+  ).toBeTruthy();
+  expect(swapped!.getAttribute("aria-label")).toBe("Unread");
+  expectNoPill(view);
+  view.lifecycle.unmount();
+
+  document.documentElement.lang = "ru";
+  view = mount({ ...baseThread, id: "unread", isUnread: true });
+  await view.findByText("Chat");
+  expect(
+    view.baseElement
+      .querySelector('[data-status-icon="unread"]')!
+      .getAttribute("aria-label"),
+  ).toBe("Непрочитано");
+  expectNoPill(view);
+  view.lifecycle.unmount();
+  document.documentElement.lang = "en";
+
+  // An idle chat keeps the provider artwork.
+  view = mount({ ...baseThread, id: "idle" });
+  await view.findByText("Chat");
+  expect(
+    view.baseElement.querySelector("[data-status-icon]"),
+  ).toBeNull();
+  expect(view.baseElement.querySelector(".pf-status-icon")).toBeNull();
+  expectNoPill(view);
+  view.lifecycle.unmount();
+
+  // An unfolded branch parent wears its own status even though its
+  // children sit right below it: nothing is hidden, so the summary is
+  // empty and no worst-of-children upgrade applies.
+  view = mount(
+    { ...baseThread, id: "parent", isUnread: true },
+    { ...baseThread, id: "child", parentThreadId: "parent", isUnread: true },
+  );
+  await view.findAllByText("Chat");
+  const parentRow = view.baseElement.querySelector(
+    '[data-sidebar-thread-id="parent"]',
+  );
+  expect(parentRow).toBeTruthy();
+  expect(
+    parentRow!.querySelector('[data-status-icon="unread"]'),
+  ).toBeTruthy();
+  view.lifecycle.unmount();
+
+  // A folded middle chat gets the hidden child's higher-priority status.
+  // The expanded root still shows the provider, not the grandchild's status.
+  view = mount(
+    { ...baseThread, id: "root", title: "Root" },
+    {
+      ...baseThread, id: "middle", title: "Middle", parentThreadId: "root",
+      indicator: "runtime", indicatorLabel: "Thread working",
+    },
+    {
+      ...baseThread, id: "leaf", title: "Leaf", parentThreadId: "middle",
+      hasPendingInteraction: true,
+    },
+  );
+  expect((await view.findByRole("img", { name: "Thread working" })).getAttribute("title"))
+    .toBe("Thread working");
+  fireEvent.click(view.getByRole("button", { name: "Collapse branch: Middle" }));
+  expect(view.queryByText("Leaf")).toBeNull();
+  expect(view.getByRole("button", { name: "Collapse branch: Root" })).toBeTruthy();
+  const rootLink = view.getByText("Root").closest("a")!;
+  const middleLink = view.getByText("Middle").closest("a")!;
+  expect(rootLink.querySelector("[data-status-icon]")).toBeNull();
+  const waiting = within(middleLink).getByRole("img", { name: "Needs you" });
+  expect(waiting.getAttribute("data-status-icon")).toBe("waiting");
+  expect(waiting.getAttribute("title")).toBe("Needs you");
+  expect(middleLink.getAttribute("title")).not.toBe("Thread working");
+  expect(within(middleLink).getByRole("img", { name: "Hidden nested chats: 1" })).toBeTruthy();
+  expectNoPill(view);
+  view.lifecycle.unmount();
+
+  // A BB label can also disagree with the chosen icon for a standalone chat.
+  view = mount({
+    ...baseThread,
+    indicator: "unread-success",
+    indicatorLabel: "Unread thread succeeded",
+    activity: { ...baseThread.activity, backgroundAgents: 1 },
+  });
+  const working = await view.findByRole("img", { name: "Working" });
+  expect(working.getAttribute("data-status-icon")).toBe("working");
+  view.lifecycle.unmount();
+  state.display = "classic";
+});
 it("keeps root, section and nested chat lists and Show all inside their own indented chat container", async () => {
   installTestMatchMedia();
   state.display = "classic";

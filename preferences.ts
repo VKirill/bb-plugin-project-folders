@@ -84,7 +84,7 @@ export const prefsSchema = z.object({
     inactiveUnit: z.enum(["hours", "days"]),
     hideIdleHours: z.number().min(0).max(720),
     boldUnread: z.boolean(),
-    threadDisplay: z.enum(["classic", "provider-status"]),
+    threadDisplay: z.enum(["classic", "provider-status", "provider-status-icon"]),
   }),
   view: z.object({
     density: z.enum(["comfortable", "compact"]),

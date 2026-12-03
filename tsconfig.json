@@ -26,6 +26,7 @@
     "components",
     "lib",
     "hooks",
-    "host.ts"
+    "host.ts",
+    "src"
   ]
 }

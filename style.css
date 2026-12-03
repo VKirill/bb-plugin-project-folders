@@ -2138,6 +2138,29 @@
   background: currentColor;
   box-shadow: 0 0 0 2px var(--pk-surface, var(--sidebar, var(--background)));
 }
+/* Icon-mode rows swap the provider artwork for a status icon in the same
+   theme colours: 16px like the section label icons with a 2.4px stroke (CSS
+   beats the hugeicons presentation attributes) so the status reads on light
+   and dark themes alike; "working" spins unless the user asked for less. */
+.pf-provider .pf-status-icon {
+  stroke-width: 2.4px;
+}
+.pf-provider .pf-status-icon * {
+  stroke-width: 2.4px;
+}
+.pf-status-icon.pf-state-working {
+  animation: pf-spin 1.2s linear infinite;
+}
+@keyframes pf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-status-icon.pf-state-working {
+    animation: none;
+  }
+}
 
 /* Keep tree geometry independent of theme child-margin overrides. The chat
    container reserves the parent's chevron column, including Show all. */
