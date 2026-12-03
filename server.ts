@@ -9,7 +9,10 @@ import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import { makeProjectMoves } from "./project-move";
 import { makeSectionMoves } from "./section-move";
 import {
+  hasReservedComponentRemote,
   isAbsoluteRemote,
+  isReservedComponent,
+  isWindowsPath,
   joinRemote,
   normalizeRemote,
   relativeRemote,
@@ -799,11 +802,12 @@ const safeJson = (text: string): unknown => {
 };
 const withinTree = within;
 export function resolveFolderPath(root: string, relative: string) {
+  const windows = isWindowsPath(root);
   if (
     isAbsoluteRemote(relative) ||
     relative
       .split(/[\\/]/)
-      .some((p) => p === ".." || p === ".bb" || p === ".git") ||
+      .some((p) => p === ".." || isReservedComponent(p, windows)) ||
     /[\x00-\x1f]/.test(relative)
   )
     throw userError("srv_path_relative_invalid");
@@ -1963,10 +1967,7 @@ export default async function plugin(bb: BbPluginApi) {
     if (/[\x00-\x1f]/.test(input) || !isAbsoluteRemote(input))
       throw userError("srv_path_not_absolute");
     const p = resolveRemote(input);
-    if (
-      p === rootOfRemote(p) ||
-      p.split(sepFor(p)).some((s) => s === ".bb" || s === ".git")
-    )
+    if (p === rootOfRemote(p) || hasReservedComponentRemote(p))
       throw userError("srv_path_disk_root");
     const projects = await bb.sdk.projects.list();
     for (const project of projects)
@@ -2745,21 +2746,24 @@ export default async function plugin(bb: BbPluginApi) {
       if (archived) forgetGithub(archived.hostId, archived.path);
       return archives.archive(folderId);
     },
-    section_remove: (input) =>
-      removeSection(
+    section_remove: (input) => {
+      // One snapshot of every registered path per call: the guards ask for
+      // many sections, and the tables do not change under them.
+      const registered = new Map<string, { hostId: string; path: string }[]>();
+      const add = (folderId: string, entry: { hostId: string; path: string }) => {
+        const list = registered.get(folderId) ?? [];
+        list.push(entry);
+        registered.set(folderId, list);
+      };
+      for (const r of pathRows())
+        add(r.folderId, { hostId: r.hostId, path: r.path });
+      for (const h of folders())
+        if (h.path) add(h.id, { hostId: h.hostId, path: h.path });
+      return removeSection(
         bb,
         {
           folders,
-          registeredPaths: (folderId) => {
-            const home = folders().find((x) => x.id === folderId);
-            const out: { hostId: string; path: string }[] = [];
-            if (home?.path) out.push({ hostId: home.hostId, path: home.path });
-            // A device copy registered for the home host too is kept: a stale
-            // row there is still a path somebody may rely on.
-            for (const r of pathsOf(folderId))
-              out.push({ hostId: r.hostId, path: r.path });
-            return out;
-          },
+          registeredPaths: (folderId) => registered.get(folderId) ?? [],
           root: (projectId, hostId) =>
             target({ projectId, hostId, folderId: null }),
           canonical: canonicalPath,
@@ -2807,7 +2811,8 @@ export default async function plugin(bb: BbPluginApi) {
           archive: (folderId) => archives.archive(folderId),
         },
         input,
-      ),
+      );
+    },
     restore: ({ id }) => {
       const a = archives.list().find((a) => a.id === id);
       if (a && moves.busy(a.folder.projectId))

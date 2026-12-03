@@ -76,3 +76,18 @@ export const withinRemoteNormalized = (p: string, root: string): boolean => {
   }
   return withinRemote(p, root);
 };
+
+/** Folder names BB keeps for itself; a section may neither sit in nor use them. */
+const RESERVED_COMPONENTS = [".bb", ".git"];
+
+/** Windows matches folder names ignoring case, so `.BB` is `.bb` there. */
+export const isReservedComponent = (name: string, windows: boolean): boolean =>
+  RESERVED_COMPONENTS.includes(windows ? name.toLowerCase() : name);
+
+/** `.bb` or `.git` anywhere in a path, spelled the way its OS would match it. */
+export const hasReservedComponentRemote = (p: string): boolean => {
+  const windows = isWindowsPath(p);
+  return p
+    .split(windows ? /[\\/]/ : "/")
+    .some((s) => isReservedComponent(s, windows));
+};

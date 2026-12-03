@@ -10,6 +10,7 @@ import {
   resolveRemote,
   rootOfRemote,
   sameRemotePath,
+  hasReservedComponentRemote,
   withinRemote,
   withinRemoteNormalized,
 } from "./remote-path";
@@ -78,5 +79,16 @@ describe("remote-path", () => {
     // POSIX stays byte-exact for both matchers: case and spelling matter.
     expect(sameRemotePath("/Work/Proj", "/work/proj")).toBe(false);
     expect(withinRemoteNormalized("/Work/Proj/docs", "/work/proj")).toBe(false);
+  });
+
+  it("finds reserved folder names the way each OS matches them", () => {
+    expect(hasReservedComponentRemote("/work/.bb/chats")).toBe(true);
+    expect(hasReservedComponentRemote("/work/.git/config")).toBe(true);
+    expect(hasReservedComponentRemote("/work/x/.Bb/y")).toBe(false);
+    expect(hasReservedComponentRemote("/work/.bbbackup/x")).toBe(false);
+    expect(hasReservedComponentRemote("C:\\work\\.bb\\chats")).toBe(true);
+    expect(hasReservedComponentRemote("C:\\work\\.BB\\chats")).toBe(true);
+    expect(hasReservedComponentRemote("c:/work/x/.Git/config")).toBe(true);
+    expect(hasReservedComponentRemote("C:\\work\\.bbbackup")).toBe(false);
   });
 });

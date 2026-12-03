@@ -4,6 +4,7 @@ import type { Folder } from "./server";
 import { busyThread } from "./archive";
 import { userError } from "./user-error";
 import {
+  hasReservedComponentRemote,
   sameRemotePath,
   withinRemoteNormalized as within,
 } from "./remote-path";
@@ -116,20 +117,23 @@ export async function removeSection(
   if (input.mode === "purge" && nestedProject)
     throw userError("sec_nested_project_purge", { section: f.name });
 
-  // Any other section that registers this folder or a folder inside it — as
-  // its home or as a secondary location from section_path_set — would lose
-  // files with the purge. The section's own subsections go with it instead.
-  const pathShared = all.some(
-    (c) =>
-      c.id !== f.id &&
-      !memberIds.has(c.id) &&
-      !isGroup(c) &&
-      deps
-        .registeredPaths(c.id)
-        .some((r) => r.hostId === f.hostId && within(r.path, f.path)),
+  // Device folders that stay in the tree but sit at or inside this section's
+  // folder: another section's home, or a secondary location registered with
+  // section_path_set. The recursive removal would take their files along.
+  const retained = all.flatMap((c) =>
+    c.id === f.id || memberIds.has(c.id) || isGroup(c)
+      ? []
+      : deps
+          .registeredPaths(c.id)
+          .filter((r) => r.hostId === f.hostId && within(r.path, f.path))
+          .map((r) => r.path),
   );
-  if (input.mode === "purge" && pathShared)
+  if (input.mode === "purge" && retained.length)
     throw userError("sec_purge_shared_path", { section: f.name, path: f.path });
+  // The folder BB keeps for itself is never deleted, whatever case its
+  // name was registered in.
+  if (input.mode === "purge" && hasReservedComponentRemote(f.path))
+    throw userError("srv_path_disk_root");
 
   const root = await deps.root(f.projectId, f.hostId);
   // The purge target must sit strictly below the project's own folder: the
@@ -140,26 +144,38 @@ export async function removeSection(
     throw userError("sec_purge_outside_project", { section: f.name, path: f.path });
 
   const envs = await listAll((p) => bb.sdk.environments.list(p));
+  /** The environment's workspace, followed through finished relocations. */
+  const workspaceOf = (e: { hostId: string; path: string | null }) =>
+    e.path ? (deps.canonical?.(e.hostId, e.path) ?? e.path) : null;
   if (
     input.mode === "purge" &&
     envs.some(
       (e) =>
         e.projectId !== f.projectId &&
         e.hostId === f.hostId &&
-        e.path &&
-        within(deps.canonical?.(e.hostId, e.path) ?? e.path, f.path) &&
+        !!workspaceOf(e) &&
+        within(workspaceOf(e)!, f.path) &&
         e.status === "ready",
     )
   )
     throw userError("sec_foreign_env", { path: f.path });
   const envIds = new Set(
     envs
-      .filter(
-        (e) =>
-          e.hostId === f.hostId &&
-          e.path &&
-          within(deps.canonical?.(e.hostId, e.path) ?? e.path, f.path),
-      )
+      .filter((e) => {
+        const workspace = workspaceOf(e);
+        return e.hostId === f.hostId && !!workspace && within(workspace, f.path);
+      })
+      .map((e) => e.id),
+  );
+  // Chats working in a folder that stays — another section's device copy
+  // under this one — keep their files and their chat; the rest of the
+  // section's workspace goes with it.
+  const retainedEnvIds = new Set(
+    envs
+      .filter((e) => {
+        const workspace = workspaceOf(e);
+        return !!workspace && retained.some((r) => within(workspace, r));
+      })
       .map((e) => e.id),
   );
   const threads = await threadInventory(bb, f.projectId);
@@ -176,8 +192,7 @@ export async function removeSection(
     if (t.archivedAt) return false;
     if (dbPlaces[t.id] && memberIds.has(dbPlaces[t.id]!)) return true;
     if (!t.environmentId || !envIds.has(t.environmentId)) return false;
-    if (!pathShared) return true;
-    return dbPlaces[t.id] === f.id;
+    return !retainedEnvIds.has(t.environmentId);
   });
   const ids = new Set(selected.map((t) => t.id));
   if (

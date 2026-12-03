@@ -3275,4 +3275,38 @@ describe("windows device paths on a POSIX hub", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+
+  it("refuses reserved folder names in any case on a Windows device", async () => {
+    const { h } = await windowsDeviceSetup();
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "docs",
+      })) as { id: string };
+      for (const p of [`${winRoot}\\x\\.BB\\y`, `${winRoot}/x/.Git/cfg`])
+        await expect(
+          h.harness.behavior.callRpc("section_path_set", {
+            folderId: section.id,
+            hostId: "h2",
+            path: p,
+          }),
+        ).rejects.toThrow(/reserved/);
+      await expect(
+        h.harness.behavior.callRpc("create", {
+          projectId: "p1",
+          folderId: null,
+          name: "Bad",
+          relativePath: "Bad/.GIT/x",
+          hostId: "h2",
+        }),
+      ).rejects.toThrow(/reserved/);
+      // POSIX keeps matching folder names byte-exact: `.Bb` is just another name.
+      expect(resolveFolderPath("/work", "a/.Bb/b")).toBe("/work/a/.Bb/b");
+      expect(() => resolveFolderPath("C:\\work", "a/.Bb/b")).toThrow(/reserved/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
 });

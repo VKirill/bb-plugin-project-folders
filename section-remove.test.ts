@@ -570,3 +570,177 @@ it("refuses to purge a section registered on its own project root (POSIX), befor
     await h.close();
   }
 });
+
+it("refuses to purge a Windows section stored under a reserved folder name, before any side effects", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-win-reserved-"));
+  const winRoot = "C:\\work\\Content";
+  const p1 = {
+    id: "p1",
+    name: "Content",
+    sources: [
+      {
+        type: "local_path" as const,
+        hostId: "h1",
+        path: root,
+        isDefault: true,
+      },
+      { type: "local_path" as const, hostId: "h2", path: winRoot, isDefault: false },
+    ],
+  };
+  const removed: unknown[] = [];
+  const h = createFakePluginHost({
+    pluginId: "project-folders",
+    agentSkillIds: ["project-folders"],
+    sdk: {
+      projects: {
+        list: async () => [p1] as never,
+      },
+      environments: { list: async () => [] },
+      threads: { list: async () => [] },
+      hosts: {
+        list: async () =>
+          [
+            { id: "h1", name: "Mac", status: "connected" },
+            { id: "h2", name: "Laptop", status: "connected" },
+          ] as never,
+        pathsExist: async () => ({ existence: {} }) as never,
+      },
+      files: {
+        mkdir: async () => ({}) as never,
+        read: async () => {
+          throw new Error("ENOENT: no such file or directory");
+        },
+        write: async () =>
+          ({ outcome: "written", sha256: "test", sizeBytes: 1 }) as never,
+        remove: async (a) => {
+          removed.push(a);
+          return {} as never;
+        },
+      },
+    },
+  });
+  await plugin(h.bb);
+  const call = h.harness.behavior.callRpc;
+  try {
+    // A folder registered before the rule matched names the way Windows does.
+    h.bb.storage
+      .database()
+      .prepare(
+        "INSERT INTO folders (id, projectId, hostId, parentId, name, path, sort, kind) VALUES (?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        "f-reserved",
+        "p1",
+        "h2",
+        null,
+        "Hidden",
+        "C:\\work\\Content\\.BB\\x",
+        0,
+        "folder",
+      );
+    await expect(
+      call("section_remove", { folderId: "f-reserved", mode: "purge" }),
+    ).rejects.toThrow(/reserved/);
+    expect(removed).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
+    // Without deleting files the section still leaves the tree.
+    expect(
+      await call("section_remove", { folderId: "f-reserved", mode: "unbind" }),
+    ).toEqual({ ok: true, mode: "unbind" });
+    expect(removed).toHaveLength(0);
+  } finally {
+    await h.harness.lifecycle.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("unbind archives the section's own workspace chat and keeps the chat in a retained secondary folder", async () => {
+  const h = await fixture();
+  try {
+    const call = h.harness.behavior.callRpc;
+    const root = h.root;
+    h.harness.inspection.sdk.stub("hosts.list", async () =>
+      [
+        { id: "h1", name: "Mac", status: "connected" },
+        { id: "h2", name: "Laptop", status: "connected" },
+      ] as never,
+    );
+    h.harness.inspection.sdk.stub("projects.list", async () =>
+      [
+        {
+          id: "p1",
+          name: "Test",
+          sources: [
+            { type: "local_path", hostId: "h1", path: root, isDefault: true },
+            { type: "local_path", hostId: "h2", path: "C:\\work\\Content" },
+          ],
+        },
+      ] as never,
+    );
+    // The other section's home sits on the device; no disk behind that path here.
+    h.harness.inspection.sdk.stub("files.mkdir", async () => ({}) as never);
+    const dzen = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Dzen",
+      relativePath: "dzen",
+    })) as { id: string };
+    const keep = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Keep",
+      relativePath: "Keep",
+      hostId: "h2",
+    })) as { id: string; hostId: string };
+    expect(keep.hostId).toBe("h2");
+    // Its secondary location is a folder inside the section being unbound.
+    const inner = path.join(root, "dzen", "inner");
+    await call("section_path_set", {
+      folderId: keep.id,
+      hostId: "h1",
+      path: inner,
+    });
+    const thread = (id: string, environmentId: string) => ({
+      ...makeThreadResponse({ id, projectId: "p1", environmentId, status: "idle" }),
+      queuedWork: "none",
+      activity: {},
+      archivedAt: null,
+    });
+    const t1 = thread("t1", "e1"),
+      t2 = thread("t2", "e2");
+    h.harness.inspection.sdk.stub("environments.list", async () => [
+      { id: "e1", hostId: "h1", projectId: "p1", path: path.join(root, "dzen"), status: "ready" },
+      { id: "e2", hostId: "h1", projectId: "p1", path: inner, status: "ready" },
+    ]);
+    h.harness.inspection.sdk.stub("environments.get", async (a) =>
+      [
+        { id: "e1", hostId: "h1", projectId: "p1", path: path.join(root, "dzen") },
+        { id: "e2", hostId: "h1", projectId: "p1", path: inner },
+      ].find((e) => e.id === (a as { environmentId: string }).environmentId),
+    );
+    h.harness.inspection.sdk.stub("threads.list", async (a) =>
+      a.archived ? [] : ([t1, t2] as never),
+    );
+    h.harness.inspection.sdk.stub("threads.get", async (a) =>
+      [t1, t2].find((t) => t.id === (a as { threadId: string }).threadId),
+    );
+    h.harness.inspection.sdk.stub("threads.timeline", async () => ({
+      rows: [],
+      timelinePage: { hasOlderRows: false, olderCursor: null },
+    }));
+    for (const method of ["threads.stop", "threads.archive", "threads.delete"])
+      h.harness.inspection.sdk.stub(method as never, async () => ({}));
+    await call("section_remove", { folderId: dzen.id, mode: "unbind" });
+    const archived = h.harness.inspection.sdk
+      .callsTo("threads.archive")
+      .map((a) => (a[0] as { threadId: string }).threadId);
+    expect(archived).toEqual(["t1"]);
+    expect(h.harness.inspection.sdk.callsTo("threads.delete")).toHaveLength(0);
+    const list = (await call("list", null)) as { folders: { id: string }[] };
+    expect(list.folders.map((x) => x.id)).not.toContain(dzen.id);
+    expect(list.folders.map((x) => x.id)).toContain(keep.id);
+  } finally {
+    await h.close();
+  }
+});
