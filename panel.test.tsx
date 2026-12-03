@@ -177,7 +177,7 @@ it("opens the working copies dialog from the root details", async () => {
   copiesButton.click();
   await view.findByText(/Each device can hold its own working copy/);
   expect(view.baseElement.textContent).toContain("Mac Mini");
-  expect(view.getByDisplayValue("/srv/project")).toBeTruthy();
+  expect(await view.findByDisplayValue("/srv/project")).toBeTruthy();
   view.lifecycle.unmount();
 });
 it("switches device tabs on the project card and edits that copy's AGENTS.md", async () => {
@@ -534,7 +534,7 @@ it("hands a copy to the folder picker and moves the files there", async () => {
   (await view.findByRole("menuitem", { name: /Working copies/ })).click();
   // Each copy shows its path read-only; the folder button opens the picker.
   const pickers = await view.findAllByRole("button", { name: /Choose folder/ });
-  expect(view.getByDisplayValue("/srv/project")).toBeTruthy();
+  expect(await view.findByDisplayValue("/srv/project")).toBeTruthy();
   pickers[0].click();
   const browseButton = await view.findByRole("button", {
     name: /Choose folder/,
