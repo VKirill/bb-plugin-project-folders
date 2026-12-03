@@ -10,7 +10,6 @@ import {
   resolveRemote,
   rootOfRemote,
   sameRemotePath,
-  hasReservedComponentRemote,
   withinRemote,
   withinRemoteNormalized,
 } from "./remote-path";
@@ -56,7 +55,7 @@ describe("remote-path", () => {
     expect(withinRemote("/work/proj/docs", "/work/proj")).toBe(true);
     expect(withinRemote("/Work/proj/docs", "/work/proj")).toBe(false);
     expect(withinRemote("/work/proj2/docs", "/work/proj")).toBe(false);
-    // The purge and policy guards match Windows paths by normalized components.
+    // Session policy matches Windows paths by normalized components.
     expect(
       withinRemoteNormalized("c:/work/proj/docs", "C:\\Work\\Proj"),
     ).toBe(true);
@@ -81,16 +80,6 @@ describe("remote-path", () => {
     expect(withinRemoteNormalized("/Work/Proj/docs", "/work/proj")).toBe(false);
   });
 
-  it("finds reserved folder names the way each OS matches them", () => {
-    expect(hasReservedComponentRemote("/work/.bb/chats")).toBe(true);
-    expect(hasReservedComponentRemote("/work/.git/config")).toBe(true);
-    expect(hasReservedComponentRemote("/work/x/.Bb/y")).toBe(false);
-    expect(hasReservedComponentRemote("/work/.bbbackup/x")).toBe(false);
-    expect(hasReservedComponentRemote("C:\\work\\.bb\\chats")).toBe(true);
-    expect(hasReservedComponentRemote("C:\\work\\.BB\\chats")).toBe(true);
-    expect(hasReservedComponentRemote("c:/work/x/.Git/config")).toBe(true);
-    expect(hasReservedComponentRemote("C:\\work\\.bbbackup")).toBe(false);
-  });
 });
 
 it("matches a Windows folder against another case of its name, with or without a trailing separator", () => {

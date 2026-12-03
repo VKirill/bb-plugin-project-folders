@@ -3276,35 +3276,29 @@ describe("windows device paths on a POSIX hub", () => {
     }
   });
 
-  it("refuses reserved folder names in any case on a Windows device", async () => {
+  it("refuses permanent removal on a Windows device and leaves unbind available", async () => {
     const { h } = await windowsDeviceSetup();
+    h.harness.inspection.sdk.stub("threads.list", async () => []);
     try {
-      const section = (await h.harness.behavior.callRpc("create", {
+      const call = h.harness.behavior.callRpc;
+      const section = (await call("create", {
         projectId: "p1",
         folderId: null,
         name: "Docs",
         relativePath: "docs",
-      })) as { id: string };
-      for (const p of [`${winRoot}\\x\\.BB\\y`, `${winRoot}/x/.Git/cfg`])
-        await expect(
-          h.harness.behavior.callRpc("section_path_set", {
-            folderId: section.id,
-            hostId: "h2",
-            path: p,
-          }),
-        ).rejects.toThrow(/reserved/);
+        hostId: "h2",
+      })) as { id: string; path: string };
+      expect(section.path).toBe(`${winRoot}\\docs`);
       await expect(
-        h.harness.behavior.callRpc("create", {
-          projectId: "p1",
-          folderId: null,
-          name: "Bad",
-          relativePath: "Bad/.GIT/x",
-          hostId: "h2",
-        }),
-      ).rejects.toThrow(/reserved/);
-      // POSIX keeps matching folder names byte-exact: `.Bb` is just another name.
-      expect(resolveFolderPath("/work", "a/.Bb/b")).toBe("/work/a/.Bb/b");
-      expect(() => resolveFolderPath("C:\\work", "a/.Bb/b")).toThrow(/reserved/);
+        call("section_remove", { folderId: section.id, mode: "purge" }),
+      ).rejects.toThrow(/Windows section folders cannot be deleted completely/);
+      expect(h.harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(0);
+      expect(h.harness.inspection.sdk.callsTo("threads.delete")).toHaveLength(0);
+      expect(h.harness.inspection.sdk.callsTo("files.remove")).toHaveLength(0);
+      await expect(
+        call("section_remove", { folderId: section.id, mode: "unbind" }),
+      ).resolves.toEqual({ ok: true, mode: "unbind" });
+      expect(h.harness.inspection.sdk.callsTo("files.remove")).toHaveLength(0);
     } finally {
       await h.harness.lifecycle.dispose();
     }

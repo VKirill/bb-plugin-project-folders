@@ -63,8 +63,8 @@ export const withinRemote = (p: string, root: string): boolean => {
 
 /**
  * The same containment, but two Windows paths match by normalized components.
- * Only for guards that decide whether files may be deleted and which policy
- * applies — relocation keeps the strict matcher, whose match is also a literal
+ * Used by session policy resolution. Relocation keeps the strict matcher,
+ * whose match is also a literal
  * prefix, so rewriting `destination + p.slice(source.length)` stays correct.
  */
 export const withinRemoteNormalized = (p: string, root: string): boolean => {
@@ -75,19 +75,4 @@ export const withinRemoteNormalized = (p: string, root: string): boolean => {
     return key.startsWith(base.endsWith("\\") ? base : base + "\\");
   }
   return withinRemote(p, root);
-};
-
-/** Folder names BB keeps for itself; a section may neither sit in nor use them. */
-const RESERVED_COMPONENTS = [".bb", ".git"];
-
-/** Windows matches folder names ignoring case, so `.BB` is `.bb` there. */
-export const isReservedComponent = (name: string, windows: boolean): boolean =>
-  RESERVED_COMPONENTS.includes(windows ? name.toLowerCase() : name);
-
-/** `.bb` or `.git` anywhere in a path, spelled the way its OS would match it. */
-export const hasReservedComponentRemote = (p: string): boolean => {
-  const windows = isWindowsPath(p);
-  return p
-    .split(windows ? /[\\/]/ : "/")
-    .some((s) => isReservedComponent(s, windows));
 };
