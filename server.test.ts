@@ -3183,4 +3183,92 @@ describe("windows device paths on a POSIX hub", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+
+  it("resolves a nested Windows workspace to its section policy and the project's bound skills", async () => {
+    const h = createFakePluginHost({
+      pluginId: "project-folders",
+      agentSkillIds: ["project-folders"],
+      sdk: {
+        projects: {
+          list: async () =>
+            [
+              {
+                id: "p1",
+                name: "Proj",
+                sources: [
+                  {
+                    type: "local_path",
+                    hostId: "h2",
+                    path: "C:\\work\\Proj",
+                    isDefault: true,
+                  },
+                ],
+              },
+            ] as never,
+        },
+        hosts: {
+          list: async () =>
+            [{ id: "h2", name: "Laptop", status: "connected" }] as never,
+        },
+        files: {
+          mkdir: async () => ({}) as never,
+          read: async () => {
+            throw new Error("ENOENT: no such file or directory");
+          },
+          write: async () =>
+            ({ outcome: "written", sha256: "test", sizeBytes: 1 }) as never,
+        },
+        environments: { list: async () => [] },
+        plugins: { list: async () => ({ plugins: [] }) as never },
+      },
+    });
+    // The fake host has no session-policy hook: capture what the plugin registers.
+    let resolvePolicy:
+      | ((ctx: Record<string, unknown>) => Record<string, unknown> | null)
+      | null = null;
+    (h.bb.agents as unknown as Record<string, unknown>).experimental_vkSessionPolicy =
+      (resolver: (ctx: Record<string, unknown>) => Record<string, unknown> | null) => {
+        resolvePolicy = resolver;
+      };
+    await plugin(h.bb);
+    try {
+      const call = h.harness.behavior.callRpc;
+      const section = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Docs",
+        relativePath: "Docs",
+      })) as { id: string; hostId: string; path: string };
+      expect(section).toMatchObject({ hostId: "h2", path: "C:\\work\\Proj\\Docs" });
+      await call("session_policy_save", {
+        scope: { kind: "folder", projectId: "p1", folderId: section.id },
+        value: { skills: { mode: "deny", names: ["noisy", "my-skill"] } },
+      });
+      // The project binds a skill to its own folder and the sections inside it.
+      await call("session_policy_save", {
+        scope: { kind: "project", projectId: "p1" },
+        value: { onlyHere: ["my-skill"] },
+      });
+      expect(resolvePolicy).toBeTypeOf("function");
+      // A nested workspace under another spelling: the section's rule applies and
+      // the skill bound at the project stays on.
+      expect(
+        resolvePolicy!({
+          project: { id: "p1" },
+          host: { id: "h2" },
+          environment: { path: "c:/work/proj/docs/sub" },
+        }),
+      ).toEqual({ skills: { mode: "deny", names: ["noisy"] } });
+      // The project's own folder is inside the binding too: nothing is restricted there.
+      expect(
+        resolvePolicy!({
+          project: { id: "p1" },
+          host: { id: "h2" },
+          environment: { path: "C:\\work\\Proj\\Other" },
+        }),
+      ).toBeNull();
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
 });

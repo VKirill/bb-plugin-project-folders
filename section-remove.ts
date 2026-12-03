@@ -3,7 +3,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Folder } from "./server";
 import { busyThread } from "./archive";
 import { userError } from "./user-error";
-import { withinRemote as within } from "./remote-path";
+import {
+  sameRemotePath,
+  withinRemote as within,
+} from "./remote-path";
 
 export const sectionRemoveMode = ["archive", "unbind", "purge"] as const;
 export type SectionRemoveMode = (typeof sectionRemoveMode)[number];
@@ -85,7 +88,8 @@ export async function removeSection(
         !isGroup(c) &&
         c.projectId === f.projectId &&
         c.hostId === f.hostId &&
-        (c.id === f.id || (c.path !== f.path && within(c.path, f.path))),
+        (c.id === f.id ||
+          (!sameRemotePath(c.path, f.path) && within(c.path, f.path))),
     ),
   );
   const memberIds = new Set(members.map((m) => m.id));
@@ -115,7 +119,7 @@ export async function removeSection(
       c.id !== f.id &&
       !isGroup(c) &&
       c.hostId === f.hostId &&
-      c.path === f.path,
+      sameRemotePath(c.path, f.path),
   );
   if (input.mode === "purge" && pathShared)
     throw userError("sec_purge_shared_path", { section: f.name, path: f.path });

@@ -35,7 +35,34 @@ export const normalizeRemote = (p: string): string => pathFor(p).normalize(p);
 
 export const rootOfRemote = (p: string): string => pathFor(p).parse(p).root;
 
+/**
+ * Windows matches folder names ignoring case and accepts either separator;
+ * POSIX paths are case-sensitive and only use `/`. The comparison key of a
+ * Windows path therefore goes through `win32.normalize` (which also folds
+ * `/` into `\`) and case folding; a POSIX path is its own key.
+ */
+const windowsKey = (p: string): string => {
+  let key = path.win32.normalize(p).toUpperCase();
+  // `C:\work\` and `C:\work` are one folder; a drive or share root keeps its slash.
+  if (key.length > 3 && key.endsWith("\\")) key = key.slice(0, -1);
+  return key;
+};
+
+/** The same folder whatever the spelling, when both paths are on one OS. */
+export const sameRemotePath = (a: string, b: string): boolean => {
+  const wa = isWindowsPath(a);
+  if (wa !== isWindowsPath(b)) return false;
+  return wa ? windowsKey(a) === windowsKey(b) : a === b;
+};
+
 export const withinRemote = (p: string, root: string): boolean => {
+  if (sameRemotePath(p, root)) return true;
+  if (isWindowsPath(p) && isWindowsPath(root)) {
+    const key = windowsKey(p),
+      base = windowsKey(root);
+    return key.startsWith(base.endsWith("\\") ? base : base + "\\");
+  }
+  if (isWindowsPath(p) !== isWindowsPath(root)) return false;
   const sep = sepFor(root);
-  return p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+  return p.startsWith(root.endsWith(sep) ? root : root + sep);
 };

@@ -9,6 +9,7 @@ import {
   relativeRemote,
   resolveRemote,
   rootOfRemote,
+  sameRemotePath,
   withinRemote,
 } from "./remote-path";
 
@@ -40,5 +41,23 @@ describe("remote-path", () => {
     expect(rootOfRemote("C:\\work\\a")).toBe("C:\\");
     expect(withinRemote("C:\\work\\a", "C:\\work")).toBe(true);
     expect(withinRemote("C:\\work2\\a", "C:\\work")).toBe(false);
+  });
+
+  it("matches Windows paths by normalized components and keeps POSIX case-sensitive", () => {
+    // Windows: case-insensitive, either separator, `..` and trailing slashes fold away.
+    expect(withinRemote("c:/work/proj/docs", "C:\\Work\\Proj")).toBe(true);
+    expect(withinRemote("C:\\work\\proj\\..\\proj\\docs", "C:\\work\\proj")).toBe(true);
+    expect(withinRemote("C:\\work\\proj", "c:\\WORK\\PROJ\\")).toBe(true);
+    expect(withinRemote("C:\\WORK\\PROJ2\\docs", "C:\\work\\proj")).toBe(false);
+    expect(sameRemotePath("c:/Work/Proj", "C:\\work\\PROJ\\")).toBe(true);
+    expect(sameRemotePath("C:\\work\\proj", "C:\\work\\proj2")).toBe(false);
+    // A Windows path and a POSIX path are never the same folder.
+    expect(sameRemotePath("C:\\work", "/work")).toBe(false);
+    expect(withinRemote("C:\\work\\proj", "/work")).toBe(false);
+    expect(withinRemote("/work/proj", "C:\\work")).toBe(false);
+    // POSIX stays byte-exact: case and spelling matter.
+    expect(sameRemotePath("/Work/Proj", "/work/proj")).toBe(false);
+    expect(withinRemote("/Work/Proj/docs", "/work/proj")).toBe(false);
+    expect(withinRemote("/work/proj2/docs", "/work/proj")).toBe(false);
   });
 });

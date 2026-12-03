@@ -300,9 +300,10 @@ it("refuses to purge a folder that holds another BB project, and unbind still wo
   }
 });
 
-it("refuses to purge a Windows-device section whose folder holds another BB project", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-nested-win-"));
-  const winSection = "C:\\work\\Content\\Dzen";
+it("guards a Windows-device purge by normalized path: nested project and shared section", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-win-"));
+  const winRoot = "C:\\work\\Content";
+  const winSection = `${winRoot}\\Dzen`;
   const p1 = {
     id: "p1",
     name: "Content",
@@ -313,9 +314,26 @@ it("refuses to purge a Windows-device section whose folder holds another BB proj
         path: root,
         isDefault: true,
       },
+      { type: "local_path" as const, hostId: "h2", path: winRoot, isDefault: false },
+    ],
+  };
+  // Another BB project inside the section's folder, spelled differently.
+  const p2 = {
+    id: "p2",
+    name: "Nested",
+    sources: [
+      {
+        type: "local_path" as const,
+        hostId: "h2",
+        path: "c:/work/content/DZEN/Nested",
+        isDefault: true,
+      },
     ],
   };
   let projects: unknown[] = [p1];
+  // The section's folder exists on the device.
+  const existing = new Set([winSection]);
+  const removed: { hostId: string; path: string; recursive?: boolean }[] = [];
   const h = createFakePluginHost({
     pluginId: "project-folders",
     agentSkillIds: ["project-folders"],
@@ -331,7 +349,12 @@ it("refuses to purge a Windows-device section whose folder holds another BB proj
             { id: "h1", name: "Mac", status: "connected" },
             { id: "h2", name: "Laptop", status: "connected" },
           ] as never,
-        pathsExist: async () => ({ existence: {} }) as never,
+        pathsExist: async (args) =>
+          ({
+            existence: Object.fromEntries(
+              args.paths.map((p: string) => [p, existing.has(p)]),
+            ),
+          }) as never,
       },
       // No real disk sits behind the device's Windows paths.
       files: {
@@ -339,54 +362,57 @@ it("refuses to purge a Windows-device section whose folder holds another BB proj
         read: async () => {
           throw new Error("ENOENT: no such file or directory");
         },
-        write: async () => ({
-          outcome: "written",
-          sha256: "test",
-          sizeBytes: 1,
-        }) as never,
-        remove: async () => ({}) as never,
+        write: async () =>
+          ({ outcome: "written", sha256: "test", sizeBytes: 1 }) as never,
+        remove: async (a) => {
+          removed.push({ hostId: a.hostId, path: a.path, recursive: a.recursive });
+          return {} as never;
+        },
       },
     },
   });
   await plugin(h.bb);
+  const call = h.harness.behavior.callRpc;
   try {
-    const f = (await h.harness.behavior.callRpc("create", {
+    const f = (await call("create", {
       projectId: "p1",
       folderId: null,
       name: "Dzen",
-      relativePath: "dzen",
-    })) as { id: string };
-    await h.harness.behavior.callRpc("section_path_set", {
-      folderId: f.id,
+      relativePath: "Dzen",
       hostId: "h2",
-      path: winSection,
-    });
-    await h.harness.behavior.callRpc("section_home_set", {
-      folderId: f.id,
-      hostId: "h2",
-    });
-    // A project created later inside the section's folder on the device.
-    projects = [
-      p1,
-      {
-        id: "p2",
-        name: "Nested",
-        sources: [
-          {
-            type: "local_path",
-            hostId: "h2",
-            path: `${winSection}\\Nested`,
-            isDefault: true,
-          },
-        ],
-      },
-    ];
+    })) as { id: string; hostId: string; path: string };
+    expect(f).toMatchObject({ hostId: "h2", path: winSection });
+
+    // A project nested in the folder under another spelling: no purge.
+    projects = [p1, p2];
     await expect(
-      h.harness.behavior.callRpc("section_remove", {
-        folderId: f.id,
-        mode: "purge",
-      }),
+      call("section_remove", { folderId: f.id, mode: "purge" }),
     ).rejects.toThrow(/another BB project/);
+    expect(removed).toHaveLength(0);
+    projects = [p1];
+
+    // A second section registered at the same folder with another spelling: no purge.
+    const twin = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Twin",
+      relativePath: "twin",
+    })) as { id: string };
+    await call("section_path_set", {
+      folderId: twin.id,
+      hostId: "h2",
+      path: "c:/work/Content/Dzen",
+    });
+    await call("section_home_set", { folderId: twin.id, hostId: "h2" });
+    await expect(
+      call("section_remove", { folderId: f.id, mode: "purge" }),
+    ).rejects.toThrow(/Another section also uses the folder/);
+    expect(removed).toHaveLength(0);
+
+    // Nothing else claims the folder: the purge removes it on the device, recursively.
+    await call("section_remove", { folderId: twin.id, mode: "unbind" });
+    await call("section_remove", { folderId: f.id, mode: "purge" });
+    expect(removed).toEqual([{ hostId: "h2", path: winSection, recursive: true }]);
   } finally {
     await h.harness.lifecycle.dispose();
     await rm(root, { recursive: true, force: true });
