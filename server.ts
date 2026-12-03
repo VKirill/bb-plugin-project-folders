@@ -2750,6 +2750,15 @@ export default async function plugin(bb: BbPluginApi) {
         bb,
         {
           folders,
+          registeredPaths: (folderId) => {
+            const home = folders().find((x) => x.id === folderId);
+            const out: { hostId: string; path: string }[] = [];
+            if (home) out.push({ hostId: home.hostId, path: home.path });
+            for (const r of pathsOf(folderId))
+              if (!out.some((x) => x.hostId === r.hostId))
+                out.push({ hostId: r.hostId, path: r.path });
+            return out;
+          },
           root: (projectId, hostId) =>
             target({ projectId, hostId, folderId: null }),
           canonical: canonicalPath,

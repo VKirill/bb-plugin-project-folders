@@ -11,6 +11,7 @@ import {
   rootOfRemote,
   sameRemotePath,
   withinRemote,
+  withinRemoteNormalized,
 } from "./remote-path";
 
 describe("remote-path", () => {
@@ -43,21 +44,39 @@ describe("remote-path", () => {
     expect(withinRemote("C:\\work2\\a", "C:\\work")).toBe(false);
   });
 
-  it("matches Windows paths by normalized components and keeps POSIX case-sensitive", () => {
-    // Windows: case-insensitive, either separator, `..` and trailing slashes fold away.
-    expect(withinRemote("c:/work/proj/docs", "C:\\Work\\Proj")).toBe(true);
-    expect(withinRemote("C:\\work\\proj\\..\\proj\\docs", "C:\\work\\proj")).toBe(true);
-    expect(withinRemote("C:\\work\\proj", "c:\\WORK\\PROJ\\")).toBe(true);
-    expect(withinRemote("C:\\WORK\\PROJ2\\docs", "C:\\work\\proj")).toBe(false);
+  it("keeps relocation matching byte-exact and scopes normalization to the guard helper", () => {
+    // withinRemote is the matcher relocation relies on: a match is a literal
+    // prefix, so `destination + p.slice(source.length)` rewrites stay correct.
+    expect(withinRemote("C:\\work\\proj\\docs", "C:\\work\\proj")).toBe(true);
+    expect(withinRemote("C:\\work\\proj\\docs", "C:\\work\\proj\\")).toBe(true);
+    expect(withinRemote("C:\\work\\proj\\", "C:\\work\\proj")).toBe(true);
+    expect(withinRemote("C:\\Work\\Proj\\docs", "C:\\work\\proj")).toBe(false);
+    expect(withinRemote("C:\\work\\proj\\docs", "c:/work/proj")).toBe(false);
+    expect(withinRemote("/work/proj/docs", "/work/proj")).toBe(true);
+    expect(withinRemote("/Work/proj/docs", "/work/proj")).toBe(false);
+    expect(withinRemote("/work/proj2/docs", "/work/proj")).toBe(false);
+    // The purge and policy guards match Windows paths by normalized components.
+    expect(
+      withinRemoteNormalized("c:/work/proj/docs", "C:\\Work\\Proj"),
+    ).toBe(true);
+    expect(
+      withinRemoteNormalized("C:\\work\\proj\\..\\proj\\docs", "C:\\work\\proj"),
+    ).toBe(true);
+    expect(withinRemoteNormalized("C:\\work\\proj", "c:\\WORK\\PROJ\\")).toBe(
+      true,
+    );
+    expect(
+      withinRemoteNormalized("C:\\WORK\\PROJ2\\docs", "C:\\work\\proj"),
+    ).toBe(false);
+    expect(withinRemoteNormalized("/work/proj/docs", "/Work/Proj")).toBe(false);
     expect(sameRemotePath("c:/Work/Proj", "C:\\work\\PROJ\\")).toBe(true);
     expect(sameRemotePath("C:\\work\\proj", "C:\\work\\proj2")).toBe(false);
     // A Windows path and a POSIX path are never the same folder.
     expect(sameRemotePath("C:\\work", "/work")).toBe(false);
-    expect(withinRemote("C:\\work\\proj", "/work")).toBe(false);
-    expect(withinRemote("/work/proj", "C:\\work")).toBe(false);
-    // POSIX stays byte-exact: case and spelling matter.
+    expect(withinRemoteNormalized("C:\\work\\proj", "/work")).toBe(false);
+    expect(withinRemoteNormalized("/work/proj", "C:\\work")).toBe(false);
+    // POSIX stays byte-exact for both matchers: case and spelling matter.
     expect(sameRemotePath("/Work/Proj", "/work/proj")).toBe(false);
-    expect(withinRemote("/Work/Proj/docs", "/work/proj")).toBe(false);
-    expect(withinRemote("/work/proj2/docs", "/work/proj")).toBe(false);
+    expect(withinRemoteNormalized("/Work/Proj/docs", "/work/proj")).toBe(false);
   });
 });

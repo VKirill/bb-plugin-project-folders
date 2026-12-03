@@ -391,7 +391,9 @@ it("guards a Windows-device purge by normalized path: nested project and shared 
     expect(removed).toHaveLength(0);
     projects = [p1];
 
-    // A second section registered at the same folder with another spelling: no purge.
+    // A second section registers the same folder with another spelling — its
+    // home stays on the first host, the folder is only a secondary location
+    // from section_path_set: still no purge.
     const twin = (await call("create", {
       projectId: "p1",
       folderId: null,
@@ -403,7 +405,6 @@ it("guards a Windows-device purge by normalized path: nested project and shared 
       hostId: "h2",
       path: "c:/work/Content/Dzen",
     });
-    await call("section_home_set", { folderId: twin.id, hostId: "h2" });
     await expect(
       call("section_remove", { folderId: f.id, mode: "purge" }),
     ).rejects.toThrow(/Another section also uses the folder/);
@@ -418,3 +419,92 @@ it("guards a Windows-device purge by normalized path: nested project and shared 
     await rm(root, { recursive: true, force: true });
   }
 });
+it("refuses to purge a section registered on its own project root, before any side effects", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bb-folders-win-root-"));
+  const winRoot = "C:\\work\\Content";
+  const p1 = {
+    id: "p1",
+    name: "Content",
+    sources: [
+      {
+        type: "local_path" as const,
+        hostId: "h1",
+        path: root,
+        isDefault: true,
+      },
+      { type: "local_path" as const, hostId: "h2", path: winRoot, isDefault: false },
+    ],
+  };
+  const existing = new Set([winRoot]);
+  const removed: { hostId: string; path: string; recursive?: boolean }[] = [];
+  const h = createFakePluginHost({
+    pluginId: "project-folders",
+    agentSkillIds: ["project-folders"],
+    sdk: {
+      projects: {
+        list: async () => [p1] as never,
+      },
+      environments: { list: async () => [] },
+      threads: { list: async () => [] },
+      hosts: {
+        list: async () =>
+          [
+            { id: "h1", name: "Mac", status: "connected" },
+            { id: "h2", name: "Laptop", status: "connected" },
+          ] as never,
+        pathsExist: async (args) =>
+          ({
+            existence: Object.fromEntries(
+              args.paths.map((p: string) => [p, existing.has(p)]),
+            ),
+          }) as never,
+      },
+      // No real disk sits behind the device's Windows paths.
+      files: {
+        mkdir: async () => ({}) as never,
+        read: async () => {
+          throw new Error("ENOENT: no such file or directory");
+        },
+        write: async () =>
+          ({ outcome: "written", sha256: "test", sizeBytes: 1 }) as never,
+        remove: async (a) => {
+          removed.push({ hostId: a.hostId, path: a.path, recursive: a.recursive });
+          return {} as never;
+        },
+      },
+    },
+  });
+  await plugin(h.bb);
+  const call = h.harness.behavior.callRpc;
+  try {
+    const f = (await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Dzen",
+      relativePath: "Dzen",
+      hostId: "h2",
+    })) as { id: string; hostId: string; path: string };
+    expect(f).toMatchObject({ hostId: "h2", path: `${winRoot}\\Dzen` });
+    // The section is re-registered on the project root itself and made its home.
+    await call("section_path_set", {
+      folderId: f.id,
+      hostId: "h2",
+      path: winRoot,
+    });
+    await call("section_home_set", { folderId: f.id, hostId: "h2" });
+    // Purging the project root is refused, however it is spelled, and nothing
+    // happens to the chats or the files before the guard.
+    await expect(
+      call("section_remove", { folderId: f.id, mode: "purge" }),
+    ).rejects.toThrow(/Only a folder inside the project/);
+    expect(removed).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("threads.delete")).toHaveLength(0);
+    expect(h.harness.inspection.sdk.callsTo("files.remove")).toHaveLength(0);
+  } finally {
+    await h.harness.lifecycle.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+

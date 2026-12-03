@@ -5,7 +5,7 @@ import { busyThread } from "./archive";
 import { userError } from "./user-error";
 import {
   sameRemotePath,
-  withinRemote as within,
+  withinRemoteNormalized as within,
 } from "./remote-path";
 
 export const sectionRemoveMode = ["archive", "unbind", "purge"] as const;
@@ -52,6 +52,8 @@ export async function removeSection(
   bb: BbPluginApi,
   deps: {
     folders: () => Folder[];
+    /** Every registered path of a folder: its home plus each device copy. */
+    registeredPaths: (folderId: string) => { hostId: string; path: string }[];
     root: (projectId: string, hostId: string) => Promise<Folder>;
     canonical?: (hostId: string, path: string) => string;
     sync: (id: string) => Promise<unknown>;
@@ -114,18 +116,24 @@ export async function removeSection(
   if (input.mode === "purge" && nestedProject)
     throw userError("sec_nested_project_purge", { section: f.name });
 
+  // Any other section that registers this folder — as its home or as a
+  // secondary location from section_path_set — shares the files: no purge.
   const pathShared = all.some(
     (c) =>
       c.id !== f.id &&
       !isGroup(c) &&
-      c.hostId === f.hostId &&
-      sameRemotePath(c.path, f.path),
+      deps
+        .registeredPaths(c.id)
+        .some((r) => r.hostId === f.hostId && sameRemotePath(r.path, f.path)),
   );
   if (input.mode === "purge" && pathShared)
     throw userError("sec_purge_shared_path", { section: f.name, path: f.path });
 
   const root = await deps.root(f.projectId, f.hostId);
-  const insideProject = within(f.path, root.path);
+  // The purge target must sit strictly below the project's own folder: the
+  // root itself, however it is spelled, is not a folder anyone may delete.
+  const insideProject =
+    within(f.path, root.path) && !sameRemotePath(f.path, root.path);
   if (input.mode === "purge" && !insideProject)
     throw userError("sec_purge_outside_project", { section: f.name, path: f.path });
 

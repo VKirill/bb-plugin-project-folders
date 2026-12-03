@@ -55,14 +55,24 @@ export const sameRemotePath = (a: string, b: string): boolean => {
   return wa ? windowsKey(a) === windowsKey(b) : a === b;
 };
 
+/** Strict containment, byte-exact: what relocation matching relies on. */
 export const withinRemote = (p: string, root: string): boolean => {
+  const sep = sepFor(root);
+  return p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+};
+
+/**
+ * The same containment, but two Windows paths match by normalized components.
+ * Only for guards that decide whether files may be deleted and which policy
+ * applies — relocation keeps the strict matcher, whose match is also a literal
+ * prefix, so rewriting `destination + p.slice(source.length)` stays correct.
+ */
+export const withinRemoteNormalized = (p: string, root: string): boolean => {
   if (sameRemotePath(p, root)) return true;
   if (isWindowsPath(p) && isWindowsPath(root)) {
     const key = windowsKey(p),
       base = windowsKey(root);
     return key.startsWith(base.endsWith("\\") ? base : base + "\\");
   }
-  if (isWindowsPath(p) !== isWindowsPath(root)) return false;
-  const sep = sepFor(root);
-  return p.startsWith(root.endsWith(sep) ? root : root + sep);
+  return withinRemote(p, root);
 };
