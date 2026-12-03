@@ -14,7 +14,7 @@ Chats started from a project or section preserve the session options and service
 
 Forks and child chats appear beneath their parent in the same project or section. Use the arrow to fold a branch; its hidden count and status markers keep unread replies, running work, input requests and failures visible. Recent activity and pinned chats promote the whole branch. Short lists count visible rows, with important chats and their parents kept reachable; **Show all** or an explicit branch expansion reveals more. Folding is remembered in this browser and never changes chat relationships.
 
-On Windows devices, section session-context rules match Windows workspace paths even when BB runs on Linux or macOS. To remove a Windows section, use **Remove from tree** to keep its files; permanent deletion of Windows section folders is unavailable.
+On Windows devices, section session-context rules match Windows workspace paths even when BB runs on Linux or macOS. To remove a Windows section, use **Remove from tree** to keep its files; permanent deletion of Windows section folders is unavailable. Moving project folders works only on macOS and Linux devices.
 
 ## Documentation
 

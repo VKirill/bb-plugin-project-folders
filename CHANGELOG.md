@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.24
+
+- Shorten the marketplace overview to 3,741 characters: the marketplace drops overviews longer than 4,000 characters, so the corrected Windows requirements never reached the listing. Custom rules are described as written to AGENTS.md and an existing CLAUDE.md. A test now guards the length limit.
+
+## 0.8.23
+
+- Correct the marketplace overview requirements: connected Windows devices are supported, sections accept full Windows paths even when BB runs on Linux or macOS, and removing a Windows section from the tree keeps its files. Permanent deletion and moving of Windows section folders remain unavailable; the READMEs now note the move limitation too.
+
+## 0.8.22
+
+- Correct the Russian README: connected Windows devices support full section paths even when the BB server runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent folder deletion remains unavailable. Thanks to @VKirill ([#20](https://github.com/VKirill/bb-plugin-project-folders/pull/20)).
+
 ## 0.8.21
 
 - Match Windows workspaces to their section session-context rules and project-bound skills, independently of the hub OS. Thanks to @iQwaz ([#19](https://github.com/VKirill/bb-plugin-project-folders/pull/19)).
