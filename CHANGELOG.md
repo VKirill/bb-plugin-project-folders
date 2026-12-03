@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.21
+
+- Match Windows workspaces to their section session-context rules and project-bound skills, independently of the hub OS. Thanks to @iQwaz ([#19](https://github.com/VKirill/bb-plugin-project-folders/pull/19)).
+- Keep permanent deletion of Windows section folders disabled. Removing the section from the tree still keeps its files.
+
 ## 0.8.20
 
 - Fixed  when resetting icon or color to inherited/none in Style tab or Appearance dialog by stripping  keys before sending  and  RPC payloads.
