@@ -120,13 +120,8 @@ import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./repo-link";
-import {
-  statusLabels,
-  statusIcons,
-  threadStatus,
-  worstStatus,
-  type ConcreteStatus,
-} from "./thread-status";
+import { statusLabels, threadStatus } from "./thread-status";
+import { ThreadStatusIcon } from "./src/modules/chat-list";
 import {
   sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
   TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
@@ -1838,27 +1833,7 @@ function ThreadRow({
     }
   };
   const status = threadStatus(thread);
-  // Icon mode swaps the provider artwork for a status icon. An unfolded
-  // branch parent wears its own status — its children sit right below and
-  // the branch markers already speak for them. A folded parent wears the
-  // worst of its own status and the statuses hidden below it — failed
-  // first, then waiting, working, unread — the same priority the markers
-  // use.
-  let statusIcon: ConcreteStatus | null = null;
-  if (threadDisplay === "provider-status-icon") {
-    if (status !== "inactive") statusIcon = status;
-    if (branch?.summary) {
-      statusIcon = worstStatus(
-        statusIcon,
-        branch.summary.attention ??
-          (branch.summary.busy
-            ? "working"
-            : branch.summary.unread
-              ? "unread"
-              : null),
-      );
-    }
-  }
+  const statusIconMode = threadDisplay === "provider-status-icon";
   const touchHandlers = compact
     ? {
         onTouchStart: (event: React.TouchEvent<HTMLAnchorElement>) => {
@@ -1987,7 +1962,7 @@ function ThreadRow({
                 ) + Number(!!worksIn)
               : undefined
           }
-          title={thread.indicatorLabel ?? undefined}
+          title={statusIconMode ? undefined : thread.indicatorLabel ?? undefined}
           {...touchHandlers}
         >
           {threadDisplay === "classic" && (
@@ -2023,37 +1998,8 @@ function ThreadRow({
               )}
             </span>
           )}
-          {threadDisplay === "provider-status-icon" && (
-            <span
-              className="pf-provider"
-              data-provider-id={thread.providerId}
-              data-status-icon={statusIcon ?? undefined}
-              role={statusIcon ? "img" : undefined}
-              title={
-                statusIcon
-                  ? thread.indicatorLabel ?? t(statusLabels[statusIcon])
-                  : provider?.displayName ?? thread.providerId
-              }
-              aria-label={
-                statusIcon
-                  ? thread.indicatorLabel ?? t(statusLabels[statusIcon])
-                  : provider?.displayName ?? thread.providerId
-              }
-            >
-              {statusIcon ? (
-                <Icon
-                  name={statusIcons[statusIcon]}
-                  className={`pf-provider-icon pf-status-icon pf-state-${statusIcon}`}
-                  aria-hidden="true"
-                />
-              ) : (
-                <ProviderIcon
-                  providerKind="agent"
-                  provider={provider ?? { id: thread.providerId }}
-                  className="pf-provider-icon"
-                />
-              )}
-            </span>
+          {statusIconMode && (
+            <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} provider={provider} />
           )}
           {thread.isPinned && <Icon name="Pin" />}
           <span
@@ -2066,7 +2012,7 @@ function ThreadRow({
           >
             {thread.title || thread.titleFallback}
           </span>
-          {branch?.summary && (
+          {branch?.summary && !statusIconMode && (
             <>
               {/* Both forms are in the row; the row's own width picks one (see
                   .pf-branch-link in style.css), so a narrow sidebar on a wide
@@ -2103,15 +2049,17 @@ function ThreadRow({
                   />
                 </>
               )}
-              <span
-                className="pf-branch-count"
-                role="img"
-                aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-                title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-              >
-                {branch.summary.count}
-              </span>
             </>
+          )}
+          {branch?.summary && (
+            <span
+              className="pf-branch-count"
+              role="img"
+              aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
+              title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
+            >
+              {branch.summary.count}
+            </span>
           )}
           {threadDisplay === "provider-status" &&
             !compact &&
