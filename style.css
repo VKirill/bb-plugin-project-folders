@@ -134,6 +134,38 @@
 .pf-active {
   background: var(--accent);
 }
+.pf-mode {
+  display: flex;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 2px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.pf-mode button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--muted-foreground);
+}
+.pf-mode svg {
+  width: 16px;
+  height: 16px;
+}
+.pf-mode button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
 .pf-manage {
   color: var(--muted-foreground);
   font-size: 12px;

@@ -23,7 +23,7 @@ import {
 } from "./appearance";
 import { Help, RuleFields, type RuleDraft } from "./agents-apply";
 import { usePrefs } from "./prefs-store";
-import { folderKey, projectKey } from "./preferences";
+import { folderKey, projectKey, type Prefs } from "./preferences";
 import {
   SessionPolicyEditor,
   useSessionPolicyAvailable,
@@ -2400,8 +2400,13 @@ function Tree(props: PluginThreadListProps) {
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
-  const { items, saveItem } = usePrefs();
+  const { items, saveItem, savePrefs } = usePrefs();
   const showHidden = prefs.view.showHidden;
+  const chatsView = prefs.view.mode === "chats";
+  const setMode = (mode: Prefs["view"]["mode"]) =>
+    void savePrefs({ ...prefs, view: { ...prefs.view, mode } }).catch((e) =>
+      alert(errorText(e)),
+    );
   const hiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
   const isHidden = (f: Folder, root: boolean) =>
@@ -3031,14 +3036,36 @@ function Tree(props: PluginThreadListProps) {
         <Icon name="FolderPlus" />
         {!compact && t("Новый проект")}
       </Button>
+      <div className="pf-mode" role="group" aria-label={t("Вид списка")}>
+        {(["tree", "chats"] as const).map((mode) => (
+          <button
+            key={mode}
+            aria-pressed={prefs.view.mode === mode}
+            onClick={() => setMode(mode)}
+          >
+            <Icon name={mode === "tree" ? "Folder" : "MessageSquare"} />
+            {t(mode === "tree" ? "Дерево" : "Чаты")}
+          </button>
+        ))}
+      </div>
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
       {status === "loading" && <p>{t("Загрузка…")}</p>}
-      {visibleRoots.map((f) => node(f, true))}
-      {projects
+      {chatsView &&
+        rows(
+          // shortcut: drops chats of hidden projects only, not of hidden sections; filter by place if asked.
+          threads.filter(
+            (c) => showHidden || items[projectKey(c.projectId)]?.hidden !== true,
+          ),
+          "recent",
+          "activity",
+          30,
+        )}
+      {!chatsView && visibleRoots.map((f) => node(f, true))}
+      {!chatsView && projects
         .filter((p) => !data.roots.some((r) => r.projectId === p.id))
         .map((p) => {
           const projectClosed = isProjectClosed(p.id);
@@ -3080,12 +3107,14 @@ function Tree(props: PluginThreadListProps) {
             </div>
           );
         })}
-      <button
-        className="pf-manage"
-        onClick={() => nav.toPluginPanel("folders")}
-      >
-        {t("Управление разделами")}
-      </button>
+      {!chatsView && (
+        <button
+          className="pf-manage"
+          onClick={() => nav.toPluginPanel("folders")}
+        >
+          {t("Управление разделами")}
+        </button>
+      )}
       {moveError && !movingChat && (
         <div role="alert" className="pf-error pf-move-notice">
           {moveError}

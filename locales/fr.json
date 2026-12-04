@@ -505,5 +505,8 @@
   "Применить к существующим": "Appliquer aux existants",
   "пропущено": "ignorés",
   "Стиль": "Style",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icône, couleur et remplissage personnalisés pour ce projet ou cette section. Activez la cascade pour que les sous-sections héritent de la couleur."
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icône, couleur et remplissage personnalisés pour ce projet ou cette section. Activez la cascade pour que les sous-sections héritent de la couleur.",
+  "Дерево": "Arbre",
+  "Чаты": "Chats",
+  "Вид списка": "Affichage de la liste"
 }

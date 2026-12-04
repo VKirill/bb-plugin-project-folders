@@ -91,6 +91,8 @@ export const prefsSchema = z.object({
     indent: z.number().int().min(0).max(32),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
+    /** «Дерево» shows projects and sections; «Чаты» shows only recent chats. */
+    mode: z.enum(["tree", "chats"]),
   }),
   appearance: z.object({
     colorBy: z.enum(["level", "project"]),
@@ -118,7 +120,7 @@ export const defaultPrefs: Prefs = {
     boldUnread: true,
     threadDisplay: "classic",
   },
-  view: { density: "comfortable", indent: 8, showHidden: false },
+  view: { density: "comfortable", indent: 8, showHidden: false, mode: "tree" },
   appearance: {
     colorBy: "level",
     levels: {
