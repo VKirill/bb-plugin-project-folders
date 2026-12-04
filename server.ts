@@ -1,4 +1,6 @@
 import { listAll } from "./list-all";
+import { sidebarModeContract } from "./src/contracts/sidebar-mode";
+import { makeSidebarModeHandlers } from "./src/modules/tree/server";
 import { parseRepoRemote, repoProviderForUrl } from "./repo-remote";
 import { agentConfiguration } from "./agent-context";
 import { createRepoVisibilityCache } from "./repo-visibility";
@@ -694,6 +696,7 @@ export const rpcContract = defineRpcContract({
     input: z.object({ threadId: z.string() }),
     output: z.object({ path: z.string() }),
   },
+  ...sidebarModeContract,
   prefs_get: {
     input: z.null(),
     output: z.object({
@@ -2529,6 +2532,7 @@ export default async function plugin(bb: BbPluginApi) {
     place: executionPlace,
   });
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
+    ...makeSidebarModeHandlers(bb),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
     }),

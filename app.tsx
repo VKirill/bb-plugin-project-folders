@@ -24,6 +24,7 @@ import {
 import { Help, RuleFields, type RuleDraft } from "./agents-apply";
 import { usePrefs } from "./prefs-store";
 import { folderKey, projectKey } from "./preferences";
+import { RecentChats, SidebarModeToggle, useSidebarMode } from "./src/modules/tree";
 import {
   SessionPolicyEditor,
   useSessionPolicyAvailable,
@@ -65,6 +66,7 @@ import {
   buildChatTree,
   parseCollapsedChats,
   visibleChatRows,
+  type ChatNode,
   type ChatRow,
 } from "./chat-tree";
 import { t, useLanguage, LanguagePicker, direction } from "./i18n";
@@ -2400,8 +2402,10 @@ function Tree(props: PluginThreadListProps) {
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
-  const { items, saveItem } = usePrefs();
+  const { items, saveItem, loaded } = usePrefs();
   const showHidden = prefs.view.showHidden;
+  const sidebarView = useSidebarMode();
+  const chatsView = loaded && sidebarView.mode === "chats";
   const hiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
   const isHidden = (f: Folder, root: boolean) =>
@@ -2724,14 +2728,12 @@ function Tree(props: PluginThreadListProps) {
         borderInlineStartWidth: 1,
         borderInlineEndWidth: 0,
       };
-  const rows = (
-    ts: readonly PluginSidebarThread[],
+  const renderRows = (
+    roots: ChatNode<PluginSidebarThread>[],
     group: string,
-    sort = listSettings.sort,
-    limit = listSettings.limit,
+    limit: number,
+    total: number,
   ) => {
-    const sorted = sortChats(ts, sort, language);
-    const roots = buildChatTree(sorted, sort);
     if (props.activeThreadId)
       openChain.current =
         ancestorsInTree(roots, props.activeThreadId) ?? openChain.current;
@@ -2826,11 +2828,20 @@ function Tree(props: PluginThreadListProps) {
             <Icon name={expanded[group] ? "ChevronUp" : "ChevronDown"} />
             {expanded[group]
               ? t("Свернуть список")
-              : `${t("Показать все")} (${sorted.length})`}
+              : `${t("Показать все")} (${total})`}
           </button>
         )}
       </div>
     );
+  };
+  const rows = (
+    ts: readonly PluginSidebarThread[],
+    group: string,
+    sort = listSettings.sort,
+    limit = listSettings.limit,
+  ) => {
+    const sorted = sortChats(ts, sort, language);
+    return renderRows(buildChatTree(sorted, sort), group, limit, sorted.length);
   };
   const deleteGroup = async (g: Folder) => {
     if (data.folders.some((c) => c.parentId === g.id)) {
@@ -3031,14 +3042,18 @@ function Tree(props: PluginThreadListProps) {
         <Icon name="FolderPlus" />
         {!compact && t("Новый проект")}
       </Button>
+      <SidebarModeToggle view={sidebarView} ready={loaded} />
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
       {status === "loading" && <p>{t("Загрузка…")}</p>}
-      {visibleRoots.map((f) => node(f, true))}
-      {projects
+      {chatsView && (
+        <RecentChats threads={threads} items={items} showHidden={showHidden} renderRows={renderRows} />
+      )}
+      {!chatsView && visibleRoots.map((f) => node(f, true))}
+      {!chatsView && projects
         .filter((p) => !data.roots.some((r) => r.projectId === p.id))
         .map((p) => {
           const projectClosed = isProjectClosed(p.id);
@@ -3080,12 +3095,14 @@ function Tree(props: PluginThreadListProps) {
             </div>
           );
         })}
-      <button
-        className="pf-manage"
-        onClick={() => nav.toPluginPanel("folders")}
-      >
-        {t("Управление разделами")}
-      </button>
+      {!chatsView && (
+        <button
+          className="pf-manage"
+          onClick={() => nav.toPluginPanel("folders")}
+        >
+          {t("Управление разделами")}
+        </button>
+      )}
       {moveError && !movingChat && (
         <div role="alert" className="pf-error pf-move-notice">
           {moveError}

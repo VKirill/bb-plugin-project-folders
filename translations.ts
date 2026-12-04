@@ -1,5 +1,8 @@
 // English fallback and Russian translation catalog. User content is never translated.
 export const english = {
+  "Дерево": "Tree",
+  "Чаты": "Chats",
+  "Вид списка": "List view",
   "Проверять видимость репозиториев": "Check repository visibility",
   "Выключено по умолчанию. Анонимно отправляет только владельца и имя репозитория в API GitHub, GitLab или Bitbucket для значка замка. Кеш — 30 минут; локальные пути и учётные данные не отправляются.": "Off by default. Sends only the repository owner and name anonymously to the GitHub, GitLab or Bitbucket API for a lock badge. Cached for 30 minutes; local paths and credentials are never sent.",
   "Приватный или недоступный репозиторий": "Private or unavailable repository",
