@@ -1,4 +1,5 @@
 import {
+  getThreadActivity,
   isChatKeptVisible,
   isThreadBusy,
   type ChatSort,
@@ -30,6 +31,7 @@ export type ChatNode<T extends TreeChat> = {
 export function buildChatTree<T extends TreeChat>(
   sorted: readonly T[],
   sort: ChatSort = "activity",
+  priorityMode: "pinned-first" | "recent-first" = "pinned-first",
 ): ChatNode<T>[] {
   const nodes = new Map<string, ChatNode<T>>();
   const order: string[] = [];
@@ -40,11 +42,9 @@ export function buildChatTree<T extends TreeChat>(
       children: [],
       descendants: 0,
       pinned: !!thread.isPinned,
-      activity: Math.max(
-        thread.updatedAt ?? 0,
-        thread.latestAttentionAt ?? 0,
-        thread.createdAt ?? 0,
-      ),
+      activity: priorityMode === "recent-first"
+        ? getThreadActivity(thread)
+        : Math.max(thread.updatedAt ?? 0, thread.latestAttentionAt ?? 0, thread.createdAt ?? 0),
     });
     order.push(thread.id);
   }
@@ -62,8 +62,10 @@ export function buildChatTree<T extends TreeChat>(
   }
   const placed = new Set<string>();
   const priority = (a: ChatNode<T>, b: ChatNode<T>) =>
-    Number(b.pinned) - Number(a.pinned) ||
-    (sort === "activity" ? b.activity - a.activity : 0);
+    priorityMode === "recent-first"
+      ? b.activity - a.activity || a.thread.id.localeCompare(b.thread.id)
+      : Number(b.pinned) - Number(a.pinned) ||
+        (sort === "activity" ? b.activity - a.activity : 0);
   // Pre-order walk from `start`. A chat is claimed on first sight, so a cycle
   // ends where it comes back to a chat that is already placed.
   const grow = (start: string) => {
