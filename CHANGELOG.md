@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Preserve pre-existing native BB thread sections (`bb.sdk.threadSections` and `thread.sectionId`) on plugin install by non-destructively importing active sections as folderless groups inside each project and under “No project” / rootless projects, keeping nested subthreads under their parents and respecting later user moves, renames, and deletions.
+- Mirror plugin sections, groups, renames, reparents, removals, and chat placements back into native BB thread sections (using nested breadcrumbs such as `Billing / Stripe` and project-prefixed names on cross-project collisions) so disabling or uninstalling the plugin keeps the user's projects, folders, sections, and chat organization intact in BB's built-in sidebar.
+
 ## 0.9.0
 
 - Add the optional **Provider and status icon** chat display style for narrow sidebars. It replaces the provider logo with one status icon when active, and folded branches keep their hidden-chat count and show the highest-priority status. Thanks to @iQwaz ([#21](https://github.com/VKirill/bb-plugin-project-folders/pull/21)).

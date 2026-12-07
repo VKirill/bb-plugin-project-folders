@@ -1,4 +1,5 @@
 import { listAll } from "./list-all";
+import { createBbSectionSync } from "./src/modules/bb-sections";
 import { parseRepoRemote, repoProviderForUrl } from "./repo-remote";
 import { agentConfiguration } from "./agent-context";
 import { createRepoVisibilityCache } from "./repo-visibility";
@@ -911,7 +912,10 @@ export default async function plugin(bb: BbPluginApi) {
     `DROP TABLE folders`,
     `ALTER TABLE folders_v2 RENAME TO folders`,
     `CREATE TABLE thread_keepalive (threadId TEXT PRIMARY KEY, idleAt INTEGER NOT NULL DEFAULT 0, wakes INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0, lastPingAt INTEGER)`,
+    `CREATE TABLE bb_section_imports (bbSectionId TEXT NOT NULL, projectId TEXT NOT NULL, folderId TEXT NOT NULL, PRIMARY KEY (bbSectionId, projectId))`,
+    `CREATE TABLE bb_thread_section_imports (threadId TEXT PRIMARY KEY, bbSectionId TEXT NOT NULL)`,
   ]);
+  const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
     const row = db
       .prepare("SELECT data FROM preferences WHERE key='cache_keepalive'")
@@ -2177,6 +2181,7 @@ export default async function plugin(bb: BbPluginApi) {
       "INSERT INTO folders (id,projectId,hostId,parentId,name,path,sort,kind) VALUES (@id,@projectId,@hostId,@parentId,@name,@path,@sort,@kind)",
     ).run(folder);
     writePath(folder.id, folder.hostId, folder.path);
+    await bbSectionSync.mirrorFolderCreated(folder.id);
     await seedAgents(folder, input.folderId ? node : null).catch((e) =>
       bb.log.warn(`AGENTS.md template for ${folder.path}: ${String(e)}`),
     );
@@ -2415,6 +2420,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
   const dropProjectRows = (projectId: string) => {
     db.prepare("DELETE FROM folders WHERE projectId=?").run(projectId);
+    bbSectionSync.deleteProjectLinks(projectId);
     db.prepare("DELETE FROM project_order WHERE projectId=?").run(projectId);
     db.prepare("DELETE FROM thread_places WHERE projectId=?").run(projectId);
     db.prepare("DELETE FROM project_rules WHERE projectId=?").run(projectId);
@@ -2541,6 +2547,11 @@ export default async function plugin(bb: BbPluginApi) {
     session_policy_inventory: ({ scope }) => sessionPolicies.inventory(scope),
     thread_move: async (input) => {
       const result = await threadMoves.move(input);
+      await bbSectionSync.mirrorThreadPlace({
+        threadId: input.threadId,
+        projectId: input.projectId,
+        folderId: input.folderId,
+      });
       await sync(input.threadId);
       return result;
     },
@@ -2612,18 +2623,26 @@ export default async function plugin(bb: BbPluginApi) {
       db.prepare(
         "INSERT INTO folders (id,projectId,hostId,parentId,name,path,sort,kind) VALUES (@id,@projectId,@hostId,@parentId,@name,@path,@sort,@kind)",
       ).run(group);
+      await bbSectionSync.mirrorFolderCreated(group.id);
       changed();
       return group;
     },
-    group_delete: ({ folderId }) => {
+    group_delete: async ({ folderId }) => {
       const all = folders();
       const g = all.find((f) => f.id === folderId);
       if (!g || !isGroup(g)) throw userError("srv_group_not_found");
       if (all.some((f) => f.parentId === g.id))
         throw userError("srv_group_not_empty", { group: g.name });
+      const placedThreadIds = (
+        db
+          .prepare("SELECT threadId FROM thread_places WHERE folderId=?")
+          .all(g.id) as { threadId: string }[]
+      ).map((r) => r.threadId);
       db.prepare("DELETE FROM folders WHERE id=?").run(g.id);
+      db.prepare("DELETE FROM thread_places WHERE folderId=?").run(g.id);
       db.prepare("DELETE FROM item_styles WHERE key=?").run(`f:${g.id}`);
       db.prepare("DELETE FROM execution_defaults WHERE key=?").run(`f:${g.id}`);
+      await bbSectionSync.mirrorFoldersRemoved([g], placedThreadIds);
       changed();
       return { ok: true as const };
     },
@@ -2645,11 +2664,25 @@ export default async function plugin(bb: BbPluginApi) {
           projectId,
           folderId,
         );
+      await bbSectionSync.mirrorThreadPlace({
+        threadId,
+        projectId,
+        folderId: folderId ?? null,
+      });
       changed();
       return { ok: true as const };
     },
-    thread_place_clear: ({ threadId }) => {
+    thread_place_clear: async ({ threadId }) => {
       db.prepare("DELETE FROM thread_places WHERE threadId=?").run(threadId);
+      const thread = await bb.sdk.threads.get({ threadId }).catch(() => null);
+      if (thread) {
+        const fallback = await naturalPlace(threadId).catch(() => null);
+        await bbSectionSync.mirrorThreadPlace({
+          threadId,
+          projectId: thread.projectId,
+          folderId: fallback,
+        });
+      }
       changed();
       return { ok: true as const };
     },
@@ -2709,6 +2742,7 @@ export default async function plugin(bb: BbPluginApi) {
         sort,
         f.id,
       );
+      await bbSectionSync.mirrorFolderRenamed(f.id);
       changed();
       return { ok: true as const };
     },
@@ -2745,8 +2779,10 @@ export default async function plugin(bb: BbPluginApi) {
       if (archived) forgetGithub(archived.hostId, archived.path);
       return archives.archive(folderId);
     },
-    section_remove: (input) =>
-      removeSection(
+    section_remove: async (input) => {
+      let droppedMembers: Folder[] = [];
+      let droppedThreadIds: string[] = [];
+      const result = await removeSection(
         bb,
         {
           folders,
@@ -2768,8 +2804,13 @@ export default async function plugin(bb: BbPluginApi) {
               .some((m) => m.folderId === folderId && !m.complete),
           chatMoving: () => threadMoves.any(),
           dropMembers: (members) => {
+            droppedMembers = [...members];
             db.transaction(() => {
               for (const m of members) {
+                for (const r of db
+                  .prepare("SELECT threadId FROM thread_places WHERE folderId=?")
+                  .all(m.id) as { threadId: string }[])
+                  droppedThreadIds.push(r.threadId);
                 db.prepare("DELETE FROM folder_paths WHERE folderId=?").run(
                   m.id,
                 );
@@ -2797,7 +2838,14 @@ export default async function plugin(bb: BbPluginApi) {
           archive: (folderId) => archives.archive(folderId),
         },
         input,
-      ),
+      );
+      if (droppedMembers.length)
+        await bbSectionSync.mirrorFoldersRemoved(
+          droppedMembers,
+          droppedThreadIds,
+        );
+      return result;
+    },
     restore: ({ id }) => {
       const a = archives.list().find((a) => a.id === id);
       if (a && moves.busy(a.folder.projectId))
@@ -2806,7 +2854,6 @@ export default async function plugin(bb: BbPluginApi) {
     },
     list: async () => {
       const all = await listAll((p) => bb.sdk.environments.list(p));
-      const fs = folders();
       const projectRoots = await roots();
       const bindings: Record<string, string> = {};
       const worktreesToRead: { hostId: string; path: string }[] = [];
@@ -2841,6 +2888,8 @@ export default async function plugin(bb: BbPluginApi) {
       db.prepare(
         "DELETE FROM thread_places WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM folders)",
       ).run();
+      await bbSectionSync.sync({ projectRoots, bindings });
+      const fs = folders();
       const places: Record<string, string> = {};
       for (const row of db
         .prepare("SELECT threadId, folderId FROM thread_places")
@@ -3366,12 +3415,13 @@ export default async function plugin(bb: BbPluginApi) {
     },
     rename: async (input) => {
       const f = await target(input, { allowGroup: true });
-      if (input.folderId)
+      if (input.folderId) {
         db.prepare("UPDATE folders SET name=? WHERE id=?").run(
           input.name,
           f.id,
         );
-      else
+        await bbSectionSync.mirrorFolderRenamed(f.id);
+      } else
         await bb.sdk.projects.update({
           projectId: f.projectId,
           name: input.name,
@@ -4144,12 +4194,24 @@ export default async function plugin(bb: BbPluginApi) {
     .prepare("SELECT threadId FROM pending_exports")
     .all() as { threadId: string }[])
     exportQueue.enqueue(row.threadId);
-  for (const event of [
-    "thread.idle",
-    "thread.archived",
-    "thread.created",
-  ] as const)
+  for (const event of ["thread.idle", "thread.archived"] as const)
     bb.events.on(event, ({ thread }) => enqueueExport(thread.id));
+  bb.events.on("thread.created", ({ thread }) => {
+    enqueueExport(thread.id);
+    if (!thread.sectionId) {
+      void naturalPlace(thread.id)
+        .then((folderId) =>
+          folderId
+            ? bbSectionSync.mirrorThreadPlace({
+                threadId: thread.id,
+                projectId: thread.projectId,
+                folderId,
+              })
+            : undefined,
+        )
+        .catch(() => {});
+    }
+  });
   function enqueueExport(threadId: string) {
     db.prepare("INSERT OR IGNORE INTO pending_exports VALUES (?)").run(
       threadId,
@@ -4423,7 +4485,9 @@ export default async function plugin(bb: BbPluginApi) {
             folderId: args[3] === "-" ? null : (args[3] ?? ""),
           });
         } else if (args[0] === "unplace-chat") {
-          value = handlers.thread_place_clear({ threadId: args[1] ?? "" });
+          value = await handlers.thread_place_clear({
+            threadId: args[1] ?? "",
+          });
         } else if (args[0] === "move-chat") {
           const input = targetSchema
             .extend({ threadId: z.string().min(1) })
@@ -4434,6 +4498,11 @@ export default async function plugin(bb: BbPluginApi) {
               hostId: args[4],
             });
           value = await threadMoves.move(input);
+          await bbSectionSync.mirrorThreadPlace({
+            threadId: input.threadId,
+            projectId: input.projectId,
+            folderId: input.folderId,
+          });
           await sync(input.threadId);
         } else if (args[0] === "move-section") {
           value = await handlers.section_move(
@@ -4454,8 +4523,28 @@ export default async function plugin(bb: BbPluginApi) {
                 .refine((v) => !v.startsWith("--"), "Project ID is required")
                 .parse(rawProject)
             : undefined;
-          const allFolders = folders();
           const allRoots = await roots();
+          const allEnvs = await listAll((p) => bb.sdk.environments.list(p));
+          const cliBindings: Record<string, string> = {};
+          for (const e of allEnvs) {
+            const workspace = canonicalPath(e.hostId, e.path ?? "");
+            const ownRoots = allRoots.filter(
+              (r) => r.projectId === e.projectId && r.hostId === e.hostId,
+            );
+            if (ownRoots.some((r) => r.path === workspace)) continue;
+            const bound = sectionForEnvironment(
+              e.hostId,
+              e.path ?? "",
+              e.projectId,
+              ownRoots.map((r) => r.path),
+            );
+            if (bound) cliBindings[e.id] = bound.id;
+          }
+          await bbSectionSync.sync({
+            projectRoots: allRoots,
+            bindings: cliBindings,
+          });
+          const allFolders = folders();
           value = projectId
             ? {
                 folders: allFolders.filter((f) => f.projectId === projectId),

@@ -2253,8 +2253,8 @@ function FolderHeading({
   onDragLeave: DragEventHandler<HTMLDivElement>;
   onDrop: DragEventHandler<HTMLDivElement>;
   onNewProject: () => void;
-  onCreate: () => void;
-  onConfigure: () => void;
+  onCreate?: () => void;
+  onConfigure?: () => void;
   onMove: () => void;
   onRename: () => void;
   onRemove: () => void;
@@ -2336,10 +2336,12 @@ function FolderHeading({
               {t("Новый проект")}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={onCreate}>
-            <Icon name="SectionAdd" />
-            {t("Новый раздел")}
-          </DropdownMenuItem>
+          {onCreate && (
+            <DropdownMenuItem onSelect={onCreate}>
+              <Icon name="SectionAdd" />
+              {t("Новый раздел")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={onNewGroup}>
             <Icon name="Layers" />
             {t("Новая группа")}
@@ -2356,10 +2358,12 @@ function FolderHeading({
             </DropdownMenuItem>
           )}
           <RowSortMenu />
-          <DropdownMenuItem onSelect={onConfigure}>
-            <Icon name="SlidersHorizontal" />
-            {t("Настройка")}
-          </DropdownMenuItem>
+          {onConfigure && (
+            <DropdownMenuItem onSelect={onConfigure}>
+              <Icon name="SlidersHorizontal" />
+              {t("Настройка")}
+            </DropdownMenuItem>
+          )}
           {root && (
             <DropdownMenuItem onSelect={onMove}>
               <Icon name="Folder" />
@@ -2420,8 +2424,10 @@ function Tree(props: PluginThreadListProps) {
       ? providersState.providers.map((provider) => [provider.id, provider])
       : [],
   );
-  const environmentKey = threads.map((t) => t.environment?.id ?? "").join("|");
-  useEffect(refresh, [environmentKey, refresh]);
+  const threadSyncKey = threads
+    .map((t) => `${t.environment?.id ?? ""}:${t.sectionId ?? ""}`)
+    .join("|");
+  useEffect(refresh, [threadSyncKey, refresh]);
   const actions = experimental_useSidebarThreadActions();
   const nav = useBbNavigate();
   const [modal, setModal] = useState<Modal | null>(null);
@@ -2691,6 +2697,14 @@ function Tree(props: PluginThreadListProps) {
       return next;
     });
   const open = (f: Folder, root: boolean) => {
+    if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
+      actions.openNewThread({
+        projectId: f.projectId,
+        focusPrompt: true,
+      });
+      props.onNavigate();
+      return;
+    }
     nav.toPluginPanel("folders", {
       subPath: `chat/${f.projectId}/${root ? `root:${f.hostId}` : f.id}`,
     });
@@ -2971,17 +2985,23 @@ function Tree(props: PluginThreadListProps) {
             void moveChat(draggedChat, f, root, true);
           }}
           onNewProject={() => setNewProject(true)}
-          onCreate={() =>
-            setModal({ action: "create", target, folder: f, level })
+          onCreate={
+            root || data.roots.some((r) => r.projectId === f.projectId)
+              ? () => setModal({ action: "create", target, folder: f, level })
+              : undefined
           }
-          onConfigure={() => {
-            nav.toPluginPanel("folders", {
-              subPath: `select/${f.projectId}/${
-                root ? `root:${f.hostId}` : f.id
-              }`,
-            });
-            props.onNavigate();
-          }}
+          onConfigure={
+            root || data.roots.some((r) => r.projectId === f.projectId)
+              ? () => {
+                  nav.toPluginPanel("folders", {
+                    subPath: `select/${f.projectId}/${
+                      root ? `root:${f.hostId}` : f.id
+                    }`,
+                  });
+                  props.onNavigate();
+                }
+              : undefined
+          }
           onMove={() => setMovingProject(f)}
           onRename={() =>
             setModal({ action: "rename", target, folder: f, level })
@@ -3045,15 +3065,93 @@ function Tree(props: PluginThreadListProps) {
           const projectUnread = threads.some(
             (t) => t.projectId === p.id && !t.isArchived && !!t.isUnread,
           );
+          const syntheticRoot: Folder = {
+            id: p.id,
+            projectId: p.id,
+            hostId: "",
+            parentId: null,
+            name: p.isPersonal ? t("Без проекта") : p.name,
+            path: `@group/${p.id}`,
+            kind: "group",
+          };
+          const projectChildren = sortFoldersByActivity(
+            data.folders.filter(
+              (c) =>
+                c.projectId === p.id &&
+                c.parentId === null &&
+                (showHidden || !isHidden(c, false)),
+            ),
+            {
+              enabled: listSettings.sortSectionsByActivity,
+              root: false,
+              folders: data.folders,
+              bindings: data.bindings,
+              places: data.places,
+              threads,
+            },
+          );
+          const rootThreads = threads.filter(
+            (t) => t.projectId === p.id && !place(t),
+          );
           return (
             <div className="pf-project" key={p.id}>
-              <div className="pf-heading">
+              <div
+                className={
+                  "pf-heading" +
+                  (dropTarget === p.id ? " pf-drop-target" : "") +
+                  (dropTarget === p.id && dropReason ? " pf-drop-refused" : "")
+                }
+                onDragOver={(event) => {
+                  if (
+                    moveBusy ||
+                    !draggedChat ||
+                    draggedChat.projectId !== p.id
+                  )
+                    return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                  setDropTarget(p.id);
+                  setDropReason(moveBlock(draggedChat, syntheticRoot, true));
+                }}
+                onDragLeave={(event) => {
+                  if (
+                    !(event.relatedTarget instanceof Node) ||
+                    !event.currentTarget.contains(event.relatedTarget)
+                  ) {
+                    setDropTarget(null);
+                    setDropReason(null);
+                  }
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (
+                    !draggedChat ||
+                    event.dataTransfer.getData(
+                      "application/x-bb-project-folders-thread",
+                    ) !== draggedChat.id
+                  )
+                    return;
+                  const blocked = moveBlock(draggedChat, syntheticRoot, true);
+                  if (blocked) {
+                    setDraggedChat(null);
+                    setDropTarget(null);
+                    setDropReason(null);
+                    setMoveError(blocked);
+                    return;
+                  }
+                  void moveChat(draggedChat, syntheticRoot, true, true);
+                }}
+              >
                 <button
                   className={"pf-label" + (projectUnread ? " pf-unread" : "")}
                   onClick={() => toggle(p.id, projectClosed)}
                 >
-                  <Icon className="pf-chevron" name={projectClosed ? "ChevronRight" : "ChevronDown"} />
-                  <span>{p.isPersonal ? t("Без проекта") : p.name}</span>
+                  <Icon
+                    className="pf-chevron"
+                    name={projectClosed ? "ChevronRight" : "ChevronDown"}
+                  />
+                  <span>{syntheticRoot.name}</span>
                 </button>
                 <button
                   className="pf-icon"
@@ -3071,10 +3169,8 @@ function Tree(props: PluginThreadListProps) {
               </div>
               {!projectClosed && (
                 <div className="pf-children" style={childrenStyle}>
-                  {rows(
-                    threads.filter((t) => t.projectId === p.id),
-                    p.id,
-                  )}
+                  {projectChildren.map((c) => node(c, false))}
+                  {rows(rootThreads, p.id)}
                 </div>
               )}
             </div>
@@ -3206,9 +3302,24 @@ function Tree(props: PluginThreadListProps) {
                   </div>
                 );
               };
-              const root = data.roots.find(
-                (r) => r.projectId === movingChat?.projectId,
-              );
+              const root =
+                data.roots.find((r) => r.projectId === movingChat?.projectId) ??
+                (() => {
+                  const p = projects.find(
+                    (x) => x.id === movingChat?.projectId,
+                  );
+                  return p
+                    ? {
+                        id: p.id,
+                        projectId: p.id,
+                        hostId: "",
+                        parentId: null,
+                        name: p.isPersonal ? t("Без проекта") : p.name,
+                        path: `@group/${p.id}`,
+                        kind: "group" as const,
+                      }
+                    : undefined;
+                })();
               return root ? render(root, true, 0) : null;
             })()}
           </div>
