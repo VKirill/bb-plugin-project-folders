@@ -2781,7 +2781,7 @@ function Tree(props: PluginThreadListProps) {
           provider={providersById.get(thread.providerId)}
           active={props.activeThreadId}
           onNavigate={props.onNavigate}
-          branchSlot={nested}
+          branchSlot={nested && depth === 0}
           branch={
             branch
               ? {
