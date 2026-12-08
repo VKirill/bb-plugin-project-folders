@@ -28,7 +28,7 @@ Keep one project on several connected machines and switch between them with devi
 
 ## Settings
 
-The management page and the plugin page in BB settings share the same settings, stored on the BB server for every device and exportable as JSON. The interface comes in 11 languages.
+The management page and the plugin page in BB settings share the same settings, stored on the BB server for every device and exportable as JSON. On BB 0.51.0 and later, the project card's **Working folders** tab edits BB's native list of extra folders for project and section chats. The interface comes in 11 languages.
 
 ## Requirements
 

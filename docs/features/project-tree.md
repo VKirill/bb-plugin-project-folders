@@ -52,6 +52,10 @@ Plugin startup starts by declaring the legacy agent settings and opening BB plug
 
 ## Modes
 
+### Project working folders
+
+The project card's **Working folders** tab shows the root and edits additional folders for the selected device through `projects.sources.experimental_folders`. BB shares the additional folders with project and section chats; a section keeps its own workspace. You cannot remove the root or register folders inside it from this tab. The tab is hidden when BB does not expose the folder API (introduced in BB 0.51.0). A disconnected device or a device without a project copy cannot edit the list.
+
 ### New-project starting folder
 
 In plugin settings, **Projects → New project starting folder** accepts an absolute directory path, saved when the field loses focus or Enter is pressed. It is shared across devices through `prefs.projects.startingFolder` in the existing server preferences. Blank keeps the selected device's home directory. Older saved preferences and imports also default to blank (`preferences.ts`, `plugin-settings.tsx`).
@@ -99,6 +103,7 @@ Folder browser steps, states, host-side validation and failure outcomes are docu
 | `list`, `machines`, `project_browse`, `project_create`, `project_delete` | Load tree and hosts, browse/create/remove BB projects; `project_delete` accepts a keep/archive file choice (`server.ts:275-317`, `server.ts:2641`, `project-delete.ts:27-124`) |
 | `create`, `group_create`, `group_delete`, `rename`, `reorder`, `section_reparent`, `folder_edit` | Change sections, groups, names, ordering and directories | `server.ts:241-317`, `server.ts:378-421` |
 | `locations`, `browse` | Select host/path for a new section | `server.ts:379-401` |
+| `project_working_folders_capability`, `project_working_folders`, `project_working_folder_add`, `project_working_folder_remove` | Detect native support, list folders and edit extra folders | [Working folders module](../../src/modules/working-folders/) |
 | `sections_list` | Read-only section listing for other plugins; optional project filter | `server.ts:155-172`, `server.ts:3579-3602` |
 | `section_remove` | Archive, unbind or purge a section and its selected chats | `server.ts:366-375`, `section-remove.ts:48-79` |
 | `bb project-folders list`, `create` | CLI tree listing and section creation | `server.ts:3622-3630`, `server.ts:3707-3718` |

@@ -49,7 +49,7 @@ TL;DR: The sharp edges are tied to the physical device behind each section, asyn
 
 **Risk:** A floor raised for one new BB API makes the whole plugin uninstallable on every older BB, even if older tags would run there.
 
-**Mitigation:** Keep `engines` at BB `>=0.43.0` / SDK `>=0.4.84`, the first BB with the environment-provider API the plugin is built on. Feature-test a newer API instead, as `composer-compat.ts` does for the composer's `experimental_setSelection` and `experimental_onSubmitted` (BB 0.43.3). `composer-compat.test.ts` fails if the floor changes. To check the floor, typecheck against `@get-bb/plugin-sdk@0.4.84`: only calls behind those checks and the third `bb.rpc.register` argument (ignored by older BB) may fail.
+**Mitigation:** Keep `engines` at BB `>=0.43.0` / SDK `>=0.4.84`, the first BB with the environment-provider API the plugin is built on. Feature-test newer APIs instead. For example, the **Working folders** tab only appears when the running BB exposes the native project-folder API. `composer-compat.test.ts` fails if the floor changes.
 
 ### Session context depends on an experimental BB extension
 

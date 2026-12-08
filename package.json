@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB projects into real folders with working rules, compact chat status icons and restorable archives.",
+    "description": "Organize BB projects into real folders, add project-wide working folders, manage rules and restore archived sections.",
     "branding": {
       "icon": "Folder"
     },
@@ -56,7 +56,7 @@
     "vaul": "^1.1.2",
     "vitest": "^5.0.0"
   },
-  "description": "Real project sections, per-folder chats and restorable archives for BB. Multi-language workspace organization with 11 locales.",
+  "description": "Real project sections, per-project working folders, per-folder chats and restorable archives for BB. Multi-language workspace organization with 11 locales.",
   "keywords": [
     "bb",
     "bb-plugin",

@@ -253,6 +253,16 @@ export const english = {
   "Каждая копия папки переедет в скрытый архив рядом с ней, в .bb/archive/projects/.":
     "Each copy moves to a hidden archive next to it, in .bb/archive/projects/.",
   "Рабочие копии": "Working copies",
+  "Рабочие папки": "Working folders",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.":
+    "This is the BB project folder list: the root folder and additional folders on the selected device. It is shared by project chats and sections.",
+  "Основная папка": "Project root",
+  "Дополнительная папка": "Additional folder",
+  "Папки не добавлены.": "No folders added.",
+  "На этой машине нет папки проекта.": "This machine has no project folder.",
+  "Добавить папку": "Add folder",
+  "Убрать папку": "Remove folder",
+  "Выберите папку на этой машине.": "Choose a folder on this machine.",
   "У проекта может быть своя рабочая папка на каждом устройстве.":
     "Each device can hold its own working copy of the project.",
   Убрать: "Remove",

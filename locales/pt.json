@@ -505,5 +505,14 @@
   "Применить к существующим": "Aplicar aos existentes",
   "пропущено": "ignorados",
   "Стиль": "Estilo",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Ícone, cor e preenchimento individuais para este projeto ou seção. Ative a cascata para que as seções filhas herdem a cor."
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Ícone, cor e preenchimento individuais para este projeto ou seção. Ative a cascata para que as seções filhas herdem a cor.",
+  "Рабочие папки": "Pastas de trabalho",
+  "Папки не добавлены.": "Nenhuma pasta adicionada.",
+  "На этой машине нет папки проекта.": "Este dispositivo não tem uma pasta do projeto.",
+  "Добавить папку": "Adicionar pasta",
+  "Убрать папку": "Remover pasta",
+  "Выберите папку на этой машине.": "Escolha uma pasta neste dispositivo.",
+  "Основная папка": "Pasta principal",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta é a lista de pastas do projeto BB: a pasta raiz e as pastas adicionais no dispositivo selecionado. Ela é compartilhada pelos chats e seções do projeto.",
+  "Дополнительная папка": "Pasta adicional"
 }

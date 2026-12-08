@@ -12,6 +12,8 @@ In BB, choose Projects & Sections as the sidebar thread list if it is not select
 
 Chats started from a project or section preserve the session options and service tier selected in BB’s native composer. Session-option controls depend on the BB version and provider; older BB versions can continue creating chats without them.
 
+On BB 0.51.0 and later, open **Working folders** in the project card to view the root and add or remove additional folders on the selected device. BB shares the additional folders with project and section chats; a section keeps its own workspace. The tab edits the same saved list as BB's native project settings. BB does not allow registering folders inside the project root separately.
+
 Forks and child chats appear beneath their parent in the same project or section. Use the arrow to fold a branch; its hidden count and status markers keep unread replies, running work, input requests and failures visible. Recent activity and pinned chats promote the whole branch. Short lists count visible rows, with important chats and their parents kept reachable; **Show all** or an explicit branch expansion reveals more. Folding is remembered in this browser and never changes chat relationships.
 
 Under **Chat display style**, choose **Provider and status icon** for a compact sidebar. Idle chats show the provider icon; other chats show their status in its place. A folded branch keeps its hidden-chat count and shows the highest-priority status among the parent and its hidden chats.

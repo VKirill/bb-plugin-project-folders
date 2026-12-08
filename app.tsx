@@ -123,6 +123,10 @@ import { RepoLink } from "./repo-link";
 import { statusLabels, threadStatus } from "./thread-status";
 import { ThreadStatusIcon } from "./src/modules/chat-list";
 import {
+  ProjectWorkingFoldersPane,
+  useWorkingFoldersAvailable,
+} from "./src/modules/working-folders";
+import {
   sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
   TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
   TREE_BRANCH_TOGGLE_WIDTH,
@@ -3441,6 +3445,7 @@ function ArchiveList({ bare = false }: { bare?: boolean }) {
 function Panel({ subPath }: PluginNavPanelProps) {
   const { rpc, data, error, refresh } = useTree();
   const sessionPolicyAvailable = useSessionPolicyAvailable();
+  const workingFoldersAvailable = useWorkingFoldersAvailable();
   const [submitError, setSubmitError] = useState("");
   const composeRef = useRef<HTMLDivElement>(null);
   const [projectSlot, setProjectSlot] = useState<{
@@ -3530,7 +3535,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
   const [cardRuleError, setCardRuleError] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailsPane, setDetailsPane] = useState<
-    "rules" | "execution" | "session" | "style"
+    "rules" | "execution" | "session" | "working-folders" | "style"
   >("rules");
   /** Settings section shown while no project or section is selected. */
   const [settingsView, setSettingsView] = useState<SettingsSection>("list");
@@ -4241,6 +4246,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
   useEffect(() => {
     // Follow the clicked row: stale device tabs leaked content across projects.
     setCardHostState(null);
+    setDetailsPane((pane) => (pane === "working-folders" ? "rules" : pane));
   }, [selectedKey]);
   useEffect(() => {
     setCardDraft(null);
@@ -4940,6 +4946,22 @@ function Panel({ subPath }: PluginNavPanelProps) {
                   >
                     {t("Провайдер")}
                   </button>
+                  {selRoot && workingFoldersAvailable && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={detailsPane === "working-folders"}
+                      className={
+                        "pf-tab" +
+                        (detailsPane === "working-folders"
+                          ? " pf-selected"
+                          : "")
+                      }
+                      onClick={() => setDetailsPane("working-folders")}
+                    >
+                      {t("Рабочие папки")}
+                    </button>
+                  )}
                   {sessionPolicyAvailable && (
                     <button
                       type="button"
@@ -5073,6 +5095,19 @@ function Panel({ subPath }: PluginNavPanelProps) {
               />
             </div>
           )}
+          {sel && selRoot && workingFoldersAvailable &&
+            detailsPane === "working-folders" && (
+              <ProjectWorkingFoldersPane
+                projectId={sel.projectId}
+                hostId={cardHost}
+                projectPath={cardCopy?.path ?? ""}
+                hasCopy={Boolean(cardCopy)}
+                connected={online(cardHost)}
+                browseOnHost={(hostId, path) =>
+                  rpc.call("project_browse", { hostId, path })
+                }
+              />
+            )}
           {sel &&
             !selGroup &&
             sessionPolicyAvailable &&

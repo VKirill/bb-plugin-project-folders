@@ -258,6 +258,25 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.pf-working-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pf-working-folders .pf-folder-path {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.pf-working-folder-kind {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
 .pf-copy-add {
   display: flex;
   flex-direction: column;

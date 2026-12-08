@@ -24,6 +24,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { makeExportQueue } from "./export-queue";
 import { userError } from "./user-error";
 import {
+  makeWorkingFolderHandlers,
+  workingFolderRpc,
+} from "./src/modules/working-folders/server";
+import {
   BACKUP_KIND,
   BACKUP_VERSION,
   backupImportModeSchema,
@@ -215,6 +219,7 @@ export const sectionsContract = defineRpcContract({
   },
 });
 export const rpcContract = defineRpcContract({
+  ...workingFolderRpc,
   thread_move: {
     input: targetSchema.extend({ threadId: z.string().min(1) }),
     output: z.object({
@@ -2535,6 +2540,7 @@ export default async function plugin(bb: BbPluginApi) {
     place: executionPlace,
   });
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
+    ...makeWorkingFolderHandlers(bb, connectedHost, changed),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
     }),
