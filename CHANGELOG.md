@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Add a **Working folders** tab on BB versions that support native project folders (BB 0.51.0 and later). The plugin still supports older BB versions without this tab. Thanks to @tikhomirov in [#23](https://github.com/VKirill/bb-plugin-project-folders/pull/23).
 
