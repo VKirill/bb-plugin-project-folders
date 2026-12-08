@@ -1,6 +1,6 @@
 ## What you get
 
-A compact sidebar tree of projects, real folders and their chats. Child chats without a branch arrow leave more room for their title. A chat started from a section runs in that folder. Every heading has a new-chat button and a menu for sections, rules, appearance, sorting, rename, path and archive. Names turn bold over unread chats, inactive sections collapse after a set time (2 hours by default), and each list shows its newest chats up to your limit.
+A compact sidebar tree of projects, real folders and their chats. Child chats sit indented under their parent. A chat started from a section runs in that folder. Every heading has a new-chat button and a menu for sections, rules, appearance, sorting, rename, path and archive. Names turn bold over unread chats, inactive sections collapse after a set time (2 hours by default), and each list shows its newest chats up to your limit.
 
 ## Rules beside the work
 

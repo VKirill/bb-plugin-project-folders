@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+- Restore the indent of nested chats. Since 0.10.1 a child chat without its own children lost its branch column, so its icon sat left of its parent's and expanded branches looked like a flat list. Every row of a nested list keeps the column again, and chats on one level line up. The rest of the compact tree from 0.10.1 stays.
+
 ## 0.10.1
 
 - Give chat titles more room with a tighter project and section tree. Nested chats without children no longer reserve a branch button, and Classic rows keep only running and input-needed dots. The configured indentation is still measured in pixels. Thanks to @tikhomirov in [#24](https://github.com/VKirill/bb-plugin-project-folders/pull/24).
