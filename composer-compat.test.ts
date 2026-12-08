@@ -48,14 +48,14 @@ describe("a composer from BB 0.43.3 or later", () => {
 
 // BB installs a marketplace plugin by probing only the newest 10 release tags.
 // Raising this floor locks every older BB out of the install with nothing but
-// "no release … runs on this bb". This feature uses the project-folder API
-// introduced in BB 0.51.0; the existing environment-provider API remains
-// available since BB 0.43.0.
+// "no release … runs on this bb", so a new BB API is feature-tested instead
+// (see composer-compat.ts). Below BB 0.43.0 the environment-provider API the
+// plugin is built on does not exist.
 describe("the BB versions the plugin installs on", () => {
-  it("requires BB 0.51.0 and keeps the existing plugin SDK floor", () => {
+  it("stays at BB 0.43.0 and its plugin SDK 0.4.84", () => {
     const pkg = JSON.parse(
       readFileSync(new URL("./package.json", import.meta.url), "utf8"),
     ) as { engines: { bb: string; bbPluginSdk: string } };
-    expect(pkg.engines).toEqual({ bb: ">=0.51.0", bbPluginSdk: ">=0.4.84" });
+    expect(pkg.engines).toEqual({ bb: ">=0.43.0", bbPluginSdk: ">=0.4.84" });
   });
 });

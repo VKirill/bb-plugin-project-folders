@@ -22,10 +22,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - name: Build BB plugin bundle
-        run: npm exec --yes --package=bb-app@0.51.0 -- bb plugin build .
+        run: npm exec --yes --package=bb-app@0.50.1 -- bb plugin build .
       - name: Clean BB install + running smoke test
         env:
-          BB_APP_VERSION: '0.51.0'
+          BB_APP_VERSION: '0.50.1'
           CLEAN_BB_VERIFY_REMOTE_GIT: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && '1' || '0' }}
           PLUGIN_REPO_URL: ${{ format('{0}/{1}.git', github.server_url, github.repository) }}
           PLUGIN_REPO_REF: ${{ github.sha }}

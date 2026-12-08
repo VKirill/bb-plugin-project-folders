@@ -514,8 +514,5 @@
   "Выберите папку на этой машине.": "Elige una carpeta en este dispositivo.",
   "Основная папка": "Carpeta principal",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta es la lista de carpetas del proyecto de BB: la carpeta raíz y las carpetas adicionales del dispositivo seleccionado. Se comparte entre los chats y las secciones del proyecto.",
-  "Дополнительная папка": "Carpeta adicional",
-  "Корневая папка уже включена в проект.": "La carpeta raíz del proyecto ya está incluida.",
-  "Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.": "La carpeta seleccionada contiene la raíz del proyecto. Añadirla daría a los agentes más acceso del necesario.",
-  "Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.": "Las carpetas anidadas ya están disponibles desde la raíz del proyecto. BB no las añade por separado a esta lista."
+  "Дополнительная папка": "Carpeta adicional"
 }

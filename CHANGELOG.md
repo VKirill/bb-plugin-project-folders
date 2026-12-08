@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add a **Working folders** tab that reads and edits BB's native project folder list, shared across project and section chats. Require BB 0.51.0, which provides the project folder API.
+- Add a **Working folders** tab on BB versions that support native project folders (BB 0.51.0 and later). The plugin still supports older BB versions without this tab. Thanks to @tikhomirov in [#23](https://github.com/VKirill/bb-plugin-project-folders/pull/23).
 
 ## 0.9.1
 

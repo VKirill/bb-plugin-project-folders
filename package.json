@@ -3,7 +3,7 @@
   "version": "0.9.1",
   "type": "module",
   "engines": {
-    "bb": ">=0.51.0",
+    "bb": ">=0.43.0",
     "bbPluginSdk": ">=0.4.84"
   },
   "bb": {

@@ -2,7 +2,7 @@
 title: Deployment
 type: deployment
 created: 2026-09-27
-updated: 2026-12-08
+updated: 2026-10-19
 status: active
 confidence: medium
 tags: [deployment, installation, development]
@@ -20,7 +20,7 @@ TL;DR: Install the plugin through the BB CLI; for repository development install
 
 ## Prerequisites
 
-- BB `>=0.51.0` and BB Plugin SDK `>=0.4.84` (`package.json:4-7`). The project working folders tab uses the native project folder API added in BB 0.51.0.
+- BB `>=0.43.0` and BB Plugin SDK `>=0.4.84` (`package.json:4-7`).
 - Node.js/npm compatible with the lockfile, plus the `bb` CLI for building and installing (`package.json:80-84`).
 - Connected devices with local-path project sources for folder operations. The plugin’s host contract carries file operations to a selected host (`host.ts:7-16`).
 
