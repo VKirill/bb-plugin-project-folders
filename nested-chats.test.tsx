@@ -186,7 +186,11 @@ it("draws children under their parents, each chat once, with a labelled toggle o
   expect(view.getByText("a2").closest(".pf-branch")!.parentElement).toBe(
     branch.parentElement,
   );
-  // Leaves keep an inert spacer so every row of a nested group lines up.
+  // Only top-level leaves keep an inert spacer to line up with top-level branches.
+  expect(toggle(view, "a1").getAttribute("aria-expanded")).toBe("true");
+  const nestedLeaf = view.getByText("a1x").closest(".pf-thread")!;
+  expect(nestedLeaf.querySelector(".pf-branch-toggle")).toBeNull();
+  expect(nestedLeaf.querySelector("a.pf-nested-link")).not.toBeNull();
   const c = view.getByText("c").closest(".pf-thread")!;
   expect(c.querySelector("button.pf-branch-toggle")).toBeNull();
   expect(

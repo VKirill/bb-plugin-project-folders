@@ -8,10 +8,9 @@ export const TREE_MARKER_WIDTH = 18;
 export const TREE_BRANCH_TOGGLE_WIDTH = 20;
 
 export function sidebarTreeLayout(indent: number) {
-  const requestedPadding = Number.isFinite(indent)
+  const padding = Number.isFinite(indent)
     ? Math.min(32, Math.max(0, indent))
     : 8;
-  const padding = Math.round(requestedPadding / 2);
   const guideOffset =
     TREE_ROW_PADDING + TREE_CONTENT_PADDING + TREE_CHEVRON_WIDTH / 2;
   // Chats have no expand/collapse control. Reserve its column so their marker

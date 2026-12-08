@@ -2209,9 +2209,6 @@
   justify-content: center;
   width: var(--pf-tree-marker-width, 18px);
 }
-.pf-tree .pf-chats .pf-status {
-  display: none;
-}
 .pf-tree .pf-show-more {
   padding-inline-start: calc(var(--pf-tree-row-padding, 4px) + var(--pf-tree-content-padding, 2px));
 }

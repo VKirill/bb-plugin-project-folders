@@ -42,9 +42,9 @@ it("retains the chevron column even at zero indent and bounds invalid settings",
     chatOffset: 17,
     childStep: 11,
   });
-  expect(sidebarTreeLayout(4).childStep).toBe(13);
-  expect(sidebarTreeLayout(8).childPadding).toBe(4);
+  expect(sidebarTreeLayout(4).childStep).toBe(15);
+  expect(sidebarTreeLayout(8).childPadding).toBe(8);
   expect(sidebarTreeLayout(-10).childPadding).toBe(0);
-  expect(sidebarTreeLayout(100).childPadding).toBe(16);
-  expect(sidebarTreeLayout(NaN).childPadding).toBe(4);
+  expect(sidebarTreeLayout(100).childPadding).toBe(32);
+  expect(sidebarTreeLayout(NaN).childPadding).toBe(8);
 });
