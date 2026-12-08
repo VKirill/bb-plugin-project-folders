@@ -1744,7 +1744,7 @@ function ThreadRow({
   };
   /** The list contains chat branches, so rows use the tighter status layout. */
   nested: boolean;
-  /** Keep top-level chats aligned with their expandable siblings. */
+  /** Keep leaves aligned with their expandable siblings at every depth. */
   reserveBranchToggle: boolean;
   threadDisplay: "classic" | "provider-status" | "provider-status-icon";
   provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
@@ -2782,7 +2782,10 @@ function Tree(props: PluginThreadListProps) {
           active={props.activeThreadId}
           onNavigate={props.onNavigate}
           nested={nested}
-          reserveBranchToggle={nested && depth === 0}
+          // Every row of a nested list keeps the toggle column, at any depth:
+          // without it a child's icon slides left of its parent's and the
+          // tree reads as a flat list.
+          reserveBranchToggle={nested}
           branch={
             branch
               ? {

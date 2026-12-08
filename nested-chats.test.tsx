@@ -186,16 +186,45 @@ it("draws children under their parents, each chat once, with a labelled toggle o
   expect(view.getByText("a2").closest(".pf-branch")!.parentElement).toBe(
     branch.parentElement,
   );
-  // Only top-level leaves keep an inert spacer to line up with top-level branches.
+  // Every leaf of a nested group, at any depth, keeps an inert spacer in the
+  // toggle column: it lines the leaf up with its branch siblings and keeps a
+  // child's icon to the right of its parent's.
   expect(toggle(view, "a1").getAttribute("aria-expanded")).toBe("true");
-  const nestedLeaf = view.getByText("a1x").closest(".pf-thread")!;
-  expect(nestedLeaf.querySelector(".pf-branch-toggle")).toBeNull();
-  expect(nestedLeaf.querySelector("a.pf-nested-link")).not.toBeNull();
+  for (const name of ["a1x", "b1"]) {
+    const nestedLeaf = view.getByText(name).closest(".pf-thread")!;
+    expect(nestedLeaf.querySelector("button.pf-branch-toggle")).toBeNull();
+    expect(
+      nestedLeaf.querySelector(".pf-branch-toggle")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    expect(nestedLeaf.querySelector("a.pf-nested-link")).not.toBeNull();
+  }
   const c = view.getByText("c").closest(".pf-thread")!;
   expect(c.querySelector("button.pf-branch-toggle")).toBeNull();
   expect(
     c.querySelector(".pf-branch-toggle")!.getAttribute("aria-hidden"),
   ).toBe("true");
+});
+
+it("lines up a nested branch and its leaf sibling: both start with the toggle column", async () => {
+  // p (p1 (p1x), p2): at depth 1 a branch sits next to a leaf.
+  const { view } = await mount([
+    chat("p"),
+    chat("p1", "p"),
+    chat("p1x", "p1"),
+    chat("p2", "p"),
+  ]);
+  await view.findByText("p1x");
+  const row = (name: string) => view.getByText(name).closest(".pf-thread")!;
+  const first = (name: string) => row(name).firstElementChild!;
+  // The branch's real toggle and the leaf's inert spacer take the same column.
+  expect(first("p1").matches("button.pf-branch-toggle")).toBe(true);
+  expect(first("p2").matches("span.pf-branch-toggle")).toBe(true);
+  expect(first("p2").getAttribute("aria-hidden")).toBe("true");
+  // Both siblings hang in wrappers of the same depth, so the column is the
+  // only thing that could shift one of them.
+  const indent = (name: string) =>
+    (row(name).closest(".pf-branch") as HTMLElement).style.marginInlineStart;
+  expect(indent("p2")).toBe(indent("p1"));
 });
 
 it("keeps a flat group exactly as before: no toggle column, no branch container", async () => {
