@@ -1733,7 +1733,8 @@ function ThreadRow({
   threadDisplay,
   provider,
   branch,
-  branchSlot,
+  nested,
+  reserveBranchToggle,
 }: {
   /** Set on a chat that has chats below it. `summary` is present while collapsed. */
   branch?: {
@@ -1741,8 +1742,10 @@ function ThreadRow({
     onToggle: () => void;
     summary: ReturnType<typeof branchSummary> | null;
   };
-  /** Reserve the toggle column so chats beside a branch line up with it. */
-  branchSlot?: boolean;
+  /** The list contains chat branches, so rows use the tighter status layout. */
+  nested: boolean;
+  /** Keep top-level chats aligned with their expandable siblings. */
+  reserveBranchToggle: boolean;
   threadDisplay: "classic" | "provider-status" | "provider-status-icon";
   provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
   onMove: (thread: PluginSidebarThread) => void;
@@ -1919,7 +1922,7 @@ function ThreadRow({
           <Icon name={branch.expanded ? "ChevronDown" : "ChevronRight"} />
         </Button>
       ) : (
-        branchSlot && (
+        reserveBranchToggle && (
           <span className="pf-branch-toggle" aria-hidden="true" />
         )
       )}
@@ -1956,7 +1959,7 @@ function ThreadRow({
             a.open(thread.id, { split: e.metaKey || e.ctrlKey });
             onNavigate();
           }}
-          className={[branchSlot && "pf-nested-link", branch?.summary && "pf-branch-link"].filter(Boolean).join(" ") || undefined}
+          className={[nested && "pf-nested-link", branch?.summary && "pf-branch-link"].filter(Boolean).join(" ") || undefined}
           data-extras={
             branch?.summary
               ? Number(
@@ -1969,18 +1972,15 @@ function ThreadRow({
           title={statusIconMode ? undefined : thread.indicatorLabel ?? undefined}
           {...touchHandlers}
         >
-          {threadDisplay === "classic" && (
-            <span
-              className="pf-status"
-              aria-label={thread.indicatorLabel ?? undefined}
-            >
-              {thread.hasPendingInteraction
-                ? "◉"
-                : thread.indicator === "runtime"
-                  ? "●"
-                  : "·"}
-            </span>
-          )}
+          {threadDisplay === "classic" &&
+            (thread.hasPendingInteraction || thread.indicator === "runtime") && (
+              <span
+                className="pf-status"
+                aria-label={thread.indicatorLabel ?? t(statusLabels[thread.hasPendingInteraction ? "waiting" : "working"])}
+              >
+                {thread.hasPendingInteraction ? "◉" : "●"}
+              </span>
+            )}
           {threadDisplay === "provider-status" && (
             <span
               className="pf-provider"
@@ -1993,7 +1993,7 @@ function ThreadRow({
                 provider={provider ?? { id: thread.providerId }}
                 className="pf-provider-icon"
               />
-              {(compact || branchSlot) && status !== "inactive" && (
+              {(compact || nested) && status !== "inactive" && (
                 <span
                   className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
                   role="img"
@@ -2781,7 +2781,8 @@ function Tree(props: PluginThreadListProps) {
           provider={providersById.get(thread.providerId)}
           active={props.activeThreadId}
           onNavigate={props.onNavigate}
-          branchSlot={nested}
+          nested={nested}
+          reserveBranchToggle={nested && depth === 0}
           branch={
             branch
               ? {

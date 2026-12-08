@@ -92,6 +92,7 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
   await view.findByText("Unread chat");
   expect(view.baseElement.querySelector(".pf-provider")).toBeNull();
   expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
+  expect(view.baseElement.querySelector(".pf-status")).toBeNull();
   view.lifecycle.unmount();
   state.display = "provider-status";
   view = mount();
@@ -344,6 +345,8 @@ it("keeps root, section and nested chat lists and Show all inside their own inde
       ...thread,
       id: `${place}-${i}`,
       title: `${place} chat ${i}`,
+      indicator: place === "section" && i === 0 ? ("runtime" as const) : thread.indicator,
+      hasPendingInteraction: place === "nested" && i === 0,
       environment: { ...thread.environment!, id: `e-${place}` },
     })),
   );
@@ -369,14 +372,16 @@ it("keeps root, section and nested chat lists and Show all inside their own inde
   ];
   expect(containers).toHaveLength(3);
   for (const children of containers) {
-    expect(children.style.marginInlineStart).toBe("12px");
+    expect(children.style.marginInlineStart).toBe("10px");
     expect(children.style.paddingInlineStart).toBe("8px");
     const chats = children.querySelector<HTMLElement>(":scope > .pf-chats")!;
-    expect(chats.style.marginInlineStart).toBe("19px");
+    expect(chats.style.marginInlineStart).toBe("17px");
     expect(chats.querySelectorAll(":scope > .pf-thread")).toHaveLength(1);
     expect(chats.querySelector(":scope > .pf-show-more")).toBeTruthy();
     expect(chats.querySelector(".pf-folder")).toBeNull();
   }
+  expect(view.getByLabelText("Working").textContent).toBe("●");
+  expect(view.getByLabelText("Needs you").textContent).toBe("◉");
   view.lifecycle.unmount();
   state.limit = 10;
 });

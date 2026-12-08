@@ -1,8 +1,8 @@
 /** Shared geometry for folder headings, guides, chat rows and Show all. */
-export const TREE_ROW_PADDING = 4;
-export const TREE_CONTENT_PADDING = 2;
+export const TREE_ROW_PADDING = 3;
+export const TREE_CONTENT_PADDING = 1;
 export const TREE_CHEVRON_WIDTH = 12;
-export const TREE_LABEL_GAP = 7;
+export const TREE_LABEL_GAP = 5;
 export const TREE_MARKER_WIDTH = 18;
 /** Branch toggle column: its centre sits on the section guide line. */
 export const TREE_BRANCH_TOGGLE_WIDTH = 20;

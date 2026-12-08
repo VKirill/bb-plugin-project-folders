@@ -37,12 +37,13 @@ it("keeps guides under parent chevrons and chats one complete level deeper at ev
 
 it("retains the chevron column even at zero indent and bounds invalid settings", () => {
   expect(sidebarTreeLayout(0)).toEqual({
-    guideOffset: 12,
+    guideOffset: 10,
     childPadding: 0,
-    chatOffset: 19,
-    childStep: 13,
+    chatOffset: 17,
+    childStep: 11,
   });
-  expect(sidebarTreeLayout(4).childStep).toBe(17);
+  expect(sidebarTreeLayout(4).childStep).toBe(15);
+  expect(sidebarTreeLayout(8).childPadding).toBe(8);
   expect(sidebarTreeLayout(-10).childPadding).toBe(0);
   expect(sidebarTreeLayout(100).childPadding).toBe(32);
   expect(sidebarTreeLayout(NaN).childPadding).toBe(8);
