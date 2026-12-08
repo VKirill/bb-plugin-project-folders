@@ -12,7 +12,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-const bbVersion = process.env.BB_APP_VERSION || "0.50.1";
+const bbVersion = process.env.BB_APP_VERSION || "0.51.0";
 const repoDir = process.cwd();
 const verifyRemoteGit = process.env.CLEAN_BB_VERIFY_REMOTE_GIT === "1";
 const repoUrl = process.env.PLUGIN_REPO_URL;

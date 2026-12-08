@@ -505,5 +505,17 @@
   "Применить к существующим": "Auf bestehende anwenden",
   "пропущено": "übersprungen",
   "Стиль": "Stil",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Individuelles Symbol, Farbe und Füllung für dieses Projekt oder diesen Bereich. Kaskade aktivieren, damit Unterbereiche die Farbe erben."
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Individuelles Symbol, Farbe und Füllung für dieses Projekt oder diesen Bereich. Kaskade aktivieren, damit Unterbereiche die Farbe erben.",
+  "Рабочие папки": "Arbeitsordner",
+  "Папки не добавлены.": "Keine Ordner hinzugefügt.",
+  "На этой машине нет папки проекта.": "Auf diesem Gerät gibt es keinen Projektordner.",
+  "Добавить папку": "Ordner hinzufügen",
+  "Убрать папку": "Ordner entfernen",
+  "Выберите папку на этой машине.": "Wählen Sie einen Ordner auf diesem Gerät.",
+  "Основная папка": "Projektordner",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Dies ist die BB-Projektordnerliste: der Stammordner und zusätzliche Ordner auf dem ausgewählten Gerät. Sie gilt für Projektchats und Abschnitte.",
+  "Дополнительная папка": "Zusätzlicher Ordner",
+  "Корневая папка уже включена в проект.": "Der Projektstammordner ist bereits enthalten.",
+  "Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.": "Der ausgewählte Ordner enthält den Projektstamm. Das Hinzufügen würde Agenten mehr Zugriff als nötig geben.",
+  "Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.": "Unterordner sind über den Projektstamm bereits erreichbar. BB fügt sie dieser Liste nicht separat hinzu."
 }

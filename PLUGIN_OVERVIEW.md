@@ -28,8 +28,8 @@ Keep one project on several connected machines and switch between them with devi
 
 ## Settings
 
-The management page and the plugin page in BB settings share the same settings, stored on the BB server for every device and exportable as JSON. The interface comes in 11 languages.
+The management page and the plugin page in BB settings share the same settings, stored on the BB server for every device and exportable as JSON. The project card's **Working folders** tab edits BB's native project folder list, which is shared by chats in the project and its sections. The interface comes in 11 languages.
 
 ## Requirements
 
-BB 0.43.0 or later and connected macOS, Linux or Windows devices with local-path project sources. On BB 0.43.0–0.43.2 pick the section in the environment picker. An older BB stops the install with "no release … runs on this bb": update BB first. Sections accept full Windows paths even when BB runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent deletion and moving of Windows section folders are unavailable. No account, API key or external service is needed. Chat history stays in BB; the plugin also exports it to a hidden .bb/chats folder in each section, which is not a full backup. Some BB interfaces this plugin uses are experimental.
+BB 0.51.0 or later and connected macOS, Linux or Windows devices with local-path project sources. The native project-folder API requires BB 0.51.0. Sections accept full Windows paths even when BB runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent deletion and moving of Windows section folders are unavailable. No account, API key or external service is needed. Chat history stays in BB; the plugin also exports it to a hidden .bb/chats folder in each section, which is not a full backup. Some BB interfaces this plugin uses are experimental.

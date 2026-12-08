@@ -505,5 +505,17 @@
   "Применить к существующим": "Aplicar a los existentes",
   "пропущено": "omitidos",
   "Стиль": "Estilo",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icono, color y relleno individuales para este proyecto o sección. Activa la cascada para que las secciones anidadas hereden el color."
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icono, color y relleno individuales para este proyecto o sección. Activa la cascada para que las secciones anidadas hereden el color.",
+  "Рабочие папки": "Carpetas de trabajo",
+  "Папки не добавлены.": "No hay carpetas añadidas.",
+  "На этой машине нет папки проекта.": "Este dispositivo no tiene una carpeta del proyecto.",
+  "Добавить папку": "Añadir carpeta",
+  "Убрать папку": "Quitar carpeta",
+  "Выберите папку на этой машине.": "Elige una carpeta en este dispositivo.",
+  "Основная папка": "Carpeta principal",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta es la lista de carpetas del proyecto de BB: la carpeta raíz y las carpetas adicionales del dispositivo seleccionado. Se comparte entre los chats y las secciones del proyecto.",
+  "Дополнительная папка": "Carpeta adicional",
+  "Корневая папка уже включена в проект.": "La carpeta raíz del proyecto ya está incluida.",
+  "Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.": "La carpeta seleccionada contiene la raíz del proyecto. Añadirla daría a los agentes más acceso del necesario.",
+  "Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.": "Las carpetas anidadas ya están disponibles desde la raíz del proyecto. BB no las añade por separado a esta lista."
 }

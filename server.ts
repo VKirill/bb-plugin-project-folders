@@ -346,6 +346,42 @@ export const rpcContract = defineRpcContract({
       directories: z.array(z.object({ name: z.string(), path: z.string() })),
     }),
   },
+  project_working_folders: {
+    input: z.object({
+      projectId: z.string().min(1),
+      hostId: z.string().min(1),
+    }),
+    output: z.object({
+      available: z.boolean(),
+      folders: z.array(
+        z.object({
+          id: z.string(),
+          path: z.string(),
+          kind: z.enum(["main", "external"]),
+        }),
+      ),
+    }),
+  },
+  project_working_folder_add: {
+    input: z.object({
+      projectId: z.string().min(1),
+      hostId: z.string().min(1),
+      path: z.string().min(1),
+    }),
+    output: z.object({
+      id: z.string(),
+      path: z.string(),
+      kind: z.literal("external"),
+    }),
+  },
+  project_working_folder_remove: {
+    input: z.object({
+      projectId: z.string().min(1),
+      hostId: z.string().min(1),
+      folderId: z.string().min(1),
+    }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   project_create: {
     input: z.object({
       hostId: z.string().min(1),
@@ -408,7 +444,11 @@ export const rpcContract = defineRpcContract({
       folderId: z.string().min(1),
       hostId: z.string().min(1),
     }),
-    output: z.object({ ok: z.literal(true), hostId: z.string(), path: z.string() }),
+    output: z.object({
+      ok: z.literal(true),
+      hostId: z.string(),
+      path: z.string(),
+    }),
   },
   archive_list: {
     input: z.null(),
@@ -920,7 +960,9 @@ export default async function plugin(bb: BbPluginApi) {
     const row = db
       .prepare("SELECT data FROM preferences WHERE key='cache_keepalive'")
       .get() as { data: string } | undefined;
-    return row ? parseCacheKeepaliveConfig(safeJson(row.data)) : defaultCacheKeepaliveConfig;
+    return row
+      ? parseCacheKeepaliveConfig(safeJson(row.data))
+      : defaultCacheKeepaliveConfig;
   };
   let currentKeepaliveConfig = loadCacheKeepaliveConfig();
   const keepaliveStore = createSqliteKeepaliveStore(db);
@@ -932,15 +974,23 @@ export default async function plugin(bb: BbPluginApi) {
     log: bb.log,
   });
   bb.onDispose(() => cacheKeepalive.dispose());
-  bb.events.on("thread.idle", ({ thread }) => cacheKeepalive.onThreadIdle(thread));
-  bb.events.on("thread.archived", ({ thread }) => cacheKeepalive.onThreadRemoved(thread.id));
-  bb.events.on("thread.deleted", ({ thread }) => cacheKeepalive.onThreadRemoved(thread.id));
+  bb.events.on("thread.idle", ({ thread }) =>
+    cacheKeepalive.onThreadIdle(thread),
+  );
+  bb.events.on("thread.archived", ({ thread }) =>
+    cacheKeepalive.onThreadRemoved(thread.id),
+  );
+  bb.events.on("thread.deleted", ({ thread }) =>
+    cacheKeepalive.onThreadRemoved(thread.id),
+  );
   // Quiet chats older than N days go to BB's archive; off by default.
   const loadAutoArchiveConfig = (): AutoArchiveConfig => {
     const row = db
       .prepare("SELECT data FROM preferences WHERE key='auto_archive'")
       .get() as { data: string } | undefined;
-    return row ? parseAutoArchiveConfig(safeJson(row.data)) : defaultAutoArchiveConfig;
+    return row
+      ? parseAutoArchiveConfig(safeJson(row.data))
+      : defaultAutoArchiveConfig;
   };
   let currentAutoArchiveConfig = loadAutoArchiveConfig();
   const loadGitignoreConfig = (): GitignoreConfig => {
@@ -1104,24 +1154,37 @@ export default async function plugin(bb: BbPluginApi) {
   };
   // Legacy internal names and RPC fields remain compatible with older integrations.
   const visibility = createRepoVisibilityCache();
-  bb.onDispose(() => { visibility.dispose(); });
+  bb.onDispose(() => {
+    visibility.dispose();
+  });
   const repoChecksEnabled = () => {
-    const row = db.prepare("SELECT data FROM preferences WHERE key='ui'").get() as { data: string } | undefined;
-    return parsePrefs(row ? safeJson(row.data) : null).projects.checkRepoVisibility;
+    const row = db
+      .prepare("SELECT data FROM preferences WHERE key='ui'")
+      .get() as { data: string } | undefined;
+    return parsePrefs(row ? safeJson(row.data) : null).projects
+      .checkRepoVisibility;
   };
   const syncRepoVisibility = () => {
     if (visibility.setEnabled(repoChecksEnabled())) {
-      for (const [key, hit] of githubCache) githubCache.set(key, { ...hit, private: null, at: 0 });
+      for (const [key, hit] of githubCache)
+        githubCache.set(key, { ...hit, private: null, at: 0 });
     }
   };
   const withGithubUrl = (f: Folder): Folder => {
-    const hit = isGroup(f) ? undefined : githubCache.get(githubCacheKey(f.hostId, f.path));
+    const hit = isGroup(f)
+      ? undefined
+      : githubCache.get(githubCacheKey(f.hostId, f.path));
     const url = hit?.url ?? null;
     const provider = url ? repoProviderForUrl(url) : null;
-    const hidden = url && repoChecksEnabled() ? hit?.private ?? null : null;
-    return { ...f, repoUrl: url, repoProvider: provider, repoPrivate: hidden,
+    const hidden = url && repoChecksEnabled() ? (hit?.private ?? null) : null;
+    return {
+      ...f,
+      repoUrl: url,
+      repoProvider: provider,
+      repoPrivate: hidden,
       githubUrl: provider === "github" ? url : null,
-      githubPrivate: provider === "github" ? hidden : null };
+      githubPrivate: provider === "github" ? hidden : null,
+    };
   };
   const refreshGithubHost = async (hostId: string, paths: string[]) => {
     let dirty = false;
@@ -1152,24 +1215,36 @@ export default async function plugin(bb: BbPluginApi) {
         if (prev?.url) dirty = true;
       }
       if (repoChecksEnabled()) {
-        const urls = [...new Set(result.remotes.filter((r) => paths.includes(r.path))
-          .map((r) => parseRepoRemote(r.url)).filter((url): url is string => !!url))];
-        await Promise.all(urls.map(async (url) => {
-          const hidden = await visibility.check(url);
-          if (!repoChecksEnabled()) return;
-          for (const [key, hit] of githubCache) {
-            if (hit.url !== url || hit.private === hidden) continue;
-            githubCache.set(key, { ...hit, private: hidden });
-            dirty = true;
-          }
-        }));
+        const urls = [
+          ...new Set(
+            result.remotes
+              .filter((r) => paths.includes(r.path))
+              .map((r) => parseRepoRemote(r.url))
+              .filter((url): url is string => !!url),
+          ),
+        ];
+        await Promise.all(
+          urls.map(async (url) => {
+            const hidden = await visibility.check(url);
+            if (!repoChecksEnabled()) return;
+            for (const [key, hit] of githubCache) {
+              if (hit.url !== url || hit.private === hidden) continue;
+              githubCache.set(key, { ...hit, private: hidden });
+              dirty = true;
+            }
+          }),
+        );
       }
     } catch {
       // Back off failed host reads too; keep list available and previous links intact.
       for (const folderPath of paths) {
         const key = githubCacheKey(hostId, folderPath);
         const prev = githubCache.get(key);
-        githubCache.set(key, { url: prev?.url ?? null, private: prev?.private ?? null, at: Date.now() });
+        githubCache.set(key, {
+          url: prev?.url ?? null,
+          private: prev?.private ?? null,
+          at: Date.now(),
+        });
       }
     }
     return dirty;
@@ -1240,7 +1315,10 @@ export default async function plugin(bb: BbPluginApi) {
       // A device on an older plugin build has no worktree_origins: retry later.
       for (const p of paths) {
         const key = githubCacheKey(hostId, p);
-        worktreeMains.set(key, { main: worktreeMains.get(key)?.main ?? null, at: now });
+        worktreeMains.set(key, {
+          main: worktreeMains.get(key)?.main ?? null,
+          at: now,
+        });
       }
     }
     return dirty;
@@ -1403,7 +1481,11 @@ export default async function plugin(bb: BbPluginApi) {
   /** Project and section rows that pin a model or an agent of their own. */
   const executionOverrides = () =>
     (
-      db.prepare("SELECT key FROM execution_defaults WHERE key <> 'g' ORDER BY key").all() as {
+      db
+        .prepare(
+          "SELECT key FROM execution_defaults WHERE key <> 'g' ORDER BY key",
+        )
+        .all() as {
         key: string;
       }[]
     )
@@ -1662,9 +1744,13 @@ export default async function plugin(bb: BbPluginApi) {
     const sources = (project?.sources ?? []).filter(
       (s) => s.type === "local_path",
     );
-    const home =
-      sources.find((s) => s.isDefault)?.hostId ?? sources[0]?.hostId;
-    return named(offeredMachineIds(home, sources.map((s) => s.hostId)));
+    const home = sources.find((s) => s.isDefault)?.hostId ?? sources[0]?.hostId;
+    return named(
+      offeredMachineIds(
+        home,
+        sources.map((s) => s.hostId),
+      ),
+    );
   };
   /**
    * Agents belong to the CLI Agents plugin: it discovers them on the machine
@@ -1763,11 +1849,19 @@ export default async function plugin(bb: BbPluginApi) {
     const fail = (reason: string | null) =>
       folder
         ? userError(
-            reason === null ? "srv_agent_pin_section_off" : "srv_agent_pin_section_err",
-            { agent: pin.agentId ?? "", section: folder.name, reason: reason ?? "" },
+            reason === null
+              ? "srv_agent_pin_section_off"
+              : "srv_agent_pin_section_err",
+            {
+              agent: pin.agentId ?? "",
+              section: folder.name,
+              reason: reason ?? "",
+            },
           )
         : userError(
-            reason === null ? "srv_agent_pin_project_off" : "srv_agent_pin_project_err",
+            reason === null
+              ? "srv_agent_pin_project_off"
+              : "srv_agent_pin_project_err",
             { agent: pin.agentId ?? "", reason: reason ?? "" },
           );
     if (!(await cliAgentsRunning())) throw fail(null);
@@ -1893,10 +1987,9 @@ export default async function plugin(bb: BbPluginApi) {
     /** anyHost: the host picks where a new child goes, not the node's own device. */
     options: { allowGroup?: boolean; anyHost?: boolean } = {},
   ): Promise<Folder> {
-    if (moves.busy(input.projectId))
-      throw userError("srv_project_moving");
+    if (moves.busy(input.projectId)) throw userError("srv_project_moving");
     if (!input.folderId && input.hostId) {
-      const project = (await bb.sdk.projects.list()).find(
+      const project = (await projectFoldersSdk.projects.list()).find(
         (p) => p.id === input.projectId,
       );
       const source = project?.sources.find(
@@ -1979,11 +2072,17 @@ export default async function plugin(bb: BbPluginApi) {
         if (project.id === projectId) {
           if (p === s.path || within(p, s.path)) continue;
           if (within(s.path, p))
-            throw userError("srv_path_overlaps_project", { project: project.name, path: p });
+            throw userError("srv_path_overlaps_project", {
+              project: project.name,
+              path: p,
+            });
           continue;
         }
         if (within(p, s.path) || within(s.path, p))
-          throw userError("srv_folder_taken", { project: project.name, path: p });
+          throw userError("srv_folder_taken", {
+            project: project.name,
+            path: p,
+          });
       }
     return p;
   }
@@ -1997,6 +2096,42 @@ export default async function plugin(bb: BbPluginApi) {
         device: hosts.find((h) => h.id === hostId)?.name || hostId,
       });
     return host;
+  };
+  // BB 0.51 adds project-level extra folders. Keep the plugin's older SDK
+  // surface so unrelated legacy UI APIs do not need to migrate in this change.
+  const projectFoldersSdk = bb.sdk as unknown as {
+    projects: {
+      list(): Promise<
+        {
+          id: string;
+          name: string;
+          sources: {
+            id: string;
+            type: string;
+            hostId: string;
+            path: string;
+          }[];
+        }[]
+      >;
+      sources: {
+        experimental_folders: {
+          list(args: {
+            projectId: string;
+            sourceId: string;
+          }): Promise<{ id: string; path: string }[]>;
+          add(args: {
+            projectId: string;
+            sourceId: string;
+            path: string;
+          }): Promise<{ id: string; path: string }>;
+          remove(args: {
+            projectId: string;
+            sourceId: string;
+            folderId: string;
+          }): Promise<unknown>;
+        };
+      };
+    };
   };
   notifyGithubChange = changed;
   const agentsFile = (f: Folder) => joinRemote(f.path, "AGENTS.md");
@@ -2194,8 +2329,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
   async function locate(threadId: string) {
     const t = await bb.sdk.threads.get({ threadId });
-    if (!t.environmentId)
-      throw userError("srv_chat_no_workspace");
+    if (!t.environmentId) throw userError("srv_chat_no_workspace");
     const env = await bb.sdk.environments.get({
       environmentId: t.environmentId,
     });
@@ -2220,9 +2354,10 @@ export default async function plugin(bb: BbPluginApi) {
       placed ??
       (atProject
         ? root
-        : sectionForMatches(foldersAt(env.hostId, env.path ?? "", t.projectId)));
-    if (!f)
-      throw userError("srv_chat_not_in_tree");
+        : sectionForMatches(
+            foldersAt(env.hostId, env.path ?? "", t.projectId),
+          ));
+    if (!f) throw userError("srv_chat_not_in_tree");
     return { t, f };
   }
   /**
@@ -2589,8 +2724,7 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     project_move: (input) => {
-      if (threadMoves.any())
-        throw userError("srv_finish_chat_moves");
+      if (threadMoves.any()) throw userError("srv_finish_chat_moves");
       if (sectionMoves.busyProject(input.projectId))
         throw userError("srv_finish_section_moves");
       for (const f of folders().filter((f) => f.projectId === input.projectId))
@@ -2747,8 +2881,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const };
     },
     section_move: (input) => {
-      if (threadMoves.any())
-        throw userError("srv_finish_chat_moves");
+      if (threadMoves.any()) throw userError("srv_finish_chat_moves");
       const before = folders().find((f) => f.id === input.folderId);
       if (before) forgetGithub(before.hostId, before.path);
       return sectionMoves.move(input);
@@ -2773,8 +2906,7 @@ export default async function plugin(bb: BbPluginApi) {
     archive: ({ folderId }) => {
       if (isGroup(folders().find((f) => f.id === folderId)))
         throw userError("srv_group_no_archive");
-      if (threadMoves.any())
-        throw userError("srv_finish_chat_moves");
+      if (threadMoves.any()) throw userError("srv_finish_chat_moves");
       const archived = folders().find((f) => f.id === folderId);
       if (archived) forgetGithub(archived.hostId, archived.path);
       return archives.archive(folderId);
@@ -2982,6 +3114,63 @@ export default async function plugin(bb: BbPluginApi) {
           .map((e) => ({ name: e.name, path: e.path })),
       };
     },
+    project_working_folders: async ({ projectId, hostId }) => {
+      const project = (await projectFoldersSdk.projects.list()).find(
+        (item) => item.id === projectId,
+      );
+      const source = project?.sources.find(
+        (item) => item.type === "local_path" && item.hostId === hostId,
+      );
+      if (!source) return { available: false, folders: [] };
+      const extraFolders =
+        await projectFoldersSdk.projects.sources.experimental_folders.list({
+          projectId,
+          sourceId: source.id,
+        });
+      return {
+        available: true,
+        folders: [
+          { id: `main:${source.id}`, path: source.path, kind: "main" as const },
+          ...extraFolders.map((folder) => ({ ...folder, kind: "external" as const })),
+        ],
+      };
+    },
+    project_working_folder_add: async ({ projectId, hostId, path }) => {
+      await connectedHost(hostId);
+      const project = (await projectFoldersSdk.projects.list()).find(
+        (item) => item.id === projectId,
+      );
+      const source = project?.sources.find(
+        (item) => item.type === "local_path" && item.hostId === hostId,
+      );
+      if (!source) throw userError("srv_project_no_folder_device");
+      if (!isAbsoluteRemote(path) || /[\x00-\x1f]/.test(path))
+        throw userError("srv_path_not_absolute");
+      const selectedPath = resolveRemote(path);
+      const folder = await projectFoldersSdk.projects.sources.experimental_folders.add({
+          projectId,
+          sourceId: source.id,
+          path: selectedPath,
+        });
+      changed();
+      return { id: folder.id, path: folder.path, kind: "external" as const };
+    },
+    project_working_folder_remove: async ({ projectId, hostId, folderId }) => {
+      const project = (await projectFoldersSdk.projects.list()).find(
+        (item) => item.id === projectId,
+      );
+      const source = project?.sources.find(
+        (item) => item.type === "local_path" && item.hostId === hostId,
+      );
+      if (!source) throw userError("srv_project_no_folder_device");
+      await projectFoldersSdk.projects.sources.experimental_folders.remove({
+        projectId,
+        sourceId: source.id,
+        folderId,
+      });
+      changed();
+      return { ok: true as const };
+    },
     project_create: async (input) => {
       if (!isAbsoluteRemote(input.path) || /[\x00-\x1f]/.test(input.path))
         throw userError("srv_path_not_absolute");
@@ -3017,8 +3206,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     project_delete: (input) => deleteProject(bb, projectDeleteDeps, input),
     copy_add: async (input) => {
-      if (moves.busy(input.projectId))
-        throw userError("srv_project_moving");
+      if (moves.busy(input.projectId)) throw userError("srv_project_moving");
       const p = normalizeRemote(input.path);
       if (!isAbsoluteRemote(p) || /[\x00-\x1f]/.test(p))
         throw userError("srv_path_not_absolute");
@@ -3032,7 +3220,10 @@ export default async function plugin(bb: BbPluginApi) {
           (s) => s.type === "local_path" && s.hostId === h.id,
         )
       )
-        throw userError("srv_copy_exists", { project: project.name, device: h.name || h.id });
+        throw userError("srv_copy_exists", {
+          project: project.name,
+          device: h.name || h.id,
+        });
       const takenBy = (await bb.sdk.projects.list()).find((x) =>
         x.sources.some(
           (s) => s.type === "local_path" && s.hostId === h.id && s.path === p,
@@ -3063,8 +3254,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const };
     },
     copy_remove: async (input) => {
-      if (moves.busy(input.projectId))
-        throw userError("srv_project_moving");
+      if (moves.busy(input.projectId)) throw userError("srv_project_moving");
       const project = (await bb.sdk.projects.list()).find(
         (x) => x.id === input.projectId,
       );
@@ -3072,7 +3262,9 @@ export default async function plugin(bb: BbPluginApi) {
         (s) => s.type === "local_path" && s.hostId === input.hostId,
       );
       if (!project || !source)
-        throw userError("srv_copy_missing", { project: project?.name ?? input.projectId });
+        throw userError("srv_copy_missing", {
+          project: project?.name ?? input.projectId,
+        });
       if (project.sources.length <= 1)
         throw userError("srv_copy_last", { project: project.name });
       if (
@@ -3090,9 +3282,7 @@ export default async function plugin(bb: BbPluginApi) {
               hostId: input.hostId,
             }),
           )
-        ).some(
-          (e) => e.projectId === project.id && e.hostId === input.hostId,
-        )
+        ).some((e) => e.projectId === project.id && e.hostId === input.hostId)
       )
         throw userError("srv_copy_has_chats", { project: project.name });
       await bb.sdk.projects.sources.delete({
@@ -3103,8 +3293,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const };
     },
     copy_edit: async (input) => {
-      if (moves.busy(input.projectId))
-        throw userError("srv_project_moving");
+      if (moves.busy(input.projectId)) throw userError("srv_project_moving");
       const p = normalizeRemote(input.path);
       if (!isAbsoluteRemote(p) || /[\x00-\x1f]/.test(p))
         throw userError("srv_path_not_absolute");
@@ -3116,7 +3305,9 @@ export default async function plugin(bb: BbPluginApi) {
         (s) => s.type === "local_path" && s.hostId === input.hostId,
       );
       if (!project || !source)
-        throw userError("srv_copy_missing", { project: project?.name ?? input.projectId });
+        throw userError("srv_copy_missing", {
+          project: project?.name ?? input.projectId,
+        });
       if (source.path === p) return { ok: true as const };
       const takenBy = (await bb.sdk.projects.list()).find((x) =>
         x.sources.some(
@@ -3221,7 +3412,9 @@ export default async function plugin(bb: BbPluginApi) {
                 row.folderId,
               );
             else
-              db.prepare("UPDATE section_moves SET data=? WHERE folderId=?").run(
+              db.prepare(
+                "UPDATE section_moves SET data=? WHERE folderId=?",
+              ).run(
                 JSON.stringify({
                   ...s,
                   source: nextSource,
@@ -3270,17 +3463,11 @@ export default async function plugin(bb: BbPluginApi) {
         db.prepare("UPDATE folders SET path=? WHERE id=?").run(p, folder.id);
       if (oldPath && oldPath !== p) {
         forgetGithub(input.hostId, oldPath);
-        const prior = sectionMoves
-          .list()
-          .find((m) => m.folderId === folder.id);
+        const prior = sectionMoves.list().find((m) => m.folderId === folder.id);
         if (!prior || (prior.complete && prior.hostId === input.hostId)) {
           const source =
             prior && prior.destination === oldPath ? prior.source : oldPath;
-          if (
-            source === p ||
-            withinTree(source, p) ||
-            withinTree(p, source)
-          ) {
+          if (source === p || withinTree(source, p) || withinTree(p, source)) {
             if (prior)
               db.prepare("DELETE FROM section_moves WHERE folderId=?").run(
                 folder.id,
@@ -3341,7 +3528,8 @@ export default async function plugin(bb: BbPluginApi) {
       if (sectionMoves.busyProject(folder.projectId))
         throw userError("srv_finish_section_moves");
       const next = pathsOf(folder.id).find((r) => r.hostId === input.hostId);
-      if (!next) throw userError("srv_section_no_folder_here", { section: folder.name });
+      if (!next)
+        throw userError("srv_section_no_folder_here", { section: folder.name });
       if (folder.hostId !== next.hostId) {
         writePath(folder.id, folder.hostId, folder.path);
         db.prepare("UPDATE folders SET hostId=?, path=? WHERE id=?").run(
@@ -3431,8 +3619,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true };
     },
     forget: async (input) => {
-      if (!input.folderId)
-        throw userError("srv_forget_project");
+      if (!input.folderId) throw userError("srv_forget_project");
       await archives.archive(input.folderId);
       return { ok: true };
     },
@@ -3624,11 +3811,12 @@ export default async function plugin(bb: BbPluginApi) {
             ]),
           ),
         );
-        if (!catalog.installed)
-          throw userError("srv_agent_plugin_missing");
+        if (!catalog.installed) throw userError("srv_agent_plugin_missing");
         if (!catalog.agents.some((a) => a.id === value.agentId))
           throw catalog.error
-            ? userError("srv_agent_unavailable_detail", { detail: catalog.error })
+            ? userError("srv_agent_unavailable_detail", {
+                detail: catalog.error,
+              })
             : userError("srv_agent_unavailable");
       }
       saveExecution(executionKey(scope), value);
@@ -3648,7 +3836,9 @@ export default async function plugin(bb: BbPluginApi) {
       const byId = new Map(folders().map((f) => [f.id, f]));
       return {
         places: executionOverrides().map(({ key, value }) => {
-          const folder = key.startsWith("f:") ? byId.get(key.slice(2)) : undefined;
+          const folder = key.startsWith("f:")
+            ? byId.get(key.slice(2))
+            : undefined;
           const projectId = folder?.projectId ?? key.slice(2);
           return {
             projectId,
@@ -3680,10 +3870,14 @@ export default async function plugin(bb: BbPluginApi) {
     section_pick: ({ projectId, hostId, folderId }) => {
       const folder = folders().find((f) => f.id === folderId);
       if (!folder || folder.projectId !== projectId)
-        throw userError("srv_section_not_on_device", { section: folder?.name ?? folderId });
+        throw userError("srv_section_not_on_device", {
+          section: folder?.name ?? folderId,
+        });
       const bound = bindFolder(folder, hostId);
       if (!bound)
-        throw userError("srv_section_not_on_device", { section: folder?.name ?? folderId });
+        throw userError("srv_section_not_on_device", {
+          section: folder?.name ?? folderId,
+        });
       pendingSection.set(pendingKey(projectId, hostId), {
         folderId,
         at: Date.now(),
@@ -3758,8 +3952,7 @@ export default async function plugin(bb: BbPluginApi) {
         changed();
         return { ok: true as const };
       }
-      if (moves.busy(input.projectId))
-        throw userError("srv_project_moving");
+      if (moves.busy(input.projectId)) throw userError("srv_project_moving");
       const siblings = folders().filter(
         (f) =>
           f.projectId === input.projectId &&
@@ -3851,15 +4044,15 @@ export default async function plugin(bb: BbPluginApi) {
           : req.environment.type === "host"
             ? req.environment.hostId
             : undefined;
-      const pinnedHost = effectiveExecution(
-        sectionId ? f : null,
-        f.projectId,
-      ).machine?.hostId;
+      const pinnedHost = effectiveExecution(sectionId ? f : null, f.projectId)
+        .machine?.hostId;
       if (sectionId && picked && picked !== f.hostId) {
         const bound = bindFolder(f, picked);
         if (bound) f = bound;
         else if (picked !== pinnedHost)
-          throw userError("srv_section_no_folder_selected", { section: f.name });
+          throw userError("srv_section_no_folder_selected", {
+            section: f.name,
+          });
       } else if (!sectionId && picked && picked !== f.hostId) {
         const copy = (await roots()).find(
           (r) => r.projectId === f.projectId && r.hostId === picked,
@@ -3899,7 +4092,10 @@ export default async function plugin(bb: BbPluginApi) {
         const hostName = (
           (await bb.sdk.hosts.list()) as { id: string; name?: string }[]
         ).find((h) => h.id === f.hostId)?.name;
-        throw userError("srv_section_on_device", { section: f.name, device: hostName ?? f.hostId });
+        throw userError("srv_section_on_device", {
+          section: f.name,
+          device: hostName ?? f.hostId,
+        });
       }
       const branch =
         req.environment.type === "host" &&
@@ -4174,8 +4370,7 @@ export default async function plugin(bb: BbPluginApi) {
         if (archives.blocked(threadId)) return;
         await threadMoves.finish(threadId);
         const result = await sync(threadId, true);
-        if (!result.path)
-          throw userError("srv_export_waiting");
+        if (!result.path) throw userError("srv_export_waiting");
         changed();
       } catch (error) {
         if (IGNORED_EXPORT_ERROR.test(String(error))) return;
@@ -4367,8 +4562,7 @@ export default async function plugin(bb: BbPluginApi) {
         name: "restore",
         summary:
           "Restore a section from the archive, or plugin data from a backup file",
-        usage:
-          "bb project-folders restore <archive-id|file> [--merge]",
+        usage: "bb project-folders restore <archive-id|file> [--merge]",
       },
       {
         name: "backup",
@@ -4393,7 +4587,8 @@ export default async function plugin(bb: BbPluginApi) {
       },
       {
         name: "group-create",
-        summary: "Create a folderless group in a project or parent section/group",
+        summary:
+          "Create a folderless group in a project or parent section/group",
         usage:
           "bb project-folders group-create <project-id> <parent-id-or-dash> <name> [host-id]",
       },
@@ -4648,8 +4843,7 @@ export default async function plugin(bb: BbPluginApi) {
               .parse({ folderId: args[1], hostId: args[2] }),
           );
         else if (args[0] === "forget" || args[0] === "archive") {
-          if (threadMoves.any())
-            throw userError("srv_finish_chat_moves");
+          if (threadMoves.any()) throw userError("srv_finish_chat_moves");
           value = await archives.archive(z.string().min(1).parse(args[1]));
         } else if (args[0] === "remove-section") {
           value = await handlers.section_remove({

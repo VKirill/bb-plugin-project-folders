@@ -37,22 +37,46 @@
   width: 18px;
   height: 18px;
 }
-.pf-repo { position: relative; width: 14px; height: 14px; border-radius: 4px; }
-.pf-repo svg { width: 14px; height: 14px; }
-.pf-repo .pf-repo-lock {
-  position: absolute; inset-inline-end: -4px; bottom: -3px;
-  display: inline-flex; padding: 1px; border-radius: 3px;
-  background: var(--pk-surface, var(--sidebar, var(--background)));
-  color: var(--pk-text, var(--foreground)); pointer-events: none;
+.pf-repo {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
 }
-.pf-repo .pf-repo-lock svg { width: 8px; height: 8px; }
+.pf-repo svg {
+  width: 14px;
+  height: 14px;
+}
+.pf-repo .pf-repo-lock {
+  position: absolute;
+  inset-inline-end: -4px;
+  bottom: -3px;
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 3px;
+  background: var(--pk-surface, var(--sidebar, var(--background)));
+  color: var(--pk-text, var(--foreground));
+  pointer-events: none;
+}
+.pf-repo .pf-repo-lock svg {
+  width: 8px;
+  height: 8px;
+}
 .pf-tooltip {
-  z-index: 1000; max-width: min(360px, calc(100vw - 16px)); padding: 5px 9px;
-  border: 1px solid var(--pk-border, var(--border)); border-radius: var(--pk-radius-control, 6px);
+  z-index: 1000;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: var(--pk-radius-control, 6px);
   background: var(--pk-surface, var(--popover, var(--background)));
   color: var(--pk-text, var(--popover-foreground, var(--foreground)));
-  box-shadow: var(--pk-shadow-raised, 0 8px 24px color-mix(in srgb, var(--foreground) 16%, transparent));
-  font-size: 12px; line-height: 1.4; overflow-wrap: anywhere;
+  box-shadow: var(
+    --pk-shadow-raised,
+    0 8px 24px color-mix(in srgb, var(--foreground) 16%, transparent)
+  );
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .pf-label {
   display: flex;
@@ -257,6 +281,25 @@
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+.pf-working-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pf-working-folders .pf-folder-path {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.pf-working-folder-kind {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 11px;
 }
 .pf-copy-add {
   display: flex;
@@ -2106,7 +2149,10 @@
   position: relative;
   color: var(--pk-muted, var(--muted-foreground));
 }
-.pf-provider-icon { width: 16px; height: 16px; }
+.pf-provider-icon {
+  width: 16px;
+  height: 16px;
+}
 .pf-thread-state {
   flex: none;
   min-width: 0;
@@ -2121,10 +2167,18 @@
   color: var(--pk-muted, var(--muted-foreground));
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.pf-state-working { color: var(--pk-info, var(--timeline-accent)); }
-.pf-state-waiting { color: var(--pk-warning, var(--warning-text)); }
-.pf-state-failed { color: var(--pk-danger, var(--destructive)); }
-.pf-state-unread { color: var(--pk-success, var(--success)); }
+.pf-state-working {
+  color: var(--pk-info, var(--timeline-accent));
+}
+.pf-state-waiting {
+  color: var(--pk-warning, var(--warning-text));
+}
+.pf-state-failed {
+  color: var(--pk-danger, var(--destructive));
+}
+.pf-state-unread {
+  color: var(--pk-success, var(--success));
+}
 /* Compact rows carry the status as a dot on the provider icon instead of a
    text pill; the colour classes above stay shared. */
 .pf-thread-state-dot {
@@ -2191,9 +2245,13 @@
   width: var(--pf-tree-marker-width, 18px);
 }
 .pf-tree .pf-show-more {
-  padding-inline-start: calc(var(--pf-tree-row-padding, 4px) + var(--pf-tree-content-padding, 2px));
+  padding-inline-start: calc(
+    var(--pf-tree-row-padding, 4px) + var(--pf-tree-content-padding, 2px)
+  );
 }
-.pf-chats { min-width: 0; }
+.pf-chats {
+  min-width: 0;
+}
 
 .pf-tree .pf-show-more svg {
   width: var(--pf-tree-marker-width, 18px);
@@ -2253,11 +2311,19 @@
 .pf-tree .pf-nested-link {
   container: pf-branch-link / inline-size;
 }
-.pf-desktop-state-dot { display: none; }
-.pf-tree .pf-thread a.pf-nested-link { gap: 4px; }
+.pf-desktop-state-dot {
+  display: none;
+}
+.pf-tree .pf-thread a.pf-nested-link {
+  gap: 4px;
+}
 @container pf-branch-link (max-width: 319px) {
-  .pf-nested-link .pf-desktop-state-dot { display: block; }
-  .pf-nested-link .pf-thread-own-state { display: none; }
+  .pf-nested-link .pf-desktop-state-dot {
+    display: block;
+  }
+  .pf-nested-link .pf-thread-own-state {
+    display: none;
+  }
 }
 .pf-branch-link .pf-branch-sign {
   display: none;
@@ -2371,7 +2437,9 @@
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 .pf-hidden-show:hover {
   background: var(--accent);

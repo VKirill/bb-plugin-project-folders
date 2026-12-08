@@ -47,9 +47,9 @@ TL;DR: The sharp edges are tied to the physical device behind each section, asyn
 
 **Problem:** BB installs a marketplace plugin by probing only the newest 10 release tags in the marketplace range. When every one of them asks for a newer BB in `engines`, the install fails with "no release … runs on this bb within the newest 10 releases" and never says which version is needed (`package.json:5-8`).
 
-**Risk:** A floor raised for one new BB API makes the whole plugin uninstallable on every older BB, even if older tags would run there.
+**Risk:** A floor raised for one new BB API makes the whole plugin uninstallable on every older BB, even if older tags would run there. This release requires BB 0.51.0 for the native project working folders API.
 
-**Mitigation:** Keep `engines` at BB `>=0.43.0` / SDK `>=0.4.84`, the first BB with the environment-provider API the plugin is built on. Feature-test a newer API instead, as `composer-compat.ts` does for the composer's `experimental_setSelection` and `experimental_onSubmitted` (BB 0.43.3). `composer-compat.test.ts` fails if the floor changes. To check the floor, typecheck against `@get-bb/plugin-sdk@0.4.84`: only calls behind those checks and the third `bb.rpc.register` argument (ignored by older BB) may fail.
+**Mitigation:** Keep the declared floor at BB `>=0.51.0` / SDK `>=0.4.84` while the native folder API is required, and keep CI's clean-install smoke test on that same BB version. If the API becomes feature-detectable in the future, consider a compatibility fallback before lowering the floor. `composer-compat.ts` still feature-tests its optional composer APIs.
 
 ### Session context depends on an experimental BB extension
 

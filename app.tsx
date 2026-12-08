@@ -123,8 +123,12 @@ import { RepoLink } from "./repo-link";
 import { statusLabels, threadStatus } from "./thread-status";
 import { ThreadStatusIcon } from "./src/modules/chat-list";
 import {
-  sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
-  TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
+  sidebarTreeLayout,
+  TREE_ROW_PADDING,
+  TREE_CONTENT_PADDING,
+  TREE_CHEVRON_WIDTH,
+  TREE_LABEL_GAP,
+  TREE_MARKER_WIDTH,
   TREE_BRANCH_TOGGLE_WIDTH,
 } from "./tree-layout";
 import "./style.css";
@@ -1108,6 +1112,215 @@ function FolderDialog({
     </Dialog>
   );
 }
+function ProjectWorkingFoldersPane({
+  projectId,
+  hostId,
+  projectPath,
+  hasCopy,
+  connected,
+}: {
+  projectId: string;
+  hostId: string;
+  projectPath: string;
+  hasCopy: boolean;
+  connected: boolean;
+}) {
+  const rpc = useRpc<typeof rpcContract>();
+  const [folders, setFolders] = useState<
+    { id: string; path: string; kind: "main" | "external" }[]
+  >([]);
+  const [available, setAvailable] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [listing, setListing] = useState<{
+    path: string;
+    parent: string | null;
+    directories: { name: string; path: string }[];
+  } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setAvailable(false);
+    setFolders([]);
+    try {
+      const result = await rpc.call("project_working_folders", {
+        projectId,
+        hostId,
+      });
+      setAvailable(result.available);
+      setFolders(result.folders);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [hostId, projectId, rpc]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const browse = async (path?: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      setListing(await rpc.call("project_browse", { hostId, path }));
+      setPickerOpen(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addFolder = async (path: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await rpc.call("project_working_folder_add", {
+        projectId,
+        hostId,
+        path,
+      });
+      setPickerOpen(false);
+      await load();
+    } catch (e) {
+      const message = errorText(e);
+      setError(/Folder .+ is the main folder/i.test(message)
+        ? t("Корневая папка уже включена в проект.")
+        : /Folder .+ contains the main folder/i.test(message)
+          ? t("Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.")
+          : /Folder .+ is inside the main folder/i.test(message)
+            ? t("Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.")
+          : message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeFolder = async (folderId: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await rpc.call("project_working_folder_remove", {
+        projectId,
+        hostId,
+        folderId,
+      });
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pf-agents-rule">
+      <h3>{t("Рабочие папки")}</h3>
+      <p className="pf-agents-hint">
+        {t(
+          "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.",
+        )}
+      </p>
+      {!hasCopy ? (
+        <p className="pf-agents-hint">
+          {t("На этой машине нет папки проекта.")}
+        </p>
+      ) : loading ? (
+        <p className="pf-agents-hint">{t("Загрузка…")}</p>
+      ) : !available && !error ? (
+        <p className="pf-agents-hint">
+          {t("На этой машине нет папки проекта.")}
+        </p>
+      ) : available ? (
+        <>
+          {folders.length ? (
+            <div className="pf-working-folders">
+              {folders.map((folder) => (
+                <div className="pf-copy-row" key={folder.id}>
+                  <span className="pf-folder-path" title={folder.path}>
+                    {folder.path}
+                  </span>
+                  <span className="pf-working-folder-kind">
+                    {folder.kind === "main"
+                      ? t("Основная папка")
+                      : t("Дополнительная папка")}
+                  </span>
+                  {folder.kind !== "main" && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`${t("Убрать папку")}: ${folder.path}`}
+                      disabled={busy || !connected}
+                      onClick={() => void removeFolder(folder.id)}
+                    >
+                      <Icon name="Trash2" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="pf-agents-hint">{t("Папки не добавлены.")}</p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !connected}
+            onClick={() => void browse(projectPath)}
+          >
+            <Icon name="FolderPlus" />
+            {t("Добавить папку")}
+          </Button>
+        </>
+      ) : null}
+      {!connected && hasCopy && (
+        <p className="pf-agents-hint">{t("Машина не подключена")}</p>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+      <Dialog
+        open={pickerOpen}
+        onOpenChange={(open) => {
+          if (!busy) setPickerOpen(open);
+        }}
+      >
+        <DialogContent className="pf-dialog" dir={direction()}>
+          <DialogHeader>
+            <DialogTitle>{t("Добавить папку")}</DialogTitle>
+            <DialogDescription>
+              {t("Выберите папку на этой машине.")}
+            </DialogDescription>
+          </DialogHeader>
+          {listing && (
+            <FolderBrowser
+              key={hostId + listing.path}
+              hostId={hostId}
+              path={listing.path}
+              parent={listing.parent}
+              directories={listing.directories}
+              loading={busy}
+              navigate={(path) => void browse(path)}
+              refresh={() => void browse(listing.path)}
+              onBusyChange={setBusy}
+              onBack={() => setPickerOpen(false)}
+              onChoose={(path) => void addFolder(path)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export function ProjectDialog({
   open,
   onClose,
@@ -1740,7 +1953,9 @@ function ThreadRow({
   /** Reserve the toggle column so chats beside a branch line up with it. */
   branchSlot?: boolean;
   threadDisplay: "classic" | "provider-status" | "provider-status-icon";
-  provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
+  provider?: ExperimentalProviderIconProps["provider"] & {
+    displayName: string;
+  };
   onMove: (thread: PluginSidebarThread) => void;
   /** Present while the chat is filed somewhere it does not work. */
   onUnplace?: () => void;
@@ -1915,9 +2130,7 @@ function ThreadRow({
           <Icon name={branch.expanded ? "ChevronDown" : "ChevronRight"} />
         </Button>
       ) : (
-        branchSlot && (
-          <span className="pf-branch-toggle" aria-hidden="true" />
-        )
+        branchSlot && <span className="pf-branch-toggle" aria-hidden="true" />
       )}
       {editing ? (
         <Input
@@ -1952,7 +2165,14 @@ function ThreadRow({
             a.open(thread.id, { split: e.metaKey || e.ctrlKey });
             onNavigate();
           }}
-          className={[branchSlot && "pf-nested-link", branch?.summary && "pf-branch-link"].filter(Boolean).join(" ") || undefined}
+          className={
+            [
+              branchSlot && "pf-nested-link",
+              branch?.summary && "pf-branch-link",
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
           data-extras={
             branch?.summary
               ? Number(
@@ -1962,7 +2182,9 @@ function ThreadRow({
                 ) + Number(!!worksIn)
               : undefined
           }
-          title={statusIconMode ? undefined : thread.indicatorLabel ?? undefined}
+          title={
+            statusIconMode ? undefined : (thread.indicatorLabel ?? undefined)
+          }
           {...touchHandlers}
         >
           {threadDisplay === "classic" && (
@@ -1999,7 +2221,12 @@ function ThreadRow({
             </span>
           )}
           {statusIconMode && (
-            <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} provider={provider} />
+            <ThreadStatusIcon
+              thread={thread}
+              ownStatus={status}
+              branch={branch}
+              provider={provider}
+            />
           )}
           {thread.isPinned && <Icon name="Pin" />}
           <span
@@ -2008,7 +2235,9 @@ function ThreadRow({
               event.stopPropagation();
               beginRename();
             }}
-            className={"pf-thread-title" + (thread.isUnread ? " pf-unread" : "")}
+            className={
+              "pf-thread-title" + (thread.isUnread ? " pf-unread" : "")
+            }
           >
             {thread.title || thread.titleFallback}
           </span>
@@ -2037,15 +2266,21 @@ function ThreadRow({
                 <>
                   <span
                     className={`pf-thread-state pf-branch-sign pf-state-${branch.summary.attention ?? "working"}`}
-                    title={t(statusLabels[branch.summary.attention ?? "working"])}
+                    title={t(
+                      statusLabels[branch.summary.attention ?? "working"],
+                    )}
                   >
                     {t(statusLabels[branch.summary.attention ?? "working"])}
                   </span>
                   <span
                     className={`pf-branch-flag pf-branch-busy pf-state-${branch.summary.attention ?? "working"}`}
                     role="img"
-                    aria-label={t(statusLabels[branch.summary.attention ?? "working"])}
-                    title={t(statusLabels[branch.summary.attention ?? "working"])}
+                    aria-label={t(
+                      statusLabels[branch.summary.attention ?? "working"],
+                    )}
+                    title={t(
+                      statusLabels[branch.summary.attention ?? "working"],
+                    )}
                   />
                 </>
               )}
@@ -2379,10 +2614,7 @@ function FolderHeading({
           )}
           {!root &&
             (group ? (
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={onDeleteGroup}
-              >
+              <DropdownMenuItem variant="destructive" onSelect={onDeleteGroup}>
                 <Icon name="Trash2" />
                 {t("Удалить группу")}
               </DropdownMenuItem>
@@ -2826,7 +3058,9 @@ function Tree(props: PluginThreadListProps) {
     return (
       <div
         className="pf-chats"
-        style={{ marginInlineStart: compact || nested ? 0 : treeLayout.chatOffset }}
+        style={{
+          marginInlineStart: compact || nested ? 0 : treeLayout.chatOffset,
+        }}
       >
         {shown.rows.map(renderNode)}
         {hasHidden && (
@@ -3530,7 +3764,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
   const [cardRuleError, setCardRuleError] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailsPane, setDetailsPane] = useState<
-    "rules" | "execution" | "session" | "style"
+    "rules" | "execution" | "session" | "working-folders" | "style"
   >("rules");
   /** Settings section shown while no project or section is selected. */
   const [settingsView, setSettingsView] = useState<SettingsSection>("list");
@@ -3686,12 +3920,19 @@ function Panel({ subPath }: PluginNavPanelProps) {
   }, [action, projectId, folderId]);
   // Expand the project when management opens directly on one of its sections.
   useEffect(() => {
-    if (action !== "select" || !projectId || !folderId || folderId.startsWith("root:"))
+    if (
+      action !== "select" ||
+      !projectId ||
+      !folderId ||
+      folderId.startsWith("root:")
+    )
       return;
     const projRoot = data.roots.find((r) => r.projectId === projectId);
     if (!projRoot) return;
     const rootKey = `${projRoot.projectId}|${projRoot.hostId}`;
-    setSideClosed((old) => (old[rootKey] === false ? old : { ...old, [rootKey]: false }));
+    setSideClosed((old) =>
+      old[rootKey] === false ? old : { ...old, [rootKey]: false },
+    );
   }, [action, projectId, folderId, data.roots]);
   const machineName = (hostId: string) =>
     data.machines.find((m) => m.id === hostId)?.name ?? hostId;
@@ -4241,6 +4482,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
   useEffect(() => {
     // Follow the clicked row: stale device tabs leaked content across projects.
     setCardHostState(null);
+    setDetailsPane("rules");
   }, [selectedKey]);
   useEffect(() => {
     setCardDraft(null);
@@ -4353,9 +4595,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
     (cardClaudeDraft !== null && cardClaudeDraft !== cardClaude);
   const fileEditors = (
     <div
-      className={
-        "pf-file-editors" + (fileIsExpanded ? " pf-expanded" : "")
-      }
+      className={"pf-file-editors" + (fileIsExpanded ? " pf-expanded" : "")}
       key={cardHost}
     >
       <div className="pf-file-head">
@@ -4562,7 +4802,9 @@ function Panel({ subPath }: PluginNavPanelProps) {
                   nav.toPluginPanel("folders", {
                     // Follow the open device tab: the copy you are looking at.
                     subPath: `chat/${sel.projectId}/${
-                      selRoot ? `root:${cardCopy?.hostId ?? sel.hostId}` : sel.id
+                      selRoot
+                        ? `root:${cardCopy?.hostId ?? sel.hostId}`
+                        : sel.id
                     }`,
                   })
                 }
@@ -4654,7 +4896,8 @@ function Panel({ subPath }: PluginNavPanelProps) {
                     {t("Переименовать")}
                   </DropdownMenuItem>
                   {!selRoot &&
-                    reparentTargets(data.folders, sel, data.roots).length > 0 && (
+                    reparentTargets(data.folders, sel, data.roots).length >
+                      0 && (
                       <DropdownMenuItem onSelect={() => setRegrouping(sel)}>
                         <Icon name="MoveTo" />
                         {t("Переместить в группу…")}
@@ -4684,7 +4927,10 @@ function Panel({ subPath }: PluginNavPanelProps) {
                       onSelect={() =>
                         setModal({
                           action: "forget",
-                          target: { projectId: sel.projectId, folderId: sel.id },
+                          target: {
+                            projectId: sel.projectId,
+                            folderId: sel.id,
+                          },
                           folder: sel,
                           level: selLevel,
                         })
@@ -4940,6 +5186,22 @@ function Panel({ subPath }: PluginNavPanelProps) {
                   >
                     {t("Провайдер")}
                   </button>
+                  {selRoot && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={detailsPane === "working-folders"}
+                      className={
+                        "pf-tab" +
+                        (detailsPane === "working-folders"
+                          ? " pf-selected"
+                          : "")
+                      }
+                      onClick={() => setDetailsPane("working-folders")}
+                    >
+                      {t("Рабочие папки")}
+                    </button>
+                  )}
                   {sessionPolicyAvailable && (
                     <button
                       type="button"
@@ -5023,7 +5285,8 @@ function Panel({ subPath }: PluginNavPanelProps) {
                         variant="ghost"
                         disabled={ruleSaving}
                         onClick={() => {
-                          if (ruleDraftSaved) setRuleDraft({ ...ruleDraftSaved });
+                          if (ruleDraftSaved)
+                            setRuleDraft({ ...ruleDraftSaved });
                           setRuleSaved(false);
                         }}
                       >
@@ -5072,6 +5335,15 @@ function Panel({ subPath }: PluginNavPanelProps) {
                 }
               />
             </div>
+          )}
+          {sel && selRoot && detailsPane === "working-folders" && (
+            <ProjectWorkingFoldersPane
+              projectId={sel.projectId}
+              hostId={cardHost}
+              projectPath={cardCopy?.path ?? ""}
+              hasCopy={Boolean(cardCopy)}
+              connected={online(cardHost)}
+            />
           )}
           {sel &&
             !selGroup &&

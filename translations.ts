@@ -1,9 +1,11 @@
 // English fallback and Russian translation catalog. User content is never translated.
 export const english = {
   "Проверять видимость репозиториев": "Check repository visibility",
-  "Выключено по умолчанию. Анонимно отправляет только владельца и имя репозитория в API GitHub, GitLab или Bitbucket для значка замка. Кеш — 30 минут; локальные пути и учётные данные не отправляются.": "Off by default. Sends only the repository owner and name anonymously to the GitHub, GitLab or Bitbucket API for a lock badge. Cached for 30 minutes; local paths and credentials are never sent.",
+  "Выключено по умолчанию. Анонимно отправляет только владельца и имя репозитория в API GitHub, GitLab или Bitbucket для значка замка. Кеш — 30 минут; локальные пути и учётные данные не отправляются.":
+    "Off by default. Sends only the repository owner and name anonymously to the GitHub, GitLab or Bitbucket API for a lock badge. Cached for 30 minutes; local paths and credentials are never sent.",
   "Приватный или недоступный репозиторий": "Private or unavailable repository",
-  "Открыть приватный или недоступный репозиторий": "Open private or unavailable repository",
+  "Открыть приватный или недоступный репозиторий":
+    "Open private or unavailable repository",
 
   "Начальная папка для новых проектов.": "Starting folder for new projects.",
   "Новые проекты": "New projects",
@@ -112,7 +114,8 @@ export const english = {
   "Открыть приватный репозиторий GitLab": "Open private GitLab repository",
   "Приватный репозиторий GitLab": "Private GitLab repository",
   "Открыть репозиторий Bitbucket": "Open Bitbucket repository",
-  "Открыть приватный репозиторий Bitbucket": "Open private Bitbucket repository",
+  "Открыть приватный репозиторий Bitbucket":
+    "Open private Bitbucket repository",
   "Приватный репозиторий Bitbucket": "Private Bitbucket repository",
   "Без проекта": "No project",
   "Новый чат без проекта": "New chat without a project",
@@ -131,7 +134,7 @@ export const english = {
     "Sections are project folders. Chat history and supporting files are stored in the hidden folder",
   "каждого раздела.": "inside each section.",
   "Дерево папок и чатов": "Folder and chat tree",
-  "Сортировка": "Sorting",
+  Сортировка: "Sorting",
   "Сортировка чатов": "Chat sorting",
   "Сортировка разделов": "Section sorting",
   "Активные сверху": "Active first",
@@ -253,6 +256,22 @@ export const english = {
   "Каждая копия папки переедет в скрытый архив рядом с ней, в .bb/archive/projects/.":
     "Each copy moves to a hidden archive next to it, in .bb/archive/projects/.",
   "Рабочие копии": "Working copies",
+  "Рабочие папки": "Working folders",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.":
+    "This is the BB project folder list: the root folder and additional folders on the selected device. It is shared by project chats and sections.",
+  "Основная папка": "Project root",
+  "Дополнительная папка": "Additional folder",
+  "Корневая папка уже включена в проект.":
+    "The project root is already included.",
+  "Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.":
+    "The selected folder contains the project root. Adding it would give agents broader access than needed.",
+  "Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.":
+    "Nested folders are already accessible through the project root. BB does not add them separately to this list.",
+  "Папки не добавлены.": "No folders added.",
+  "На этой машине нет папки проекта.": "This machine has no project folder.",
+  "Добавить папку": "Add folder",
+  "Убрать папку": "Remove folder",
+  "Выберите папку на этой машине.": "Choose a folder on this machine.",
   "У проекта может быть своя рабочая папка на каждом устройстве.":
     "Each device can hold its own working copy of the project.",
   Убрать: "Remove",
@@ -436,11 +455,12 @@ export const english = {
     "A new chat created here starts with these settings. A group left off is inherited: the nearest section above, then the project, then the plugin settings, then BB's usual choice.",
   "Свой провайдер и модель": "Own provider and model",
   "Свой режим доступа": "Own permission mode",
-  "BB запомнит это при следующем новом чате из композера, где выбран проект или раздел.": "BB remembers this on the next new chat started from the composer with the project or section chosen.",
-  "BB не запомнит это: у выбранного провайдера нет моста на машине проекта.": "BB will not remember this: the chosen provider has no bridge on the project's machine.",
+  "BB запомнит это при следующем новом чате из композера, где выбран проект или раздел.":
+    "BB remembers this on the next new chat started from the composer with the project or section chosen.",
+  "BB не запомнит это: у выбранного провайдера нет моста на машине проекта.":
+    "BB will not remember this: the chosen provider has no bridge on the project's machine.",
   "Не удалось сверить с BB:": "Could not compare with BB:",
-  "Запомнено в BB:":
-    "Remembered in BB:",
+  "Запомнено в BB:": "Remembered in BB:",
   "BB ничего не запомнил для проекта.":
     "BB has nothing remembered for this project.",
   "У этого провайдера нет моста на машине проекта: треды без явного провайдера упадут.":
@@ -522,20 +542,14 @@ export const english = {
   "Ничего не найдено": "Nothing found",
   "Имя или шаблон с * на конце": "Name, or a pattern ending in *",
   "Добавить имя": "Add name",
-  "только здесь":
-    "only here",
-  "только в: {places}":
-    "only in: {places}",
-  "Навыки только здесь":
-    "Skills only here",
+  "только здесь": "only here",
+  "только в: {places}": "only in: {places}",
+  "Навыки только здесь": "Skills only here",
   "Подключаются в чатах этого места и вложенных разделов, а в других проектах и разделах выключены, и выбрать их там нельзя.":
     "Loaded in chats here and in nested sections; switched off in other projects and sections, where they cannot be picked.",
-  "Привязаны выше: {names}":
-    "Bound above: {names}",
-  "Имя навыка":
-    "Skill name",
-  "Привязать навык":
-    "Bind skill",
+  "Привязаны выше: {names}": "Bound above: {names}",
+  "Имя навыка": "Skill name",
+  "Привязать навык": "Bind skill",
   "Контекст сессии": "Session context",
   "Какие плагины, навыки и MCP получает сессия агента.":
     "Which plugins, skills and MCP servers an agent session gets.",
@@ -564,12 +578,14 @@ export const english = {
   "нужен BB, всегда подключён": "required by BB, always loaded",
   "закреплён, всегда подключён": "pinned, always loaded",
   "Как выше, с изменениями": "As above, with changes",
-  "Как выше, с изменениями: +{on} −{off}": "As above, with changes: +{on} −{off}",
+  "Как выше, с изменениями: +{on} −{off}":
+    "As above, with changes: +{on} −{off}",
   "изменено здесь": "changed here",
   "Без раздела": "No section",
   "из правила для сабтредов": "from the subthread rule",
-  "Сабтреды": "Subthreads",
-  "Чаты, которые агент запускает из другого чата. Правило ложится поверх правил проекта и раздела, где идёт сабтред. Системные плагины и навыки BB и bb-bridge остаются всегда. Побочные чаты, форки и помощники плагинов (Lane Pilot) не затрагиваются.": "Chats an agent starts from another chat. This rule is laid over the rules of the project and section the subthread runs in. BB's own plugins and skills and bb-bridge always stay. Side chats, forks and plugin helpers (Lane Pilot) are not affected.",
+  Сабтреды: "Subthreads",
+  "Чаты, которые агент запускает из другого чата. Правило ложится поверх правил проекта и раздела, где идёт сабтред. Системные плагины и навыки BB и bb-bridge остаются всегда. Побочные чаты, форки и помощники плагинов (Lane Pilot) не затрагиваются.":
+    "Chats an agent starts from another chat. This rule is laid over the rules of the project and section the subthread runs in. BB's own plugins and skills and bb-bridge always stay. Side chats, forks and plugin helpers (Lane Pilot) are not affected.",
   "Экспорт всего": "Export everything",
   "Импорт всего": "Import everything",
   "Экспортировать всё": "Export everything",
@@ -598,9 +614,9 @@ export const english = {
   "Работает только для закреплённых чатов Claude. Каждый пинг стоит чтение кеша всего контекста и короткий ответ; это экономит полную перезапись контекста при возвращении через час.":
     "Works only for pinned Claude chats. Each ping costs a cache read of the whole context plus a short answer; it saves a full prompt write when you return after an hour.",
   "Другие действия": "More actions",
-  "Действия": "Actions",
-  "Развернуть": "Expand",
-  "Свернуть": "Collapse",
+  Действия: "Actions",
+  Развернуть: "Expand",
+  Свернуть: "Collapse",
   "только в сессии BB": "BB sessions only",
   "В режиме «Свой файл» плагин не пишет в файлы, поэтому свои правила действуют только в сессиях, запущенных из BB.":
     "In Own file mode the plugin does not write to files, so custom rules only apply in sessions started from BB.",
@@ -608,42 +624,29 @@ export const english = {
     "For example: reply in English, use Conventional Commits",
   "Например: запусти скилл и пришли текущие задачи":
     "For example: run the skill and send the current tasks",
-  "Автоархив чатов":
-    "Chat auto-archive",
+  "Автоархив чатов": "Chat auto-archive",
   "Убирать в архив BB чаты, в которых давно ничего не происходит.":
     "Move chats with no recent activity to the BB archive.",
-  "Отправлено в архив: {n}":
-    "Archived: {n}",
-  "Старых чатов нет.":
-    "No old chats.",
+  "Отправлено в архив: {n}": "Archived: {n}",
+  "Старых чатов нет.": "No old chats.",
   "Закреплённые, работающие, ждущие ответа и вложенные чаты не трогаются. Проверка раз в час; чат можно вернуть из архива BB.":
     "Pinned, running, waiting and nested chats are left alone. Checked hourly; a chat can be restored from the BB archive.",
-  "Архивировать старые чаты":
-    "Archive old chats",
+  "Архивировать старые чаты": "Archive old chats",
   "Чат уходит в архив, если в нём не было активности N дней.":
     "A chat is archived after N days without activity.",
-  "Через сколько дней":
-    "After how many days",
-  "От 1 до 365 дней. По умолчанию 7.":
-    "From 1 to 365 days. Default is 7.",
-  "Проверить сейчас":
-    "Check now",
-  "Не ждать часовой проверки.":
-    "Don't wait for the hourly check.",
-  "модель":
-    "model",
-  "агент":
-    "agent",
-  "Свои модели и агенты в проектах":
-    "Own models and agents in projects",
+  "Через сколько дней": "After how many days",
+  "От 1 до 365 дней. По умолчанию 7.": "From 1 to 365 days. Default is 7.",
+  "Проверить сейчас": "Check now",
+  "Не ждать часовой проверки.": "Don't wait for the hourly check.",
+  модель: "model",
+  агент: "agent",
+  "Свои модели и агенты в проектах": "Own models and agents in projects",
   "Эти проекты и разделы выбрали свою модель или агента вместо общих настроек.":
     "These projects and sections pick their own model or agent instead of the shared settings.",
-  "Сбросить везде":
-    "Reset everywhere",
+  "Сбросить везде": "Reset everywhere",
   "Все проекты и разделы берут общие настройки.":
     "Every project and section takes the shared settings.",
-  "Вернуть всем общие настройки?":
-    "Give everyone the shared settings back?",
+  "Вернуть всем общие настройки?": "Give everyone the shared settings back?",
   "Проекты и разделы потеряют свои модели и агентов и возьмут общие. Машина, окружение и доступ останутся.":
     "The projects and sections lose their own models and agents and take the shared ones. Machine, environment and access stay.",
   "Свернуть ветку": "Collapse branch",
@@ -652,20 +655,29 @@ export const english = {
   "Есть непрочитанное": "Has unread chats",
   "Идёт работа": "Work in progress",
   "Шаблон .gitignore": ".gitignore template",
-  "Автоматическое создание стандартного .gitignore для новых проектов и разделов.": "Automatically create a standardized .gitignore for new projects and sections.",
+  "Автоматическое создание стандартного .gitignore для новых проектов и разделов.":
+    "Automatically create a standardized .gitignore for new projects and sections.",
   "Автосоздание .gitignore": "Auto-create .gitignore",
-  "Плагин добавляет управляемый блок правил, не затирая ваши строки в существующем .gitignore.": "The plugin manages its own marked block without overwriting your custom lines in an existing .gitignore.",
-  "Создавать .gitignore при создании проекта": "Create .gitignore when creating a project",
-  "Записывает стандартный .gitignore в папку нового проекта или новой копии проекта.": "Writes the standard .gitignore into a newly created project folder or project copy.",
-  "Создавать .gitignore при создании раздела": "Create .gitignore when creating a section",
-  "Полезно, когда разделы внутри проекта являются самостоятельными git-репозиториями.": "Useful when sections inside a project are standalone Git repositories.",
+  "Плагин добавляет управляемый блок правил, не затирая ваши строки в существующем .gitignore.":
+    "The plugin manages its own marked block without overwriting your custom lines in an existing .gitignore.",
+  "Создавать .gitignore при создании проекта":
+    "Create .gitignore when creating a project",
+  "Записывает стандартный .gitignore в папку нового проекта или новой копии проекта.":
+    "Writes the standard .gitignore into a newly created project folder or project copy.",
+  "Создавать .gitignore при создании раздела":
+    "Create .gitignore when creating a section",
+  "Полезно, когда разделы внутри проекта являются самостоятельными git-репозиториями.":
+    "Useful when sections inside a project are standalone Git repositories.",
   "Дополнять существующий .gitignore": "Merge into existing .gitignore",
-  "Если .gitignore уже есть, добавляет или обновляет только управляемый блок. Выключите, чтобы не трогать существующие файлы.": "When .gitignore already exists, appends or updates only the managed block. Turn off to leave existing files untouched.",
-  "Стандарт на базе github/gitignore: ОС, секреты .env, зависимости, сборки, логи и локальные папки BB/агентов (.bb, .repowise, .gitnexus).": "Standard based on github/gitignore: OS, .env secrets, dependencies, builds, logs, and local BB/agent folders (.bb, .repowise, .gitnexus).",
+  "Если .gitignore уже есть, добавляет или обновляет только управляемый блок. Выключите, чтобы не трогать существующие файлы.":
+    "When .gitignore already exists, appends or updates only the managed block. Turn off to leave existing files untouched.",
+  "Стандарт на базе github/gitignore: ОС, секреты .env, зависимости, сборки, логи и локальные папки BB/агентов (.bb, .repowise, .gitnexus).":
+    "Standard based on github/gitignore: OS, .env secrets, dependencies, builds, logs, and local BB/agent folders (.bb, .repowise, .gitnexus).",
   "Правила шаблона": "Template rules",
   "Сбросить к стандарту": "Reset to standard",
   "Применить к существующим": "Apply to existing",
-  "пропущено": "skipped",
-  "Стиль": "Style",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Custom icon, color, and fill for this project or section. Enable cascading so nested sections inherit the color.",
+  пропущено: "skipped",
+  Стиль: "Style",
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.":
+    "Custom icon, color, and fill for this project or section. Enable cascading so nested sections inherit the color.",
 } as const;

@@ -505,5 +505,17 @@
   "Применить к существующим": "Appliquer aux existants",
   "пропущено": "ignorés",
   "Стиль": "Style",
-  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icône, couleur et remplissage personnalisés pour ce projet ou cette section. Activez la cascade pour que les sous-sections héritent de la couleur."
+  "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Icône, couleur et remplissage personnalisés pour ce projet ou cette section. Activez la cascade pour que les sous-sections héritent de la couleur.",
+  "Рабочие папки": "Dossiers de travail",
+  "Папки не добавлены.": "Aucun dossier ajouté.",
+  "На этой машине нет папки проекта.": "Cet appareil ne possède pas de dossier de projet.",
+  "Добавить папку": "Ajouter un dossier",
+  "Убрать папку": "Retirer le dossier",
+  "Выберите папку на этой машине.": "Choisissez un dossier sur cet appareil.",
+  "Основная папка": "Dossier principal",
+  "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Voici la liste des dossiers du projet BB : le dossier racine et les dossiers supplémentaires sur l’appareil sélectionné. Elle est partagée par les discussions et sections du projet.",
+  "Дополнительная папка": "Dossier supplémentaire",
+  "Корневая папка уже включена в проект.": "Le dossier racine du projet est déjà inclus.",
+  "Выбранная папка содержит корень проекта. Добавление такой папки откроет агентам лишний доступ.": "Le dossier sélectionné contient la racine du projet. L’ajouter donnerait aux agents un accès plus large que nécessaire.",
+  "Вложенные папки уже доступны через корень проекта. BB не добавляет их отдельно в этот список.": "Les dossiers imbriqués sont déjà accessibles depuis la racine du projet. BB ne les ajoute pas séparément à cette liste."
 }

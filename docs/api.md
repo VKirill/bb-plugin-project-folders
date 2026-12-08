@@ -61,6 +61,7 @@ The path column names each operation in the registered plugin RPC contract; thes
 | BB RPC | `list` | Sidebar, management page, composer | Load folders, roots, bindings, placements, errors and hosts | BB plugin RPC |
 | BB RPC | `machines` | Project/section pickers | List connected host identities | BB plugin RPC |
 | BB RPC | `project_browse` | New project dialog | Browse directories on a host | BB plugin RPC |
+| BB RPC | `project_working_folders`, `project_working_folder_add`, `project_working_folder_remove` | Project working folders tab | Display and edit BB's native project folder list | BB plugin RPC |
 | BB RPC | `project_create` | New project dialog | Create a BB project from host and path | BB plugin RPC |
 | BB RPC | `project_delete` | Project management UI | Remove project, keeping or archiving files | BB plugin RPC |
 | BB RPC | `create` | Section dialog | Create section folder and tree record | BB plugin RPC |

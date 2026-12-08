@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add a **Working folders** tab that reads and edits BB's native project folder list, shared across project and section chats. Require BB 0.51.0, which provides the project folder API.
+
 ## 0.9.1
 
 - Preserve pre-existing native BB thread sections (`bb.sdk.threadSections` and `thread.sectionId`) on plugin install by non-destructively importing active sections as folderless groups inside each project and under “No project” / rootless projects, keeping nested subthreads under their parents and respecting later user moves, renames, and deletions.
