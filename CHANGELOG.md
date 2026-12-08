@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3
+
+- Make the tree denser and line it up. Each level now steps 12 px instead of 19 px. A chat's arrow, its guide line and its icon sit in the same columns as the arrow, guide and icon of a section, so the vertical lines run under the arrows. The default indent setting is now 1 px; if you never changed it, the old 8 px moves to the new default. Any other indent you chose stays. Phones keep their 8 px step.
+
 ## 0.10.2
 
 - Restore the indent of nested chats. Since 0.10.1 a child chat without its own children lost its branch column, so its icon sat left of its parent's and expanded branches looked like a flat list. Every row of a nested list keeps the column again, and chats on one level line up. The rest of the compact tree from 0.10.1 stays.
