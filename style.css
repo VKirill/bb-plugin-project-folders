@@ -2220,17 +2220,24 @@
 }
 
 /* Nested groups reserve the chevron column in the row, so the full touch
-   target stays inside it. The group does not add a second column. */
+   target stays inside it. The group does not add a second column. The chevron
+   starts where a section's chevron starts, so arrows, guides and icons of
+   chats and sections share columns. */
+.pf-tree .pf-thread {
+  gap: var(--pf-tree-thread-gap, 2px);
+}
 .pf-tree .pf-branch-toggle {
   flex: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   align-self: stretch;
-  width: var(--pf-tree-branch-width, 20px);
+  box-sizing: border-box;
+  width: var(--pf-tree-branch-width, 15px);
   height: auto;
   min-height: 28px;
   padding: 0;
+  padding-inline-start: var(--pf-tree-content-padding, 1px);
   border-radius: var(--pk-radius-control, 8px);
   color: var(--pk-muted, var(--muted-foreground));
 }

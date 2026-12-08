@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { userError } from "./user-error";
+import { TREE_DEFAULT_INDENT } from "./tree-layout";
+
+/** Version of the tree geometry stored with the indent (`view.treeGeometry`). */
+const TREE_GEOMETRY = 2;
+/** The default indent before tree geometry 2. */
+const LEGACY_DEFAULT_INDENT = 8;
 
 /**
  * Plugin preferences shared by every device: the chat list, the tree view and
@@ -89,6 +95,12 @@ export const prefsSchema = z.object({
   view: z.object({
     density: z.enum(["comfortable", "compact"]),
     indent: z.number().int().min(0).max(32),
+    /**
+     * Tree geometry the indent was saved for. Absent before 0.10.3, when the
+     * default indent was 8; see `upgradeTreeGeometry`. Optional, so a tab still
+     * running an older version can save; its saved 8 is upgraded again.
+     */
+    treeGeometry: z.number().int().min(1).optional(),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
   }),
@@ -118,7 +130,12 @@ export const defaultPrefs: Prefs = {
     boldUnread: true,
     threadDisplay: "classic",
   },
-  view: { density: "comfortable", indent: 8, showHidden: false },
+  view: {
+    density: "comfortable",
+    indent: TREE_DEFAULT_INDENT,
+    treeGeometry: TREE_GEOMETRY,
+    showHidden: false,
+  },
   appearance: {
     colorBy: "level",
     levels: {
@@ -183,9 +200,28 @@ const merge = <T extends object>(base: T, patch: unknown): T => {
   }
   return out as T;
 };
+/**
+ * Before 0.10.3 every saved setting carried the old default indent 8 (a 19 px
+ * step per level), because the whole preference object is saved at once. An
+ * old 8 almost always means the default left alone, so it moves to the new
+ * default. An indent saved with the current geometry, or any other old indent,
+ * stays as it is.
+ */
+function upgradeTreeGeometry(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const view = (value as { view?: unknown }).view;
+  if (!view || typeof view !== "object" || Array.isArray(view)) return value;
+  const old = view as Record<string, unknown>;
+  if (old.treeGeometry !== undefined) return value;
+  if (old.indent !== LEGACY_DEFAULT_INDENT) return value;
+  return { ...value, view: { ...old, indent: TREE_DEFAULT_INDENT } };
+}
 /** Accepts partial or stale data; anything invalid falls back field by field. */
 export function parsePrefs(value: unknown): Prefs {
-  const merged = merge(structuredClone(defaultPrefs), value);
+  const merged = merge(
+    structuredClone(defaultPrefs),
+    upgradeTreeGeometry(value),
+  );
   const full = prefsSchema.safeParse(merged);
   if (full.success) return full.data;
   const out = structuredClone(defaultPrefs) as Record<string, any>;

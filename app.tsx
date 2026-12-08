@@ -129,7 +129,7 @@ import {
 import {
   sidebarTreeLayout, TREE_ROW_PADDING, TREE_CONTENT_PADDING,
   TREE_CHEVRON_WIDTH, TREE_LABEL_GAP, TREE_MARKER_WIDTH,
-  TREE_BRANCH_TOGGLE_WIDTH,
+  TREE_BRANCH_TOGGLE_WIDTH, TREE_THREAD_GAP,
 } from "./tree-layout";
 import "./style.css";
 import { errorText } from "./error-text";
@@ -3044,6 +3044,7 @@ function Tree(props: PluginThreadListProps) {
           "--pf-tree-label-gap": `${TREE_LABEL_GAP}px`,
           "--pf-tree-marker-width": `${TREE_MARKER_WIDTH}px`,
           "--pf-tree-branch-width": `${TREE_BRANCH_TOGGLE_WIDTH}px`,
+          "--pf-tree-thread-gap": `${TREE_THREAD_GAP}px`,
         } as React.CSSProperties
       }
       data-bb-ru-skip=""

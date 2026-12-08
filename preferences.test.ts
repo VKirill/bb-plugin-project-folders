@@ -29,6 +29,37 @@ const look = (prefs = defaultPrefs, items = {}, id: string | null = null) =>
   });
 
 describe("preferences", () => {
+  it("moves the old default indent 8 to the new 12 px step and keeps chosen indents", () => {
+    // Saved before 0.10.3: the whole object, with the old default left alone.
+    const { treeGeometry: _, ...oldView } = defaultPrefs.view;
+    const saved = (view: object) => ({ ...defaultPrefs, view });
+    expect(parsePrefs(saved({ ...oldView, indent: 8 })).view.indent).toBe(1);
+    // Any other old indent was chosen on purpose.
+    expect(parsePrefs(saved({ ...oldView, indent: 4 })).view.indent).toBe(4);
+    expect(parsePrefs(saved({ ...oldView, indent: 0 })).view.indent).toBe(0);
+    // 8 chosen with the new geometry stays 8.
+    expect(
+      parsePrefs(saved({ ...oldView, indent: 8, treeGeometry: 2 })).view.indent,
+    ).toBe(8);
+    // What is read back is saved with the marker, so it is upgraded only once.
+    const upgraded = parsePrefs(saved({ ...oldView, indent: 8 }));
+    expect(upgraded.view.treeGeometry).toBe(2);
+    expect(parsePrefs(JSON.parse(JSON.stringify(upgraded)))).toEqual(upgraded);
+    // An old backup is upgraded the same way on import.
+    expect(
+      parseImport(
+        JSON.stringify(
+          exportPayload(saved({ ...oldView, indent: 8 }) as typeof defaultPrefs, {}),
+        ),
+      ).prefs.view.indent,
+    ).toBe(1);
+    // A tab on an older version still passes the save contract.
+    expect(prefsSchema.safeParse(saved({ ...oldView, indent: 8 })).success).toBe(
+      true,
+    );
+    expect(parsePrefs(null).view).toMatchObject({ indent: 1, treeGeometry: 2 });
+  });
+
   it("defaults older preferences and exports to the home folder", () => {
     const { projects, ...legacy } = defaultPrefs;
     expect(parsePrefs(legacy).projects).toEqual(projects);

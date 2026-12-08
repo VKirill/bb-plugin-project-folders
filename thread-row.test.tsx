@@ -373,7 +373,8 @@ it("keeps root, section and nested chat lists and Show all inside their own inde
   expect(containers).toHaveLength(3);
   for (const children of containers) {
     expect(children.style.marginInlineStart).toBe("10px");
-    expect(children.style.paddingInlineStart).toBe("8px");
+    // The default indent: a 12 px step per level.
+    expect(children.style.paddingInlineStart).toBe("1px");
     const chats = children.querySelector<HTMLElement>(":scope > .pf-chats")!;
     expect(chats.style.marginInlineStart).toBe("17px");
     expect(chats.querySelectorAll(":scope > .pf-thread")).toHaveLength(1);
