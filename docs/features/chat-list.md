@@ -37,7 +37,7 @@ Pinned, unread, busy and currently open chats bypass the short-list limit togeth
 
 A branch with hidden descendants shows their count, excluding descendants already drawn elsewhere in that branch. Unread state remains visible. Actual execution and attention are resolved through the existing `threadStatus` helper: failures take priority over input requests, which take priority over running work. A completed unread result is not labelled as running.
 
-In the existing display styles, the row switches between branch status words and accessible markers using its own width, not the viewport width. CSS container queries account for the row's own status and device badge.
+In **Classic**, quiet rows have no placeholder dot. Running chats and chats that need input keep their indicators. In Classic and **Provider and status**, a folded branch switches between status words and accessible markers using its own width, not the viewport width. CSS container queries account for the row's own status and device badge.
 
 In **Provider and status icon**, idle chats show their provider logo. Other chats show a single status icon in the same space. A folded branch shows the highest-priority status of the parent and its hidden descendants: failed, needs input, working, then unread. An expanded branch shows only the parent's own status, even when a nested branch is still folded. The hidden-chat count stays visible without status badges or dots. The working icon does not spin when reduced motion is enabled.
 

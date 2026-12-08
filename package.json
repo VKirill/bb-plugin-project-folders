@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "type": "module",
   "engines": {
     "bb": ">=0.43.0",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB projects into real folders, add project-wide working folders, manage rules and restore archived sections.",
+    "description": "Organize BB chats in a compact folder tree, add project-wide working folders, manage rules and restore archived sections.",
     "branding": {
       "icon": "Folder"
     },

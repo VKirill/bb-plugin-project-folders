@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- Give chat titles more room with a tighter project and section tree. Nested chats without children no longer reserve a branch button, and Classic rows keep only running and input-needed dots. The configured indentation is still measured in pixels. Thanks to @tikhomirov in [#24](https://github.com/VKirill/bb-plugin-project-folders/pull/24).
+
 ## 0.10.0
 
 - Add a **Working folders** tab on BB versions that support native project folders (BB 0.51.0 and later). The plugin still supports older BB versions without this tab. Thanks to @tikhomirov in [#23](https://github.com/VKirill/bb-plugin-project-folders/pull/23).
