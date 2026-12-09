@@ -2236,12 +2236,11 @@
 .pf-context-ring {
   position: relative;
   display: inline-grid;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   place-items: center;
   border-radius: 50%;
   --pf-context-color: currentColor;
-  background: color-mix(in srgb, currentColor 18%, transparent);
 }
 .pf-context-center {
   position: absolute;
@@ -2251,20 +2250,30 @@
   place-items: center;
   overflow: hidden;
   border-radius: inherit;
-  background: var(--pk-surface, var(--sidebar, var(--background)));
 }
+.pf-context-status-glyph .pf-status-icon {
+  width: 10px;
+  height: 10px;
+}
+.pf-context-ring::before,
 .pf-context-ring::after {
   position: absolute;
   inset: 0;
   z-index: 0;
   border-radius: inherit;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  content: "";
+}
+.pf-context-ring::before {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.pf-context-ring::after {
   background: conic-gradient(
     var(--pf-context-color) 0deg,
     var(--pf-context-color) var(--pf-context-angle),
     transparent var(--pf-context-angle),
     transparent 360deg
   );
-  content: "";
 }
 .pf-thread-trailing-status[data-status-icon="working"] .pf-context-ring::after {
   animation: pf-spin 1.8s linear infinite;
@@ -2308,6 +2317,9 @@
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
+  .pf-thread-trailing-status[data-status-icon="working"] .pf-context-ring::after {
+    animation: none;
+  }
   .pf-context-ring::after,
   .pf-thread-trailing-status,
   .pf-thread-menu-trigger {
