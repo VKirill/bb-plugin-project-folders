@@ -112,7 +112,7 @@ export function SectionEnvironmentInputs({
       </p>
     );
   return (
-    <div className="pf pf-env-inputs" data-bb-ru-skip="">
+    <div className="pf pf-env-inputs" data-bb-russian-skip="">
       <select
         className="pf-select"
         aria-label={t("Раздел проекта")}
