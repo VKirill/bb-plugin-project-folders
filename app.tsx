@@ -3060,6 +3060,7 @@ function Tree(props: PluginThreadListProps) {
         } as React.CSSProperties
       }
       data-bb-ru-skip=""
+      data-bb-russian-skip=""
       dir={direction()}
     >
       {/* First child button of .pf-tree: themes anchor on it (Pokecut). */}
@@ -5184,6 +5185,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
                   type="button"
                   className={projectSlot.className}
                   data-promptbox-project-control=""
+                  data-bb-russian-skip=""
                   aria-label={t("Проекты и разделы")}
                   title={selectedNames.join(" / ")}
                 >
@@ -5251,7 +5253,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
       <p className="p-4">{error || t("Загрузка…")}</p>
     );
   return (
-    <div className="pf pf-panel" dir={direction()} data-bb-ru-skip="">
+    <div className="pf pf-panel" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <div className="pf-header">
         <h1>{t("Проекты и разделы")}</h1>
         <div className="pf-header-side">
@@ -5371,7 +5373,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
 function SettingsSection() {
   useLanguage();
   return (
-    <div className="pf" dir={direction()} data-bb-ru-skip="">
+    <div className="pf" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <PluginSettings archive={<ArchiveList bare />} />
     </div>
   );

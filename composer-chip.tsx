@@ -371,6 +371,7 @@ export function ComposerProjectChip() {
                 type="button"
                 className={slot.className}
                 data-promptbox-project-control=""
+                data-bb-russian-skip=""
                 disabled={busy}
                 aria-label={t("Проекты и разделы")}
                 title={error || current?.folder?.path || label}
