@@ -63,7 +63,9 @@ it("waits for preferences, suggests a child path and starts the browser at the c
   state.loaded = false;
   const options = props();
   const view = render(<ProjectDialog {...options} />);
-  await view.findByText("Desktop");
+  const device = await view.findByText("Desktop");
+  expect(device.closest("[data-bb-ru-skip]")).not.toBeNull();
+  expect(device.closest("[data-bb-russian-skip]")).not.toBeNull();
   expect(
     state.call.mock.calls.some(([method]) => method === "project_browse"),
   ).toBe(false);

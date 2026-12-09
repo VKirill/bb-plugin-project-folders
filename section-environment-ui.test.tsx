@@ -77,6 +77,8 @@ describe("the control BB renders for it", () => {
     const select = (await waitFor(() =>
       view.getByLabelText("Project section"),
     )) as HTMLSelectElement;
+    expect(select.closest("[data-bb-ru-skip]")).not.toBeNull();
+    expect(select.closest("[data-bb-russian-skip]")).not.toBeNull();
     expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
       "Choose a project section",
       "Website",

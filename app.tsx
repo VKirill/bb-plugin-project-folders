@@ -3059,6 +3059,7 @@ function Tree(props: PluginThreadListProps) {
           "--pf-tree-thread-gap": `${TREE_THREAD_GAP}px`,
         } as React.CSSProperties
       }
+      data-bb-ru-skip=""
       data-bb-russian-skip=""
       dir={direction()}
     >
@@ -5184,7 +5185,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
                   type="button"
                   className={projectSlot.className}
                   data-promptbox-project-control=""
-                data-bb-russian-skip=""
+                  data-bb-russian-skip=""
                   aria-label={t("Проекты и разделы")}
                   title={selectedNames.join(" / ")}
                 >
@@ -5252,7 +5253,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
       <p className="p-4">{error || t("Загрузка…")}</p>
     );
   return (
-    <div className="pf pf-panel" dir={direction()} data-bb-russian-skip="">
+    <div className="pf pf-panel" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <div className="pf-header">
         <h1>{t("Проекты и разделы")}</h1>
         <div className="pf-header-side">
@@ -5372,7 +5373,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
 function SettingsSection() {
   useLanguage();
   return (
-    <div className="pf" dir={direction()} data-bb-russian-skip="">
+    <div className="pf" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <PluginSettings archive={<ArchiveList bare />} />
     </div>
   );
