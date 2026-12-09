@@ -195,6 +195,36 @@ it("retains a recoverable journal when the move fails", async () => {
     };
     expect(list.archives[0].state).toBe("archiving");
     expect(await stat(path.join(h.root, "A")).then(() => true)).toBe(true);
+
+    h.harness.inspection.sdk.stub("threads.spawn", async () =>
+      makeThreadResponse({ id: "new-chat", projectId: "p1" }),
+    );
+    h.harness.inspection.sdk.stub("threads.get", async () =>
+      makeThreadResponse({ id: "new-chat", projectId: "p1", environmentId: null }),
+    );
+    await expect(
+      h.harness.behavior.callRpc("spawn", {
+        projectId: "p1",
+        folderId: f.id,
+        request: {
+          projectId: "p1",
+          providerId: "codex",
+          model: "selected-model",
+          reasoningLevel: "medium",
+          permissionMode: "full",
+          environment: {
+            type: "provider",
+            environmentProviderId: "git-worktree",
+            machine: { type: "existing", hostId: "h1" },
+            inputs: { branch: { kind: "default" } },
+          },
+          executionInputSources: {},
+          input: [{ type: "text", text: "hello" }],
+        },
+      }),
+    ).rejects.toThrow(/srv_chat_place_blocked/);
+    expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
+
     h.harness.inspection.sdk.stub("files.move", async (args) => {
       await rename(args.sourcePath, args.destinationPath);
       return {};

@@ -7,6 +7,10 @@ import { moveHostContract } from "./move-contract";
 import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
+import {
+  GIT_WORKTREE_PROVIDER_ID,
+  worktreeMatchesFolder,
+} from "./src/modules/section-spawn";
 import { makeProjectMoves } from "./project-move";
 import { makeSectionMoves } from "./section-move";
 import {
@@ -134,14 +138,6 @@ const defaultProjectTemplate = `# Project rules
 - Respect parallel work: other chats may work in this folder at the same time — check recent changes before editing and leave unrelated edits intact.
 - Verify the result: confirm your work with a concrete check appropriate to the task, and state clearly what was verified and what was not.
 - Protect secrets: never put passwords, keys, or tokens into project files or replies — name where credentials live instead.`;
-
-/**
- * The places this plugin itself starts a chat in: the project checkout, or a
- * worktree of it. BB's composer turns a managed worktree into the
- * "git-worktree" provider before the request reaches us, so both are the same
- * device-local start, not a chat handed to another machine.
- */
-const placeProviderIds = new Set(["project-checkout", "git-worktree"]);
 
 const folderSchema = z.object({
   id: z.string(),
@@ -3823,9 +3819,15 @@ export default async function plugin(bb: BbPluginApi) {
         )
           throw userError("srv_workspace_mismatch", { section: f.name });
       }
+      const worktreeProvider =
+        req.environment.type === "provider" &&
+        req.environment.environmentProviderId === GIT_WORKTREE_PROVIDER_ID
+          ? req.environment
+          : null;
       if (
         req.environment.type === "provider" &&
-        (!placeProviderIds.has(req.environment.environmentProviderId) ||
+        ((!worktreeProvider &&
+          req.environment.environmentProviderId !== "project-checkout") ||
           req.environment.machine?.type !== "existing" ||
           (req.environment.machine.hostId !== f.hostId &&
             req.environment.machine.hostId !== pinnedHost))
@@ -3835,6 +3837,17 @@ export default async function plugin(bb: BbPluginApi) {
         ).find((h) => h.id === f.hostId)?.name;
         throw userError("srv_section_on_device", { section: f.name, device: hostName ?? f.hostId });
       }
+      if (
+        worktreeProvider &&
+        !worktreeMatchesFolder(worktreeProvider.inputs, f.path)
+      )
+        throw userError("srv_workspace_mismatch", { section: f.name });
+      if (
+        sectionId &&
+        (managedWorktree || worktreeProvider) &&
+        archives.moving(f.hostId, f.path)
+      )
+        throw userError("srv_chat_place_blocked", { section: f.name });
       const branch =
         req.environment.type === "host" &&
         req.environment.workspace.type === "unmanaged"
@@ -3877,17 +3890,16 @@ export default async function plugin(bb: BbPluginApi) {
                   type: "existing" as const,
                   hostId: f.hostId,
                 },
-                inputs:
-                  req.environment.environmentProviderId === "git-worktree"
-                    ? req.environment.inputs
-                    : {
-                        ...(req.environment.inputs &&
-                        typeof req.environment.inputs === "object" &&
-                        !Array.isArray(req.environment.inputs)
-                          ? req.environment.inputs
-                          : {}),
-                        path: f.path,
-                      },
+                inputs: worktreeProvider
+                  ? worktreeProvider.inputs
+                  : {
+                      ...(req.environment.inputs &&
+                      typeof req.environment.inputs === "object" &&
+                      !Array.isArray(req.environment.inputs)
+                        ? req.environment.inputs
+                        : {}),
+                      path: f.path,
+                    },
               }
             : {
                 type: "host",

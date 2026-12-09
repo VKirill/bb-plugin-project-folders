@@ -415,7 +415,29 @@ describe("project folder boundaries", () => {
           },
         }),
       ).rejects.toThrow(/srv_section_on_device/);
+      const useWorktree = (path: string) =>
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: f.id,
+          request: {
+            ...request,
+            environment: {
+              ...request.environment,
+              inputs: { kind: "existing", path },
+            },
+          },
+        });
+      await expect(useWorktree("/other-worktree")).rejects.toThrow(
+        /srv_workspace_mismatch/,
+      );
       expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(1);
+
+      await useWorktree("/work/nested");
+      expect(
+        h.harness.inspection.sdk.callsTo("threads.spawn")[1]?.[0],
+      ).toMatchObject({
+        environment: { inputs: { kind: "existing", path: "/work/nested" } },
+      });
     } finally {
       await h.harness.lifecycle.dispose();
     }
