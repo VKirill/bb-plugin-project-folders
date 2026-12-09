@@ -2089,7 +2089,7 @@ function ThreadRow({
       <div
         className="pf-thread-trailing"
         data-indicator-mode={statusIconMode || undefined}
-        data-show-menu={compact && active === thread.id || undefined}
+        data-compact={compact || undefined}
         data-menu-open={menuOpen || undefined}
       >
         {statusIconMode && !editing && (
@@ -2101,9 +2101,6 @@ function ThreadRow({
               <button
                 className="pf-icon pf-thread-menu-trigger"
                 aria-label={t("Действия чата")}
-                data-mobile-visible={
-                  compact && active === thread.id ? "" : undefined
-                }
               >
                 <Icon name="MoreHorizontal" />
               </button>

@@ -3,12 +3,9 @@ import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
-import type { rpcContract } from "../../../../server";
 import { statusForIndicator, statusLabels } from "../../../../thread-status";
-import {
-  contextUsagePercent,
-  type ThreadContextUsage,
-} from "../context-usage-contract";
+import type { threadContextUsageRpc } from "../context-usage-contract";
+import { contextUsagePercent, type ThreadContextUsage } from "../models/context-usage";
 import {
   statusForIcon,
   type StatusIconBranch,
@@ -58,17 +55,20 @@ export function ThreadStatusIcon({
   ownStatus: ThreadStatus;
   branch?: StatusIconBranch;
 }) {
-  const rpc = useRpc<typeof rpcContract>();
+  const rpc = useRpc<typeof threadContextUsageRpc>();
   const rpcRef = useRef(rpc);
   rpcRef.current = rpc;
   const [usage, setUsage] = useState<ThreadContextUsage | null>(null);
   const status = statusForIcon(ownStatus, branch);
+  // Only attach usage to a status that represents this same chat.
+  const showOwnUsage =
+    status === ownStatus && status !== "inactive" && status !== "unread";
 
   useEffect(() => {
     let active = true;
     let pending = false;
 
-    if (status === "inactive" || status === "unread") {
+    if (!showOwnUsage) {
       setUsage(null);
       return () => {
         active = false;
@@ -98,7 +98,7 @@ export function ThreadStatusIcon({
       active = false;
       window.clearInterval(timer);
     };
-  }, [status, thread.id]);
+  }, [showOwnUsage, status, thread.id]);
 
   const percent = usage ? contextUsagePercent(usage) : null;
   const statusLabel =
@@ -110,7 +110,7 @@ export function ThreadStatusIcon({
         ? thread.indicatorLabel
         : t(statusLabels[status]);
   const contextLabel =
-    status !== "inactive" && status !== "unread" && usage && percent !== null
+    showOwnUsage && usage && percent !== null
       ? formatContextLabel(usage, percent)
       : null;
   const label = [statusLabel, contextLabel].filter(Boolean).join(" · ");

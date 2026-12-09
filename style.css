@@ -2216,22 +2216,21 @@
   }
 }
 
-/* In status-icon mode, the status and context ring occupy the action slot.
-   Hover or keyboard focus reveals the existing menu trigger in that slot. */
+/* Touch layouts keep the status and the existing action button side by side. */
 .pf-thread-trailing {
-  position: relative;
+  display: flex;
   flex: none;
-  width: 28px;
-  height: 28px;
+  align-items: center;
+  gap: 2px;
 }
+.pf-thread-trailing:empty { display: none; }
 .pf-thread-trailing-status {
-  position: absolute;
-  inset: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 18px;
+  height: 26px;
   pointer-events: none;
-  transition: opacity 100ms ease-out;
 }
 .pf-context-ring {
   position: relative;
@@ -2285,44 +2284,49 @@
   align-items: center;
   justify-content: center;
 }
-.pf-thread-trailing[data-indicator-mode] .pf-thread-menu-trigger {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  opacity: 1;
-  pointer-events: auto;
-  background: var(--pk-surface, var(--sidebar, var(--background)));
-  transition: opacity 100ms ease-out;
-}
-.pf-thread-trailing[data-indicator-mode]:has(.pf-thread-trailing-status)
-  .pf-thread-menu-trigger {
-  opacity: 0;
-  pointer-events: none;
-}
-.pf-thread-trailing[data-indicator-mode]:hover .pf-thread-menu-trigger,
-.pf-thread-trailing[data-indicator-mode]:focus-within .pf-thread-menu-trigger,
-.pf-thread-trailing[data-indicator-mode][data-menu-open]
-  .pf-thread-menu-trigger,
-.pf-thread-trailing[data-indicator-mode][data-show-menu]:not(:has(.pf-thread-trailing-status))
-  .pf-thread-menu-trigger {
-  opacity: 1;
-  pointer-events: auto;
-}
-.pf-thread-trailing[data-indicator-mode]:has(.pf-thread-trailing-status):hover
-  .pf-thread-trailing-status,
-.pf-thread-trailing[data-indicator-mode]:has(.pf-thread-trailing-status):focus-within
-  .pf-thread-trailing-status,
-.pf-thread-trailing[data-indicator-mode][data-menu-open]:has(.pf-thread-trailing-status)
-  .pf-thread-trailing-status {
-  opacity: 0;
+/* Only non-compact pointer layouts swap the status and menu on hover/focus. */
+@media (hover: hover) {
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) {
+    position: relative;
+    width: 28px;
+    height: 28px;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-trailing-status {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    transition: opacity 100ms ease-out;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-menu-trigger {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: var(--pk-surface, var(--sidebar, var(--background)));
+    transition: opacity 100ms ease-out;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):has(.pf-thread-trailing-status)
+    .pf-thread-menu-trigger {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):is(:hover, :focus-within, [data-menu-open])
+    .pf-thread-menu-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):is(:hover, :focus-within, [data-menu-open])
+    .pf-thread-trailing-status {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .pf-thread-trailing-status[data-status-icon="working"] .pf-context-ring::after {
     animation: none;
   }
   .pf-context-ring::after,
-  .pf-thread-trailing-status,
-  .pf-thread-menu-trigger {
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-trailing-status,
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-menu-trigger {
     transition: none;
   }
 }
