@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- Keep the plugin's selected language when a BB-wide Russian translator is active, and translate the pinned-chat cache settings in all supported languages. Thanks to @tikhomirov ([#27](https://github.com/VKirill/bb-plugin-project-folders/pull/27)).
+
 ## 0.11.0
 
 - Add **Provider, status, and context** to the sidebar. Provider icons stay beside chat titles, and a context ring appears when BB supplies usage data for the chat. Folded branches still show statuses for hidden chats without mixing their usage with the parent’s. The open chat keeps its menu button on phones. Thanks to @tikhomirov ([#25](https://github.com/VKirill/bb-plugin-project-folders/pull/25)).

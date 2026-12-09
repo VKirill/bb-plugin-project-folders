@@ -35,6 +35,6 @@ On Windows devices, section session-context rules match Windows workspace paths 
 - [Gotchas](docs/gotchas.md) — constraints and failure behavior.
 - [Decisions](docs/decisions.md) — implementation choices supported by code and history.
 
-The interface is available in English, Russian, Spanish, French, German, Portuguese, Simplified Chinese, Japanese, Korean, Hindi and Arabic (`i18n.tsx:13-37`).
+The interface, including the pinned-chat cache settings, is available in English, Russian, Spanish, French, German, Portuguese, Simplified Chinese, Japanese, Korean, Hindi and Arabic (`i18n.tsx:13-37`). The plugin asks BB-wide Russian translators to leave its selected language unchanged.
 
 See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
