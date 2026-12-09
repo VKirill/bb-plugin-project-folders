@@ -39,7 +39,7 @@ A branch with hidden descendants shows their count, excluding descendants alread
 
 In **Classic**, quiet rows have no placeholder dot. Running chats and chats that need input keep their indicators. In Classic and **Provider and status**, a folded branch switches between status words and accessible markers using its own width, not the viewport width. CSS container queries account for the row's own status and device badge.
 
-In **Provider and status icon**, idle chats show their provider logo. Other chats show a single status icon in the same space. A folded branch shows the highest-priority status of the parent and its hidden descendants: failed, needs input, working, then unread. An expanded branch shows only the parent's own status, even when a nested branch is still folded. The hidden-chat count stays visible without status badges or dots. The working icon does not spin when reduced motion is enabled.
+In **Provider, status, and context**, the provider logo stays beside the title. The end of the row shows the chat status and a context-usage ring when BB supplies usage data. A folded branch shows the highest-priority status of the parent and its hidden descendants: failed, needs input, working, then unread. A status taken from a hidden chat does not show the parent’s usage. An expanded branch shows only the parent's own status, even when a nested branch is still folded. The hidden-chat count stays visible. On phones the open chat keeps its menu button next to the status. Animations stop when reduced motion is enabled.
 
 Both styles use theme tokens for Pokecut and Default, and labels fall back to the locale dictionaries.
 

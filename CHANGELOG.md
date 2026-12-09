@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- Add **Provider, status, and context** to the sidebar. Provider icons stay beside chat titles, and a context ring appears when BB supplies usage data for the chat. Folded branches still show statuses for hidden chats without mixing their usage with the parent’s. The open chat keeps its menu button on phones. Thanks to @tikhomirov ([#25](https://github.com/VKirill/bb-plugin-project-folders/pull/25)).
+
 ## 0.10.3
 
 - Make the tree denser and line it up. Each level now steps 12 px instead of 19 px. A chat's arrow, its guide line and its icon sit in the same columns as the arrow, guide and icon of a section, so the vertical lines run under the arrows. The default indent setting is now 1 px; if you never changed it, the old 8 px moves to the new default. Any other indent you chose stays. Phones keep their 8 px step.

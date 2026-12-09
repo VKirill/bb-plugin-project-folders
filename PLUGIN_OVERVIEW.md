@@ -16,7 +16,7 @@ The plugin puts the section tree into the New thread project chip and adds **Pro
 
 ## Your own look
 
-Four ready-made styles: Standard, Monochrome, By level and By project. Per level, pick one of 118 icons or any emoji, one of 12 theme-aware colors or a custom color, and a fill: none, icon badge, left stripe or row background. Any project or section can have its own icon, color, fill, chat sorting and limit, optionally inherited by nested sections. Density and indent are adjustable. An optional compact chat style shows status icons instead of text badges.
+Four ready-made styles: Standard, Monochrome, By level and By project. Per level, pick one of 118 icons or any emoji, one of 12 theme-aware colors or a custom color, and a fill: none, icon badge, left stripe or row background. Any project or section can have its own icon, color, fill, chat sorting and limit, optionally inherited by nested sections. Density and indent are adjustable. An optional chat style keeps provider logos and shows status and context usage when available.
 
 ## Archive and restore
 
