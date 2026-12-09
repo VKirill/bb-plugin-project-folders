@@ -6,6 +6,7 @@ it("keeps list remote resolution local by default and sends only canonical repo 
   const network = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(new Response(null, { status: 404 }));
+  let remote = { url: "https://gitlab.com/acme/sub/repo", visibilityEligible: true };
   const h = createFakePluginHost({
     pluginId: "project-folders",
     agentSkillIds: ["project-folders"],
@@ -14,7 +15,7 @@ it("keeps list remote resolution local by default and sends only canonical repo 
       remotes: [
         {
           path: "/private/local/path",
-          url: "https://oauth2:credential@gitlab.com/acme/sub/repo.git",
+          ...remote,
         },
         { path: "/unrequested", url: "https://github.com/secret/unrequested" },
       ],
@@ -126,6 +127,28 @@ it("keeps list remote resolution local by default and sends only canonical repo 
     saved.prefs.projects.checkRepoVisibility = false;
     await call("prefs_save", { prefs: saved.prefs });
     expect(network.mock.calls[1][1]!.signal!.aborted).toBe(true);
+
+    const legacy = await call("prefs_get", null) as { prefs: any };
+    delete legacy.prefs.projects.repoHosts;
+    await call("prefs_save", { prefs: legacy.prefs });
+    expect(((await call("prefs_get", null)) as any).prefs.projects.repoHosts[0].icon).toBe(imageIcon);
+
+    // Restore in the same process, while the old link is still cached.
+    const backup = await call("backup_export", null) as { tables: { preferences: { key: string; data: string }[] } };
+    const row = backup.tables.preferences.find((entry) => entry.key === "ui")!;
+    const restored = JSON.parse(row.data);
+    restored.projects.repoHosts = [{ host: "internal", aliases: [], provider: "github",
+      webUrl: "https://github.com", icon: "Github", name: "Work mirror" }];
+    restored.projects.checkRepoVisibility = true;
+    row.data = JSON.stringify(restored);
+    remote = { url: "https://github.com/acme/internal", visibilityEligible: false };
+    await call("backup_import", { backup, mode: "replace" });
+    expect(((await call("list", null)) as List).roots[0].repoUrl).toBeNull();
+    await vi.waitFor(async () => {
+      const current = (await call("list", null)) as List;
+      expect(current.roots[0]).toMatchObject({ repoUrl: remote.url, repoPrivate: null });
+    });
+    expect(network).toHaveBeenCalledTimes(2);
   } finally {
     await h.harness.lifecycle.dispose();
     network.mockRestore();

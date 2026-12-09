@@ -1,5 +1,5 @@
 import { editFolder } from "./folder-files";
-import { repoRemotes } from "./repo-remote";
+import { repoRemotes } from "./src/modules/repo-hosting/host";
 import { githubRemotes } from "./github-remote";
 import { sessionInventory } from "./session-inventory";
 import { worktreeOrigins } from "./worktree-origin";

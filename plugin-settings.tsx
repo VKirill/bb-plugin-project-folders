@@ -26,7 +26,7 @@ import {
   type AutoArchiveConfig,
 } from "./auto-archive";
 import { errorText } from "./error-text";
-import { RepoHostingSettings } from "./repo-settings";
+import { RepoHostingSettings } from "./src/modules/repo-hosting/ui";
 
 export const SETTINGS_SECTIONS = [
   "projects",

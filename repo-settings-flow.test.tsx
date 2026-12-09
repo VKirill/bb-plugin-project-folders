@@ -2,8 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { defaultPrefs } from "./preferences";
-import { RepoLink } from "./repo-link";
-import { RepoHostingSettings } from "./repo-settings";
+import { RepoLink, RepoHostingSettings } from "./src/modules/repo-hosting/ui";
 
 const state = vi.hoisted(() => ({ saved: null as any, save: vi.fn(async (prefs: any) => { state.saved = prefs; }) }));
 vi.mock("./prefs-store", () => ({ usePrefs: () => ({ prefs: defaultPrefs, loaded: true, savePrefs: state.save }) }));
@@ -46,6 +45,12 @@ it("removes a hosting entry only from the saved list", async () => {
   await waitFor(() => expect(state.saved?.projects.repoHosts.map((host: { name: string }) => host.name)).toEqual(["GitHub", "Bitbucket"]));
 });
 
+it("renders a safe fallback for a saved icon that is not in the catalog", () => {
+  const view = render(<RepoLink folder={{ id: "f1", projectId: "p1", hostId: "h1", parentId: null,
+    name: "Project", path: "/work", repoUrl: "https://github.com/acme/demo", repoProvider: "github", repoIcon: "constructor" }} />);
+  expect(view.getByRole("link", { name: "Open GitHub repository" }).querySelector("svg")).not.toBeNull();
+});
+
 it("selects and saves a built-in icon, uploads an SVG, and renders the saved icon on the project link", async () => {
   render(<RepoHostingSettings />);
   expect(screen.getByRole("tab", { name: "GitHub", selected: true })).toBeTruthy();
@@ -56,6 +61,8 @@ it("selects and saves a built-in icon, uploads an SVG, and renders the saved ico
   fireEvent.click(screen.getByRole("radio", { name: "Upload your own" }));
   const file = new File(['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0h8v8z"/></svg>'], "icon.svg", { type: "image/svg+xml" });
   fireEvent.change(screen.getByLabelText("Upload an SVG or PNG icon"), { target: { files: [file] } });
+  expect(screen.getByRole("button", { name: "Save hosting services" }).matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Remove from list" }).matches(":disabled")).toBe(true);
   const preview = await screen.findByRole("img", { name: "Current icon" });
   expect(preview.getAttribute("src")).toMatch(/^data:image\/svg\+xml;base64,/);
   fireEvent.click(screen.getByRole("button", { name: "Save hosting services" }));

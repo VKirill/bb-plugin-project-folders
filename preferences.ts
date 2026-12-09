@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { userError } from "./user-error";
 import { TREE_DEFAULT_INDENT } from "./tree-layout";
+import { defaultRepoHosts, repoHostsSchema, type RepoHost } from "./src/modules/repo-hosting";
 
 /** Version of the tree geometry stored with the indent (`view.treeGeometry`). */
 const TREE_GEOMETRY = 2;
@@ -77,23 +78,14 @@ export const startingFolderSchema = z
   .string()
   .max(4096)
   .regex(/^(?:|\/[^\x00-\x1f\x7f]*)(?![\s\S])/);
-export const repoHostSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  host: z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/),
-  aliases: z.array(z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/)).max(20).default([]),
-  provider: z.enum(["github", "gitlab", "gitea", "bitbucket", "custom"]),
-  webUrl: z.string().max(512).regex(/^https?:\/\/[a-zA-Z0-9][a-zA-Z0-9.-]*(?::[0-9]{1,5})?$/),
-  icon: z.string().min(1).max(32768).regex(/^(?:[a-zA-Z][a-zA-Z0-9]*|https:\/\/[^\s<>"']{1,504}|data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/]+={0,2})$/),
+const projectPrefsSchema = z.object({
+  startingFolder: startingFolderSchema,
+  checkRepoVisibility: z.boolean().default(false),
+  repoHosts: repoHostsSchema.default(defaultRepoHosts),
 });
-export const defaultRepoHosts = [
-  { name: "GitHub", host: "github.com", aliases: [], provider: "github", webUrl: "https://github.com", icon: "Github" },
-  { name: "GitLab", host: "gitlab.com", aliases: [], provider: "gitlab", webUrl: "https://gitlab.com", icon: "Gitlab" },
-  { name: "Bitbucket", host: "bitbucket.org", aliases: [], provider: "bitbucket", webUrl: "https://bitbucket.org", icon: "Bitbucket" },
-] as const;
+const defaultProjectPrefs = () => ({ startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts() });
 export const prefsSchema = z.object({
-  projects: z.object({ startingFolder: startingFolderSchema, checkRepoVisibility: z.boolean().default(false), repoHosts: z.array(repoHostSchema).max(50).default(() => defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] }))) }).default({
-    startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] })),
-  }),
+  projects: projectPrefsSchema.default(defaultProjectPrefs),
   chatList: z.object({
     sort: z.enum(CHAT_SORTS),
     limit: z.number().int().min(1).max(100),
@@ -127,11 +119,14 @@ export const prefsSchema = z.object({
     }),
   }),
 });
+export const prefsSaveSchema = prefsSchema.extend({
+  projects: projectPrefsSchema.extend({ repoHosts: repoHostsSchema.optional() }).optional(),
+});
 export type Prefs = z.infer<typeof prefsSchema>;
 export type ItemStyles = Record<string, ItemStyle>;
 
 export const defaultPrefs: Prefs = {
-  projects: { startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] })) },
+  projects: defaultProjectPrefs(),
   chatList: {
     sort: "activity",
     limit: 10,
@@ -243,7 +238,10 @@ export function parsePrefs(value: unknown): Prefs {
     for (const [field, v] of Object.entries(fields as object)) {
       const candidate = structuredClone(out);
       candidate[group][field] = v;
-      if (prefsSchema.safeParse(candidate).success) out[group][field] = v;
+      const parsed = prefsSchema.safeParse(candidate);
+      if (parsed.success) {
+        out[group][field] = group === "projects" && field === "repoHosts" ? parsed.data.projects.repoHosts : v;
+      }
     }
   }
   const levels = out.appearance.levels;
@@ -374,9 +372,13 @@ export const EXPORT_KIND = "bb-project-folders-preferences";
 export function exportPayload(prefs: Prefs, items: ItemStyles) {
   return { kind: EXPORT_KIND, version: 1, prefs, items };
 }
-export function parseImport(text: string): { prefs: Prefs; items: ItemStyles } {
+export function parseImport(text: string, currentRepoHosts?: RepoHost[]): { prefs: Prefs; items: ItemStyles } {
   const data = JSON.parse(text);
   if (data?.kind !== EXPORT_KIND)
     throw userError("file_settings_invalid");
-  return { prefs: parsePrefs(data.prefs), items: parseItemStyles(data.items) };
+  const prefs = parsePrefs(data.prefs);
+  if (currentRepoHosts && data.prefs?.projects?.repoHosts === undefined) {
+    prefs.projects.repoHosts = currentRepoHosts;
+  }
+  return { prefs, items: parseItemStyles(data.items) };
 }

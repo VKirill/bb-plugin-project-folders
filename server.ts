@@ -1,8 +1,8 @@
 import { listAll } from "./list-all";
 import { createBbSectionSync } from "./src/modules/bb-sections";
-import { parseRepoRemote, repoProviderForUrl } from "./repo-remote";
+import { repoProviderSchema } from "./src/modules/repo-hosting";
+import { makeRepoHosting } from "./src/modules/repo-hosting/server";
 import { agentConfiguration } from "./agent-context";
-import { createRepoVisibilityCache } from "./repo-visibility";
 import { moveHostContract } from "./move-contract";
 import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
@@ -74,6 +74,7 @@ import {
   itemStyleSchema,
   parseItemStyles,
   parsePrefs,
+  prefsSaveSchema,
   prefsSchema,
   type ItemStyles,
 } from "./preferences";
@@ -145,7 +146,7 @@ const folderSchema = z.object({
   /** A group only arranges the tree: it has no folder, chats or rules. */
   kind: z.enum(["folder", "group"]).optional(),
   repoUrl: z.string().nullable().optional(),
-  repoProvider: z.enum(["github", "gitlab", "gitea", "bitbucket", "custom"]).nullable().optional(),
+  repoProvider: repoProviderSchema.nullable().optional(),
   repoProviderName: z.string().nullable().optional(),
   repoIcon: z.string().nullable().optional(),
   repoPrivate: z.boolean().nullable().optional(),
@@ -718,7 +719,7 @@ export const rpcContract = defineRpcContract({
   },
   prefs_save: {
     input: z.object({
-      prefs: prefsSchema,
+      prefs: prefsSaveSchema,
       /** Replaces every per-item look when present (import, reset). */
       items: z.record(z.string(), itemStyleSchema).optional(),
     }),
@@ -1102,144 +1103,29 @@ export default async function plugin(bb: BbPluginApi) {
       ) ?? null
     );
   };
-  const GITHUB_CACHE_TTL_MS = 6 * 60 * 1000;
-  const githubCache = new Map<
-    string,
-    { url: string | null; private: boolean | null; at: number }
-  >();
-  const githubRefreshing = new Set<string>();
-  let repoHostsVersion = 0;
   let notifyGithubChange = () => {};
-  const githubCacheKey = (hostId: string, folderPath: string) =>
-    `${hostId}\0${folderPath}`;
-  const forgetGithub = (hostId: string, folderPath: string) => {
-    githubCache.delete(githubCacheKey(hostId, folderPath));
-  };
-  // Legacy internal names and RPC fields remain compatible with older integrations.
-  const visibility = createRepoVisibilityCache();
-  bb.onDispose(() => { visibility.dispose(); });
-  const repoChecksEnabled = () => {
+  const readUiPreferences = () => {
     const row = db.prepare("SELECT data FROM preferences WHERE key='ui'").get() as { data: string } | undefined;
-    return parsePrefs(row ? safeJson(row.data) : null).projects.checkRepoVisibility;
+    return parsePrefs(row ? safeJson(row.data) : null);
   };
-  const configuredRepoHosts = () => {
-    const row = db.prepare("SELECT data FROM preferences WHERE key='ui'").get() as { data: string } | undefined;
-    return parsePrefs(row ? safeJson(row.data) : null).projects.repoHosts;
-  };
-  const syncRepoVisibility = () => {
-    if (visibility.setEnabled(repoChecksEnabled())) {
-      for (const [key, hit] of githubCache) githubCache.set(key, { ...hit, private: null, at: 0 });
-    }
-  };
-  const withGithubUrl = (f: Folder): Folder => {
-    const hit = isGroup(f) ? undefined : githubCache.get(githubCacheKey(f.hostId, f.path));
-    const url = hit?.url ?? null;
-    const provider = url ? repoProviderForUrl(url, configuredRepoHosts()) : null;
-    const hostConfig = url ? configuredRepoHosts().find((entry) => url.startsWith(`${entry.webUrl}/`)) : undefined;
-    const hidden = url && repoChecksEnabled() ? hit?.private ?? null : null;
-    return { ...f, repoUrl: url, repoProvider: provider, repoProviderName: hostConfig?.name ?? null, repoIcon: hostConfig?.icon ?? null, repoPrivate: hidden,
-      githubUrl: provider === "github" ? url : null,
-      githubPrivate: provider === "github" ? hidden : null };
-  };
-  const refreshGithubHost = async (hostId: string, paths: string[]) => {
-    let dirty = false;
-    const version = repoHostsVersion;
-    const hosts = configuredRepoHosts();
-    const normalizedHosts = hosts.flatMap((entry) => {
-      try { return [{ ...entry, host: new URL(entry.webUrl).hostname }]; }
-      catch { return []; }
-    });
-    const validUrl = (url: string | null) => {
-      if (!url) return null;
-      try {
-        const origin = new URL(url).origin.toLowerCase();
-        const candidates = normalizedHosts.filter((entry) => entry.webUrl.toLowerCase() === origin);
-        return parseRepoRemote(url, candidates);
-      } catch { return null; }
-    };
-    try {
-      const result = await bb.hosts
-        .experimental_client({ contract: moveHostContract })
+  const repoHosting = makeRepoHosting({
+    preferences: () => readUiPreferences().projects,
+    resolve: async (hostId, paths, hosts) => {
+      const result = await bb.hosts.experimental_client({ contract: moveHostContract })
         .call("repo_remotes", { paths, hosts }, { hostId });
-      if (version !== repoHostsVersion) return false;
-      const now = Date.now();
-      const seen = new Set<string>();
-      for (const raw of result.remotes) {
-        if (!paths.includes(raw.path)) continue;
-        const row = { path: raw.path, url: validUrl(raw.url) };
-        seen.add(row.path);
-        const key = githubCacheKey(hostId, row.path);
-        const prev = githubCache.get(key);
-        githubCache.set(key, {
-          url: row.url,
-          private: prev?.url === row.url ? (prev.private ?? null) : null,
-          at: now,
-        });
-        if (prev?.url !== row.url) dirty = true;
-      }
-      for (const folderPath of paths) {
-        if (seen.has(folderPath)) continue;
-        const key = githubCacheKey(hostId, folderPath);
-        const prev = githubCache.get(key);
-        githubCache.set(key, { url: null, private: null, at: now });
-        if (prev?.url) dirty = true;
-      }
-      if (repoChecksEnabled()) {
-        const urls = [...new Set(result.remotes.filter((r) => paths.includes(r.path))
-          .map((r) => validUrl(r.url)).filter((url): url is string => !!url))];
-        await Promise.all(urls.map(async (url) => {
-          const hidden = await visibility.check(url);
-          if (!repoChecksEnabled()) return;
-          for (const [key, hit] of githubCache) {
-            if (hit.url !== url || hit.private === hidden) continue;
-            githubCache.set(key, { ...hit, private: hidden });
-            dirty = true;
-          }
-        }));
-      }
-    } catch {
-      if (version !== repoHostsVersion) return false;
-      // Back off failed host reads too; keep list available and previous links intact.
-      for (const folderPath of paths) {
-        const key = githubCacheKey(hostId, folderPath);
-        const prev = githubCache.get(key);
-        githubCache.set(key, { url: prev?.url ?? null, private: prev?.private ?? null, at: Date.now() });
-      }
-    }
-    return dirty;
-  };
-  const scheduleGithubRefresh = (connected: Set<string>, items: Folder[]) => {
-    syncRepoVisibility();
-    const byHost = new Map<string, string[]>();
-    const now = Date.now();
-    for (const f of items) {
-      if (isGroup(f) || !connected.has(f.hostId)) continue;
-      const hit = githubCache.get(githubCacheKey(f.hostId, f.path));
-      if (hit && now - hit.at < GITHUB_CACHE_TTL_MS) continue;
-      const list = byHost.get(f.hostId) ?? [];
-      if (!list.includes(f.path)) list.push(f.path);
-      byHost.set(f.hostId, list);
-    }
-    for (const [hostId, paths] of byHost) {
-      if (!paths.length || githubRefreshing.has(hostId)) continue;
-      githubRefreshing.add(hostId);
-      const version = repoHostsVersion;
-      void refreshGithubHost(hostId, paths.slice(0, 128))
-        .then((dirty) => {
-          if (dirty) notifyGithubChange();
-        })
-        .finally(() => {
-          githubRefreshing.delete(hostId);
-          if (version !== repoHostsVersion) notifyGithubChange();
-        });
-    }
-  };
+      return result.remotes;
+    },
+    changed: () => notifyGithubChange(),
+  });
+  bb.onDispose(repoHosting.dispose);
+  const forgetGithub = repoHosting.forget;
   /**
    * Linked git worktrees (`git worktree add ../repo-feature-x`) sit beside the
    * section's folder, not in it. Their main checkout, read on the device, puts
    * a chat that moved into one back under the section it came from.
    */
   const WORKTREE_RETRY_MS = 10 * 60 * 1000;
+  const worktreeCacheKey = (hostId: string, path: string) => `${hostId}\0${path}`;
   const worktreeMains = new Map<string, { main: string | null; at: number }>();
   const worktreeRefreshing = new Set<string>();
   const sectionForEnvironment = (
@@ -1250,7 +1136,7 @@ export default async function plugin(bb: BbPluginApi) {
   ): Folder | null => {
     const own = sectionForMatches(foldersAt(hostId, envPath, projectId));
     if (own) return own;
-    const main = worktreeMains.get(githubCacheKey(hostId, envPath))?.main;
+    const main = worktreeMains.get(worktreeCacheKey(hostId, envPath))?.main;
     if (!main) return null;
     // A worktree of the project's own checkout stays at the project root.
     if (rootPaths.includes(canonicalPath(hostId, main))) return null;
@@ -1269,7 +1155,7 @@ export default async function plugin(bb: BbPluginApi) {
           .map((o) => [o.path, o.main] as const),
       );
       for (const p of paths) {
-        const key = githubCacheKey(hostId, p);
+        const key = worktreeCacheKey(hostId, p);
         const main = found.get(p) ?? null;
         if ((worktreeMains.get(key)?.main ?? null) !== main) dirty = true;
         worktreeMains.set(key, { main, at: now });
@@ -1277,7 +1163,7 @@ export default async function plugin(bb: BbPluginApi) {
     } catch {
       // A device on an older plugin build has no worktree_origins: retry later.
       for (const p of paths) {
-        const key = githubCacheKey(hostId, p);
+        const key = worktreeCacheKey(hostId, p);
         worktreeMains.set(key, { main: worktreeMains.get(key)?.main ?? null, at: now });
       }
     }
@@ -1291,7 +1177,7 @@ export default async function plugin(bb: BbPluginApi) {
     const now = Date.now();
     for (const { hostId, path: p } of pending) {
       if (!connected.has(hostId)) continue;
-      const hit = worktreeMains.get(githubCacheKey(hostId, p));
+      const hit = worktreeMains.get(worktreeCacheKey(hostId, p));
       // A found main checkout does not change; an unknown one is asked again later.
       if (hit && (hit.main || now - hit.at < WORKTREE_RETRY_MS)) continue;
       const list = byHost.get(hostId) ?? [];
@@ -2936,12 +2822,12 @@ export default async function plugin(bb: BbPluginApi) {
         .all() as { threadId: string; folderId: string | null }[])
         places[row.threadId] = row.folderId ?? "";
       const machines = await bb.sdk.hosts.list();
-      const listedFolders = fs.map((f) => withGithubUrl(withPaths(f)));
-      const listedRoots = projectRoots.map(withGithubUrl);
+      const listedFolders = fs.map((f) => repoHosting.decorate(withPaths(f)));
+      const listedRoots = projectRoots.map(repoHosting.decorate);
       const connected = new Set(
         machines.filter((h) => h.status === "connected").map((h) => h.id),
       );
-      scheduleGithubRefresh(connected, [...listedFolders, ...listedRoots]);
+      repoHosting.schedule(connected, [...listedFolders, ...listedRoots]);
       scheduleWorktreeRefresh(connected, worktreesToRead);
       return {
         folders: listedFolders,
@@ -4033,11 +3919,13 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     prefs_save: ({ prefs, items }) => {
-      const previousRepoHosts = JSON.stringify(configuredRepoHosts());
+      const next = parsePrefs({ ...prefs, projects: {
+        ...prefs.projects, repoHosts: prefs.projects?.repoHosts ?? readUiPreferences().projects.repoHosts,
+      } });
       db.transaction(() => {
         db.prepare(
           "INSERT INTO preferences (key, data) VALUES ('ui', ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
-        ).run(JSON.stringify(prefs));
+        ).run(JSON.stringify(next));
         if (items) {
           db.prepare("DELETE FROM item_styles").run();
           for (const [key, style] of Object.entries(parseItemStyles(items)))
@@ -4047,11 +3935,7 @@ export default async function plugin(bb: BbPluginApi) {
             );
         }
       })();
-      if (previousRepoHosts !== JSON.stringify(prefs.projects.repoHosts)) {
-        repoHostsVersion++;
-        githubCache.clear();
-      }
-      syncRepoVisibility();
+      repoHosting.sync();
       bb.realtime.publish("prefs", {});
       changed();
       return { ok: true as const };
@@ -4077,7 +3961,7 @@ export default async function plugin(bb: BbPluginApi) {
     backup_import: ({ backup, mode }) => {
       const parsed = parseBackup(backup);
       const counts = importTables(db, parsed.tables, mode ?? "replace");
-      syncRepoVisibility();
+      repoHosting.sync();
       const agentsRow = db
         .prepare("SELECT data FROM preferences WHERE key='agents'")
         .get() as { data: string } | undefined;

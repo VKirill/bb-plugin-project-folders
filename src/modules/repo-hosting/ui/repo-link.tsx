@@ -6,10 +6,10 @@ import {
   Root as Tooltip,
   Trigger as TooltipTrigger,
 } from "@radix-ui/react-tooltip";
-import { Icon } from "./components/ui/icon";
-import { folderIcon } from "./appearance";
-import { t } from "./i18n";
-import type { Folder } from "./server";
+import { Icon } from "../../../../components/ui/icon";
+import { folderIcon } from "../../../../appearance";
+import { t } from "../../../../i18n";
+import type { Folder } from "../../../../server";
 
 type Provider = NonNullable<Folder["repoProvider"]>;
 
@@ -69,7 +69,8 @@ const labels = {
 
 function ProviderIcon({ provider, icon }: { provider: Provider; icon?: string | null }) {
   if (icon?.startsWith("https://") || icon?.startsWith("data:image/")) return <img src={icon} alt="" referrerPolicy="no-referrer" className="size-4 object-contain" />;
-  const name = icon ?? ({ github: "Github", gitlab: "Gitlab", bitbucket: "Bitbucket", gitea: "Gitea", custom: "GitBranch" } as const)[provider];
+  const fallback = ({ github: "Github", gitlab: "Gitlab", bitbucket: "Bitbucket", gitea: "Gitea", custom: "GitBranch" } as const)[provider];
+  const name = icon && folderIcon(icon) ? icon : fallback;
   const svg = folderIcon(name);
   return svg ? <HugeiconsIcon icon={svg} className={name === "Gitea" ? "pf-repo-gitea-icon" : undefined} /> : <Icon name={name} />;
 }

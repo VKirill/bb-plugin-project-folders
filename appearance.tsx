@@ -156,7 +156,7 @@ import {
   type Style,
 } from "./preferences";
 import { errorText } from "./error-text";
-import { gitProviderIcons } from "./git-provider-icons";
+import { gitProviderIcons } from "./src/modules/repo-hosting/ui/icons";
 
 export const ICON_GROUPS: {
   label: Parameters<typeof t>[0];
@@ -321,8 +321,7 @@ const ICONS: Record<string, IconSvgElement> = Object.assign(
   {},
   ...ICON_GROUPS.map((g) => g.icons),
 );
-export const isFolderIconName = (name: string) => Object.hasOwn(ICONS, name);
-export const folderIcon = (name: string) => ICONS[name];
+export const folderIcon = (name: string) => Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
 const EMOJIS = [
   "📁",
   "📂",
@@ -417,7 +416,7 @@ export function Glyph({
         <span className="pf-emoji">{icon.slice(6)}</span>
       </span>
     );
-  const svg = ICONS[icon.slice(5)] ?? FolderIcon;
+  const svg = folderIcon(icon.slice(5)) ?? FolderIcon;
   return (
     <span className={cls} style={style} aria-hidden="true">
       <HugeiconsIcon icon={svg} strokeWidth={1.8} />
@@ -931,7 +930,7 @@ export function AppearanceSettings() {
 }
 
 export function TransferSettings() {
-  const { prefs, items, savePrefs } = usePrefs();
+  const { prefs, items, loaded, savePrefs } = usePrefs();
   const rpc = useRpc<typeof rpcContract>();
   const [withItems, setWithItems] = useState(true);
   const [merge, setMerge] = useState(false);
@@ -990,6 +989,7 @@ export function TransferSettings() {
           <Button
             size="sm"
             variant="outline"
+            disabled={!loaded}
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="FolderExport" />
@@ -1022,7 +1022,7 @@ export function TransferSettings() {
             e.target.value = "";
             if (!file) return;
             try {
-              const data = parseImport(await file.text());
+              const data = parseImport(await file.text(), prefs.projects.repoHosts);
               await savePrefs(data.prefs, withItems ? data.items : undefined);
               setMessage(t("Настройки импортированы."));
             } catch (err) {
