@@ -71,6 +71,24 @@ describe("preferences", () => {
     ).toEqual(projects);
   });
 
+  it("normalizes imported host settings even when unrelated fields fall back", () => {
+    const repoHosts = [{ name: "Work", host: "Git.Example.com", provider: "gitea",
+      webUrl: "https://Git.Example.com:443/", icon: "Gitea" }];
+    expect(parsePrefs({ projects: { repoHosts }, view: { indent: -1 } }).projects.repoHosts).toEqual([
+      { ...repoHosts[0], host: "git.example.com", webUrl: "https://git.example.com", aliases: [] },
+    ]);
+  });
+
+  it("preserves configured hosts from legacy appearance files, but honors an explicit empty list", () => {
+    const current = [{ ...defaultPrefs.projects.repoHosts[0], aliases: ["work"] }];
+    const { repoHosts: _, ...legacyProjects } = defaultPrefs.projects;
+    const from = (projects: unknown) => parseImport(JSON.stringify({
+      ...exportPayload(defaultPrefs, {}), prefs: { ...defaultPrefs, projects },
+    }), current).prefs.projects;
+    expect(from(legacyProjects).repoHosts).toEqual(current);
+    expect(from({ ...legacyProjects, repoHosts: [] }).repoHosts).toEqual([]);
+  });
+
   it("preserves the starting folder across export and import, rejecting invalid paths", () => {
     const prefs = {
       ...defaultPrefs,

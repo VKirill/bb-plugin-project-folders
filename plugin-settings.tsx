@@ -26,6 +26,7 @@ import {
   type AutoArchiveConfig,
 } from "./auto-archive";
 import { errorText } from "./error-text";
+import { RepoHostingSettings } from "./src/modules/repo-hosting/ui";
 
 export const SETTINGS_SECTIONS = [
   "projects",
@@ -38,6 +39,7 @@ export const SETTINGS_SECTIONS = [
   "session",
   "cache",
   "archive",
+  "repoHosting",
   "transfer",
   "language",
 ] as const;
@@ -51,6 +53,11 @@ const meta = (section: SettingsSection) =>
       icon: "Folder",
       title: t("Проекты"),
       hint: t("Начальная папка для новых проектов."),
+    },
+    repoHosting: {
+      icon: "GitBranch",
+      title: t("Git-хостинги"),
+      hint: t("Адреса и значки репозиториев в списке проектов."),
     },
     list: {
       icon: "ListTodo",
@@ -437,6 +444,7 @@ export function SettingsPane({
         <p>{m.hint}</p>
       </header>
       {section === "projects" && <ProjectSettings />}
+      {section === "repoHosting" && <RepoHostingSettings />}
       {section === "list" && <ChatSettings />}
       {section === "appearance" && <AppearanceSettings />}
       {section === "rules" && (

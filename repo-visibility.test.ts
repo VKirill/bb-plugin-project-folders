@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createRepoVisibilityCache } from "./repo-visibility";
+import { createRepoVisibilityCache } from "./src/modules/repo-hosting/server";
 
 it("makes no requests by default, deduplicates concurrent checks and caches all outcomes for 30 minutes", async () => {
   let time = 10;

@@ -675,6 +675,25 @@ it("lists the plugin settings sections in the tree sidebar and opens them", asyn
   expect(side.textContent).toContain("Appearance");
   fireEvent.click(view.getByRole("button", { name: "Projects" }));
   await view.findByRole("textbox", { name: "New project starting folder" });
+  fireEvent.click(view.getByRole("button", { name: "Git hosting services" }));
+  expect(await view.findByRole("button", { name: "Add hosting service" })).toBeTruthy();
+  expect(view.getAllByRole("tab").length).toBeGreaterThanOrEqual(3);
+  const hostingNav = [...side.querySelectorAll("button")].map((button) => button.textContent);
+  expect(hostingNav.indexOf("Section archive") + 1).toBe(hostingNav.indexOf("Git hosting services"));
+  const firstHosting = view.baseElement.querySelector("fieldset")!;
+  fireEvent.click(within(firstHosting).getByRole("button", { name: "Choose icon" }));
+  for (const name of ["Github", "Gitlab", "Bitbucket", "Gitea", "FolderCode"])
+    expect(within(firstHosting).getByRole("button", { name })).toBeTruthy();
+  expect(within(firstHosting).queryByLabelText("Upload an SVG or PNG icon")).toBeNull();
+  fireEvent.click(within(firstHosting).getByRole("radio", { name: "Upload your own" }));
+  expect(within(firstHosting).getByLabelText("Upload an SVG or PNG icon")).toBeTruthy();
+  expect(within(firstHosting).queryByRole("button", { name: "Choose icon" })).toBeNull();
+  fireEvent.click(within(firstHosting).getByRole("radio", { name: "Choose" }));
+  expect(within(firstHosting).getByRole("button", { name: "Choose icon" })).toBeTruthy();
+  expect(within(firstHosting).queryByLabelText("Upload an SVG or PNG icon")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Add hosting service" }));
+  expect(view.getByRole("tab", { selected: true }).textContent).toContain("Custom service");
+  expect(view.getByRole("textbox", { name: "Host or SSH alias" })).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Section archive" }));
   await view.findByText("Archive is empty");
   expandProject(view);

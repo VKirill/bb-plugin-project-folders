@@ -119,7 +119,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
-import { RepoLink } from "./repo-link";
+import { RepoLink } from "./src/modules/repo-hosting/ui";
 import { statusLabels, threadStatus } from "./thread-status";
 import { ThreadStatusIcon } from "./src/modules/chat-list";
 import {

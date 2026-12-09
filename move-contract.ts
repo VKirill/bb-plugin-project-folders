@@ -1,5 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { repoRouteSchema } from "./src/modules/repo-hosting";
 import {
   sessionInventoryInput,
   sessionInventoryOutput,
@@ -54,11 +55,14 @@ export const moveHostContract = defineRpcContract({
     }),
   },
   repo_remotes: {
-    input: z.object({ paths: z.array(z.string().min(1).max(4096)).max(128) }).strict(),
+    input: z.object({
+      paths: z.array(z.string().min(1).max(4096)).max(128),
+      hosts: z.array(repoRouteSchema).max(50).optional(),
+    }).strict(),
     output: z.object({
-      remotes: z.array(
-        z.object({ path: z.string(), url: z.string().nullable() }),
-      ),
+      remotes: z.array(z.object({
+        path: z.string(), url: z.string().nullable(), visibilityEligible: z.boolean().optional(),
+      })).max(128),
     }),
   },
   worktree_origins: {

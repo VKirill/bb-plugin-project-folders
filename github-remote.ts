@@ -1,4 +1,4 @@
-import { repoPrivateForUrl } from "./repo-remote";
+import { repoPrivateForUrl } from "./src/modules/repo-hosting/server";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 

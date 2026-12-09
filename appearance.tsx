@@ -156,6 +156,7 @@ import {
   type Style,
 } from "./preferences";
 import { errorText } from "./error-text";
+import { gitProviderIcons } from "./src/modules/repo-hosting/ui/icons";
 
 export const ICON_GROUPS: {
   label: Parameters<typeof t>[0];
@@ -208,6 +209,7 @@ export const ICON_GROUPS: {
       Server: ServerStack01Icon,
       Cloud: CloudIcon,
       GitBranch: GitBranchIcon,
+      ...gitProviderIcons,
       Bug: Bug01Icon,
       Api: ApiIcon,
       Puzzle: PuzzleIcon,
@@ -319,6 +321,7 @@ const ICONS: Record<string, IconSvgElement> = Object.assign(
   {},
   ...ICON_GROUPS.map((g) => g.icons),
 );
+export const folderIcon = (name: string) => Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
 const EMOJIS = [
   "📁",
   "📂",
@@ -413,7 +416,7 @@ export function Glyph({
         <span className="pf-emoji">{icon.slice(6)}</span>
       </span>
     );
-  const svg = ICONS[icon.slice(5)] ?? FolderIcon;
+  const svg = folderIcon(icon.slice(5)) ?? FolderIcon;
   return (
     <span className={cls} style={style} aria-hidden="true">
       <HugeiconsIcon icon={svg} strokeWidth={1.8} />
@@ -448,12 +451,14 @@ export function useFolderLook(folders: readonly TreeFolder[]) {
   };
 }
 
-function IconPicker({
+export function IconPicker({
   value,
   onChange,
+  showEmoji = true,
 }: {
   value: string | undefined;
   onChange: (icon: string) => void;
+  showEmoji?: boolean;
 }) {
   const [emoji, setEmoji] = useState("");
   const [query, setQuery] = useState("");
@@ -495,7 +500,7 @@ function IconPicker({
           </div>
         );
       })}
-      {!q && (
+      {!q && showEmoji && (
         <>
           <div className="pf-picker-group">{t("Эмодзи")}</div>
           <div className="pf-picker-grid">
@@ -925,7 +930,7 @@ export function AppearanceSettings() {
 }
 
 export function TransferSettings() {
-  const { prefs, items, savePrefs } = usePrefs();
+  const { prefs, items, loaded, savePrefs } = usePrefs();
   const rpc = useRpc<typeof rpcContract>();
   const [withItems, setWithItems] = useState(true);
   const [merge, setMerge] = useState(false);
@@ -984,6 +989,7 @@ export function TransferSettings() {
           <Button
             size="sm"
             variant="outline"
+            disabled={!loaded}
             onClick={() => fileRef.current?.click()}
           >
             <Icon name="FolderExport" />
@@ -1016,7 +1022,7 @@ export function TransferSettings() {
             e.target.value = "";
             if (!file) return;
             try {
-              const data = parseImport(await file.text());
+              const data = parseImport(await file.text(), prefs.projects.repoHosts);
               await savePrefs(data.prefs, withItems ? data.items : undefined);
               setMessage(t("Настройки импортированы."));
             } catch (err) {
