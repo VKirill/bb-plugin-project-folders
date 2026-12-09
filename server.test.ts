@@ -355,6 +355,93 @@ describe("project folder boundaries", () => {
       }
     },
   );
+  it("starts a section chat in a project worktree on the section's own device", async () => {
+    const h = await setup();
+    try {
+      const f = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Nested",
+        relativePath: "nested",
+      })) as { id: string };
+      h.harness.inspection.sdk.stub("threads.spawn", async () =>
+        makeThreadResponse({ id: "new-chat", projectId: "p1" }),
+      );
+      h.harness.inspection.sdk.stub("threads.get", async () =>
+        makeThreadResponse({
+          id: "new-chat",
+          projectId: "p1",
+          environmentId: null,
+        }),
+      );
+      const request = {
+        projectId: "p1",
+        providerId: "codex",
+        model: "selected-model",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        executionInputSources: { model: "explicit" },
+        input: [{ type: "text", text: "hello" }],
+        environment: {
+          type: "provider",
+          environmentProviderId: "git-worktree",
+          machine: { type: "existing", hostId: "h1" },
+          inputs: { branch: { kind: "default" } },
+        },
+      };
+      await h.harness.behavior.callRpc("spawn", {
+        projectId: "p1",
+        folderId: f.id,
+        request,
+      });
+      const [call] = h.harness.inspection.sdk.callsTo("threads.spawn");
+      const spawned = call?.[0] as { environment: Record<string, unknown> };
+      expect(spawned.environment).toEqual({
+        type: "provider",
+        environmentProviderId: "git-worktree",
+        machine: { type: "existing", hostId: "h1" },
+        inputs: { branch: { kind: "default" } },
+      });
+      await expect(
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: null,
+          request: {
+            ...request,
+            environment: {
+              ...request.environment,
+              machine: { type: "existing", hostId: "wrong-host" },
+            },
+          },
+        }),
+      ).rejects.toThrow(/srv_section_on_device/);
+      const useWorktree = (path: string) =>
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: f.id,
+          request: {
+            ...request,
+            environment: {
+              ...request.environment,
+              inputs: { kind: "existing", path },
+            },
+          },
+        });
+      await expect(useWorktree("/other-worktree")).rejects.toThrow(
+        /srv_workspace_mismatch/,
+      );
+      expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(1);
+
+      await useWorktree("/work/nested");
+      expect(
+        h.harness.inspection.sdk.callsTo("threads.spawn")[1]?.[0],
+      ).toMatchObject({
+        environment: { inputs: { kind: "existing", path: "/work/nested" } },
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("spawns a chat under a group in the nearest section folder and files it there", async () => {
     const h = await setup();
     try {
