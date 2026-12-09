@@ -1,71 +1,149 @@
-import {
-  experimental_ProviderIcon as ProviderIcon,
-  type ExperimentalProviderIconProps,
-  type PluginSidebarThread,
-} from "@get-bb/plugin-sdk/app";
-import { Icon, type BuiltinIconName } from "../../../../components/ui/icon";
+import { useEffect, useRef, useState } from "react";
+import { useRpc } from "@get-bb/plugin-sdk/app";
+import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
-import { statusLabels, threadStatus } from "../../../../thread-status";
-import { statusForIcon, type StatusIconBranch, type ThreadStatus } from "../models/status-icon";
+import { statusForIndicator, statusLabels } from "../../../../thread-status";
+import type { threadContextUsageRpc } from "../context-usage-contract";
+import { contextUsagePercent, type ThreadContextUsage } from "../models/context-usage";
+import {
+  statusForIcon,
+  type StatusIconBranch,
+  type ThreadStatus,
+} from "../models/status-icon";
 
-const STATUS_ICONS = {
-  failed: "CircleX",
-  waiting: "AlertTriangle",
-  working: "Refresh01",
-  unread: "CircleCheck",
-} as const satisfies Record<Exclude<ThreadStatus, "inactive">, BuiltinIconName>;
+function ThreadStatusGlyph({ status }: { status: ThreadStatus }) {
+  if (status === "inactive") return null;
+  if (status === "unread") {
+    return <span className="pf-status-unread-square" aria-hidden="true" />;
+  }
+  if (status === "working") {
+    return (
+      <span className="pf-loading-dots" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+    );
+  }
 
-const INDICATOR_ONLY = {
-  hasPendingInteraction: false,
-  isUnread: false,
-  activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0, goals: 0 },
-};
+  const icon = status === "waiting" ? "CircleQuestion" : "CircleX";
+
+  return (
+    <Icon
+      name={icon}
+      className={`pf-status-icon pf-state-${status}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+function formatContextLabel(
+  usage: ThreadContextUsage,
+  percent: number,
+): string {
+  const approximate = usage.estimated ? "≈" : "";
+  return `${t("Контекст")}: ${approximate}${percent}%`;
+}
 
 export function ThreadStatusIcon({
   thread,
   ownStatus,
   branch,
-  provider,
 }: {
-  thread: Pick<PluginSidebarThread, "providerId" | "indicator" | "indicatorLabel">;
+  thread: Pick<PluginSidebarThread, "id" | "indicator" | "indicatorLabel">;
   ownStatus: ThreadStatus;
   branch?: StatusIconBranch;
-  provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
 }) {
+  const rpc = useRpc<typeof threadContextUsageRpc>();
+  const rpcRef = useRef(rpc);
+  rpcRef.current = rpc;
+  const [usage, setUsage] = useState<ThreadContextUsage | null>(null);
   const status = statusForIcon(ownStatus, branch);
-  if (status === "inactive") {
-    const name = provider?.displayName ?? thread.providerId;
-    return (
-      <span className="pf-provider" data-provider-id={thread.providerId} title={name} aria-label={name}>
-        <ProviderIcon
-          providerKind="agent"
-          provider={provider ?? { id: thread.providerId }}
-          className="pf-provider-icon"
-        />
-      </span>
-    );
-  }
+  // Only attach usage to a status that represents this same chat.
+  const showOwnUsage =
+    status === ownStatus && status !== "inactive" && status !== "unread";
 
-  // BB labels describe the chat's own indicator, not hidden chats or other activity.
-  const label = status === ownStatus && thread.indicatorLabel
-    && threadStatus({ ...INDICATOR_ONLY, indicator: thread.indicator }) === status
-    ? thread.indicatorLabel
-    : t(statusLabels[status]);
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+
+    if (!showOwnUsage) {
+      setUsage(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await rpcRef.current.call("thread_context_usage", {
+          threadId: thread.id,
+        });
+        if (active) setUsage(result.usage);
+      } catch {
+        // Keep the latest value if a background refresh briefly fails.
+      } finally {
+        pending = false;
+      }
+    };
+
+    void refresh();
+    if (status !== "working") return () => void (active = false);
+
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [showOwnUsage, status, thread.id]);
+
+  const percent = usage ? contextUsagePercent(usage) : null;
+  const statusLabel =
+    status === "inactive"
+      ? null
+      : status === ownStatus &&
+          thread.indicatorLabel &&
+          statusForIndicator(thread.indicator) === status
+        ? thread.indicatorLabel
+        : t(statusLabels[status]);
+  const contextLabel =
+    showOwnUsage && usage && percent !== null
+      ? formatContextLabel(usage, percent)
+      : null;
+  const label = [statusLabel, contextLabel].filter(Boolean).join(" · ");
+
+  if (!label) return null;
+
+  const angle = `${(percent ?? 0) * 3.6}deg`;
 
   return (
     <span
-      className="pf-provider"
-      data-provider-id={thread.providerId}
+      className="pf-thread-trailing-status"
       data-status-icon={status}
       role="img"
-      title={label}
       aria-label={label}
+      title={label}
     >
-      <Icon
-        name={STATUS_ICONS[status]}
-        className={`pf-provider-icon pf-status-icon pf-state-${status}`}
-        aria-hidden="true"
-      />
+      {contextLabel ? (
+        <span
+          className="pf-context-ring"
+          style={{ "--pf-context-angle": angle } as React.CSSProperties}
+          aria-hidden="true"
+        >
+          <span className="pf-context-center">
+            {status !== "working" && (
+              <span className="pf-context-status-glyph">
+                <ThreadStatusGlyph status={status} />
+              </span>
+            )}
+          </span>
+        </span>
+      ) : (
+        <ThreadStatusGlyph status={status} />
+      )}
     </span>
   );
 }

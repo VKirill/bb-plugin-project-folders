@@ -1981,7 +1981,7 @@ function ThreadRow({
                 {thread.hasPendingInteraction ? "◉" : "●"}
               </span>
             )}
-          {threadDisplay === "provider-status" && (
+          {threadDisplay !== "classic" && (
             <span
               className="pf-provider"
               data-provider-id={thread.providerId}
@@ -1993,17 +1993,16 @@ function ThreadRow({
                 provider={provider ?? { id: thread.providerId }}
                 className="pf-provider-icon"
               />
-              {(compact || nested) && status !== "inactive" && (
-                <span
-                  className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
-                  role="img"
-                  aria-label={t(statusLabels[status])}
-                />
-              )}
+              {threadDisplay === "provider-status" &&
+                (compact || nested) &&
+                status !== "inactive" && (
+                  <span
+                    className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
+                    role="img"
+                    aria-label={t(statusLabels[status])}
+                  />
+                )}
             </span>
-          )}
-          {statusIconMode && (
-            <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} provider={provider} />
           )}
           {thread.isPinned && <Icon name="Pin" />}
           <span
@@ -2087,66 +2086,79 @@ function ThreadRow({
           {renameError}
         </span>
       )}
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        {(!compact || active === thread.id) && (
-          <DropdownMenuTrigger asChild>
-            <button className="pf-icon" aria-label={t("Действия чата")}>
-              <Icon name="MoreHorizontal" />
-            </button>
-          </DropdownMenuTrigger>
+      <div
+        className="pf-thread-trailing"
+        data-indicator-mode={statusIconMode || undefined}
+        data-compact={compact || undefined}
+        data-menu-open={menuOpen || undefined}
+      >
+        {statusIconMode && !editing && (
+          <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} />
         )}
-        {/* Other rows on a phone open this menu through the row hold. */}
-        <DropdownMenuContent
-          align="end"
-          onCloseAutoFocus={(event) => {
-            if (editing) {
-              event.preventDefault();
-              inputRef.current?.focus();
-            }
-          }}
-        >
-          <DropdownMenuItem onSelect={beginRename}>
-            <Icon name="Pencil" />
-            {t("Переименовать")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => void a.setPinned(thread.id, !thread.isPinned)}
-          >
-            <Icon name="Pin" />
-            {thread.isPinned ? t("Открепить") : t("Закрепить")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => void a.setRead(thread.id, thread.isUnread)}
-          >
-            <Icon name="Check" />
-            {thread.isUnread
-              ? t("Отметить прочитанным")
-              : t("Отметить непрочитанным")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onMove(thread)}>
-            <Icon name="Folder" />
-            {t("Переместить в подраздел…")}
-          </DropdownMenuItem>
-          {onUnplace && (
-            <DropdownMenuItem onSelect={onUnplace}>
-              <Icon name="FolderSync" />
-              {t("Вернуть в рабочую папку")}
-            </DropdownMenuItem>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          {(!compact || active === thread.id) && (
+            <DropdownMenuTrigger asChild>
+              <button
+                className="pf-icon pf-thread-menu-trigger"
+                aria-label={t("Действия чата")}
+              >
+                <Icon name="MoreHorizontal" />
+              </button>
+            </DropdownMenuTrigger>
           )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => a.archive(thread.id)}>
-            <Icon name="Archive" />
-            {t("В архив")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={() => a.requestDelete(thread.id)}
+          {/* Other rows on a phone open this menu through the row hold. */}
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={(event) => {
+              if (editing) {
+                event.preventDefault();
+                inputRef.current?.focus();
+              }
+            }}
           >
-            <Icon name="Trash2" />
-            {t("Удалить…")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <DropdownMenuItem onSelect={beginRename}>
+              <Icon name="Pencil" />
+              {t("Переименовать")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void a.setPinned(thread.id, !thread.isPinned)}
+            >
+              <Icon name="Pin" />
+              {thread.isPinned ? t("Открепить") : t("Закрепить")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => void a.setRead(thread.id, thread.isUnread)}
+            >
+              <Icon name="Check" />
+              {thread.isUnread
+                ? t("Отметить прочитанным")
+                : t("Отметить непрочитанным")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onMove(thread)}>
+              <Icon name="Folder" />
+              {t("Переместить в подраздел…")}
+            </DropdownMenuItem>
+            {onUnplace && (
+              <DropdownMenuItem onSelect={onUnplace}>
+                <Icon name="FolderSync" />
+                {t("Вернуть в рабочую папку")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => a.archive(thread.id)}>
+              <Icon name="Archive" />
+              {t("В архив")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => a.requestDelete(thread.id)}
+            >
+              <Icon name="Trash2" />
+              {t("Удалить…")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   );
 }

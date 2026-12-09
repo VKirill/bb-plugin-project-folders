@@ -2125,7 +2125,7 @@
   position: relative;
   color: var(--pk-muted, var(--muted-foreground));
 }
-.pf-provider-icon { width: 16px; height: 16px; }
+.pf-provider-icon { width: 14px; height: 14px; }
 .pf-thread-state {
   flex: none;
   min-width: 0;
@@ -2157,18 +2157,53 @@
   background: currentColor;
   box-shadow: 0 0 0 2px var(--pk-surface, var(--sidebar, var(--background)));
 }
-/* Icon-mode rows swap the provider artwork for a status icon in the same
-   theme colours: 16px like the section label icons with a 2.4px stroke (CSS
-   beats the hugeicons presentation attributes) so the status reads on light
-   and dark themes alike; "working" spins unless the user asked for less. */
-.pf-provider .pf-status-icon {
-  stroke-width: 2.4px;
+/* The right-side status glyph stays legible beside the context ring. */
+.pf-thread-trailing-status .pf-status-icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.2px;
 }
-.pf-provider .pf-status-icon * {
-  stroke-width: 2.4px;
+.pf-thread-trailing-status .pf-status-icon * {
+  stroke-width: 2.2px;
 }
-.pf-status-icon.pf-state-working {
-  animation: pf-spin 1.2s linear infinite;
+.pf-status-unread-square {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 35%, transparent);
+}
+.pf-loading-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  width: 12px;
+  height: 10px;
+}
+.pf-loading-dots > span {
+  width: 2.5px;
+  height: 2.5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pf-dot-hop 900ms ease-in-out infinite;
+}
+.pf-loading-dots > span:nth-child(2) {
+  animation-delay: 150ms;
+}
+.pf-loading-dots > span:nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes pf-dot-hop {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-2px);
+  }
 }
 @keyframes pf-spin {
   to {
@@ -2176,8 +2211,123 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-status-icon.pf-state-working {
+  .pf-loading-dots > span {
     animation: none;
+  }
+}
+
+/* Touch layouts keep the status and the existing action button side by side. */
+.pf-thread-trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.pf-thread-trailing:empty { display: none; }
+.pf-thread-trailing-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 26px;
+  pointer-events: none;
+}
+.pf-context-ring {
+  position: relative;
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border-radius: 50%;
+  --pf-context-color: currentColor;
+}
+.pf-context-center {
+  position: absolute;
+  inset: 2px;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.pf-context-status-glyph .pf-status-icon {
+  width: 10px;
+  height: 10px;
+}
+.pf-context-ring::before,
+.pf-context-ring::after {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  content: "";
+}
+.pf-context-ring::before {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.pf-context-ring::after {
+  background: conic-gradient(
+    var(--pf-context-color) 0deg,
+    var(--pf-context-color) var(--pf-context-angle),
+    transparent var(--pf-context-angle),
+    transparent 360deg
+  );
+}
+.pf-thread-trailing-status[data-status-icon="working"] .pf-context-ring::after {
+  animation: pf-spin 1.8s linear infinite;
+}
+.pf-context-status-glyph {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Only non-compact pointer layouts swap the status and menu on hover/focus. */
+@media (hover: hover) {
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) {
+    position: relative;
+    width: 28px;
+    height: 28px;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-trailing-status {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    transition: opacity 100ms ease-out;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-menu-trigger {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: var(--pk-surface, var(--sidebar, var(--background)));
+    transition: opacity 100ms ease-out;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):has(.pf-thread-trailing-status)
+    .pf-thread-menu-trigger {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):is(:hover, :focus-within, [data-menu-open])
+    .pf-thread-menu-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]):is(:hover, :focus-within, [data-menu-open])
+    .pf-thread-trailing-status {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-thread-trailing-status[data-status-icon="working"] .pf-context-ring::after {
+    animation: none;
+  }
+  .pf-context-ring::after,
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-trailing-status,
+  .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-menu-trigger {
+    transition: none;
   }
 }
 

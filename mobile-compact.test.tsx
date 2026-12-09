@@ -8,7 +8,7 @@ import { defaultPrefs } from "./preferences";
 import { installTestMatchMedia, setCompactViewport } from "./test-match-media";
 
 const state = vi.hoisted(() => ({
-  display: "classic" as "classic" | "provider-status",
+  display: "classic" as "classic" | "provider-status" | "provider-status-icon",
 }));
 vi.mock("./prefs-store", () => ({
   usePrefs: () => ({
@@ -197,6 +197,21 @@ it("renders the row menu trigger only on the active row on a phone", async () =>
     desktop.baseElement.querySelectorAll('button[aria-label="Chat actions"]'),
   ).toHaveLength(2);
   desktop.lifecycle.unmount();
+});
+
+it("keeps the active chat's menu button alongside its status on a phone", async () => {
+  state.display = "provider-status-icon";
+  setCompactViewport(true);
+  const view = mountTree([thread({ isUnread: true })], "t1");
+  const button = await view.findByRole("button", { name: "Chat actions" });
+  expect(view.getByRole("img", { name: "Unread" })).toBeTruthy();
+
+  vi.useFakeTimers();
+  fireEvent.click(button);
+  act(() => vi.advanceTimersByTime(200));
+  expect(view.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  expect(openCalls(view)).toHaveLength(0);
+  view.lifecycle.unmount();
 });
 
 it("opens the row menu by a 450 ms hold, not at 449 ms, and never opens the chat", async () => {

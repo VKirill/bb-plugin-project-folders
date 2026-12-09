@@ -98,7 +98,7 @@ export function ChatSettings() {
         <SettingRow
           label={t("Стиль отображения чатов")}
           hint={t(
-            "Показывать провайдера и текущий статус рядом с названием чата. Обычный вариант оставляет прежний вид списка.",
+            "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.",
           )}
           htmlFor="pf-set-thread-display"
         >
@@ -115,7 +115,7 @@ export function ChatSettings() {
             <option value="classic">{t("Обычный")}</option>
             <option value="provider-status">{t("Провайдер и статус")}</option>
             <option value="provider-status-icon">
-              {t("Провайдер и статус-иконка")}
+              {t("Провайдер, статус и контекст")}
             </option>
           </select>
         </SettingRow>

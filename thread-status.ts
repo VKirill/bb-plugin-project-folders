@@ -8,15 +8,39 @@ export const statusLabels = {
   inactive: "Неактивен",
 } as const;
 
+/** Return the status encoded by BB's indicator before activity overrides it. */
+export function statusForIndicator(
+  indicator: PluginSidebarThread["indicator"],
+): keyof typeof statusLabels | null {
+  switch (indicator) {
+    case "unread-error":
+      return "failed";
+    case "waiting-for-input":
+      return "waiting";
+    case "runtime":
+    case "workflow":
+    case "background-agent":
+    case "background-command":
+    case "plan-mode":
+    case "goal":
+      return "working";
+    case "unread-success":
+      return "unread";
+    default:
+      return null;
+  }
+}
+
 /** Match BB's explicit attention indicators before broader runtime activity. */
 export function threadStatus(thread: Pick<PluginSidebarThread,
   "indicator" | "hasPendingInteraction" | "isUnread" | "activity"
 >): keyof typeof statusLabels {
-  if (thread.indicator === "unread-error") return "failed";
-  if (thread.indicator === "waiting-for-input" || thread.hasPendingInteraction)
+  const indicatorStatus = statusForIndicator(thread.indicator);
+  if (indicatorStatus === "failed") return "failed";
+  if (indicatorStatus === "waiting" || thread.hasPendingInteraction)
     return "waiting";
-  if (["runtime", "workflow", "background-agent", "background-command", "plan-mode", "goal"].includes(thread.indicator)
+  if (indicatorStatus === "working"
     || Object.values(thread.activity).some((count) => count > 0))
     return "working";
-  return thread.indicator === "unread-success" || thread.isUnread ? "unread" : "inactive";
+  return indicatorStatus === "unread" || thread.isUnread ? "unread" : "inactive";
 }

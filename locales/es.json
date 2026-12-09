@@ -436,7 +436,6 @@
   "Например: отвечай по-русски, коммиты — по Conventional Commits": "Por ejemplo: responde en español, commits según Conventional Commits",
   "Например: запусти скилл и пришли текущие задачи": "Por ejemplo: ejecuta la habilidad y envía las tareas actuales",
   "Стиль отображения чатов": "Estilo de estado de conversaciones",
-  "Показывать провайдера и текущий статус рядом с названием чата. Обычный вариант оставляет прежний вид списка.": "Muestra el proveedor y el estado actual junto al nombre.",
   "Обычный": "Clásico",
   "Провайдер и статус": "Proveedor y estado",
   "Провайдер и статус-иконка": "Proveedor e icono de estado",
@@ -514,5 +513,8 @@
   "Выберите папку на этой машине.": "Elige una carpeta en este dispositivo.",
   "Основная папка": "Carpeta principal",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta es la lista de carpetas del proyecto de BB: la carpeta raíz y las carpetas adicionales del dispositivo seleccionado. Se comparte entre los chats y las secciones del proyecto.",
-  "Дополнительная папка": "Carpeta adicional"
+  "Дополнительная папка": "Carpeta adicional",
+  "Провайдер, статус и контекст": "Proveedor, estado y contexto",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "En el modo con icono, el proveedor permanece junto al título y a la derecha aparecen el estado y el uso del contexto. En reposo, el menú permanece a la derecha.",
+  "Контекст": "Contexto"
 }

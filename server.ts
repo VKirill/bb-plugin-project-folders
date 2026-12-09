@@ -47,6 +47,10 @@ import { z } from "zod";
 import { makeArchives, archiveSchema } from "./archive";
 import { makeSessionPolicies } from "./session-policy-server";
 import {
+  makeThreadContextUsageHandlers,
+  threadContextUsageRpc,
+} from "./src/modules/chat-list/server";
+import {
   resolvedSessionPolicySchema,
   sessionPolicySchema,
 } from "./session-policy";
@@ -247,6 +251,7 @@ export const rpcContract = defineRpcContract({
       pending: z.boolean(),
     }),
   },
+  ...threadContextUsageRpc,
   project_move: {
     input: z.object({
       projectId: z.string(),
@@ -2594,6 +2599,7 @@ export default async function plugin(bb: BbPluginApi) {
         pending: false,
       };
     },
+    ...makeThreadContextUsageHandlers(bb.sdk.threads),
     project_move: (input) => {
       if (threadMoves.any())
         throw userError("srv_finish_chat_moves");
