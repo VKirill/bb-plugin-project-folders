@@ -514,5 +514,8 @@
   "Выберите папку на этой машине.": "Wählen Sie einen Ordner auf diesem Gerät.",
   "Основная папка": "Projektordner",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Dies ist die BB-Projektordnerliste: der Stammordner und zusätzliche Ordner auf dem ausgewählten Gerät. Sie gilt für Projektchats und Abschnitte.",
-  "Дополнительная папка": "Zusätzlicher Ordner"
+  "Дополнительная папка": "Zusätzlicher Ordner",
+  "Провайдер, статус и контекст": "Anbieter, Status und Kontext",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "Im Symbolstil bleibt der Anbieter beim Titel; Status und Kontextfüllstand erscheinen rechts. Im Leerlauf bleibt dort das Chatmenü.",
+  "Контекст": "Kontext"
 }

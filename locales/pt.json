@@ -514,5 +514,8 @@
   "Выберите папку на этой машине.": "Escolha uma pasta neste dispositivo.",
   "Основная папка": "Pasta principal",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta é a lista de pastas do projeto BB: a pasta raiz e as pastas adicionais no dispositivo selecionado. Ela é compartilhada pelos chats e seções do projeto.",
-  "Дополнительная папка": "Pasta adicional"
+  "Дополнительная папка": "Pasta adicional",
+  "Провайдер, статус и контекст": "Provedor, status e contexto",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "No estilo com ícones, o provedor fica junto ao título e o status e o uso do contexto aparecem à direita. Quando inativo, o menu da conversa permanece ali.",
+  "Контекст": "Contexto"
 }

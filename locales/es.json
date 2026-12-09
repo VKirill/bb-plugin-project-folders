@@ -514,5 +514,8 @@
   "Выберите папку на этой машине.": "Elige una carpeta en este dispositivo.",
   "Основная папка": "Carpeta principal",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Esta es la lista de carpetas del proyecto de BB: la carpeta raíz y las carpetas adicionales del dispositivo seleccionado. Se comparte entre los chats y las secciones del proyecto.",
-  "Дополнительная папка": "Carpeta adicional"
+  "Дополнительная папка": "Carpeta adicional",
+  "Провайдер, статус и контекст": "Proveedor, estado y contexto",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "Con el estilo de iconos, el proveedor queda junto al título y el estado y el uso del contexto aparecen a la derecha. Cuando está inactivo, queda ahí el menú del chat.",
+  "Контекст": "Contexto"
 }

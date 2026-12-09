@@ -514,5 +514,8 @@
   "Выберите папку на этой машине.": "Choisissez un dossier sur cet appareil.",
   "Основная папка": "Dossier principal",
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Voici la liste des dossiers du projet BB : le dossier racine et les dossiers supplémentaires sur l’appareil sélectionné. Elle est partagée par les discussions et sections du projet.",
-  "Дополнительная папка": "Dossier supplémentaire"
+  "Дополнительная папка": "Dossier supplémentaire",
+  "Провайдер, статус и контекст": "Fournisseur, statut et contexte",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "Avec le style icône, le fournisseur reste près du titre et le statut ainsi que le niveau de contexte s’affichent à droite. Au repos, le menu de la conversation reste à cet endroit.",
+  "Контекст": "Contexte"
 }

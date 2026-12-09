@@ -46,6 +46,7 @@ import type { NewThreadRequest } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 import { makeArchives, archiveSchema } from "./archive";
 import { makeSessionPolicies } from "./session-policy-server";
+import { threadContextUsageSchema } from "./src/modules/chat-list/context-usage-contract";
 import {
   resolvedSessionPolicySchema,
   sessionPolicySchema,
@@ -246,6 +247,12 @@ export const rpcContract = defineRpcContract({
        */
       pending: z.boolean(),
     }),
+  },
+  thread_context_usage: {
+    input: z.object({ threadId: z.string().min(1) }).strict(),
+    output: z
+      .object({ usage: threadContextUsageSchema.nullable() })
+      .strict(),
   },
   project_move: {
     input: z.object({
@@ -2592,6 +2599,18 @@ export default async function plugin(bb: BbPluginApi) {
           projectName: project.name,
         },
         pending: false,
+      };
+    },
+    thread_context_usage: async ({ threadId }) => {
+      const { usage } = await bb.sdk.threads.context({ threadId });
+      return {
+        usage: usage
+          ? {
+              usedTokens: usage.usedTokens,
+              modelContextWindow: usage.modelContextWindow,
+              estimated: usage.estimated,
+            }
+          : null,
       };
     },
     project_move: (input) => {
