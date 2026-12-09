@@ -37,6 +37,7 @@ BB’s normal project picker selects projects; the plugin adds a project/section
 |---|---|---|
 | Project | Starts in project root | No section environment is selected |
 | Folder section | Starts in section path | Section belongs to selected project and host |
+| New project worktree | Starts in an isolated worktree of the project and appears under the selected section | Worktree mode is used from the plugin’s new-chat screen |
 | Group | Label only | User must choose a real child section |
 | Section action fallback | Opens section picker/banner | Used when native BB project chip takeover is unavailable |
 
@@ -49,6 +50,7 @@ Mode checks are implemented in composer rendering and environment validation (`c
 | Section missing or belongs to another project | Validation refuses the environment with an explanation (`server.ts:3709-3712`). |
 | Group selected | Validation requires a real child section (`server.ts:3713-3717`). |
 | Host mismatch or active move/archive | Environment validation refuses creation (`server.ts:3718-3733`). |
+| Existing worktree outside the selected folder | The plugin refuses to start the chat and asks for a matching folder. |
 | Native project chip unavailable | The BB control stays unchanged and plugin section action remains available (`composer-chip.tsx:138-150`). |
 
 ## Business rules

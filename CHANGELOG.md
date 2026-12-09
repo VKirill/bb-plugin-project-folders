@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- Fix new chats from a section when a Git worktree is selected. BB creates a project worktree on the section’s device and files the chat under the section. An existing worktree must match the section’s folder, and worktree chats cannot start during a pending section archive. Thanks to @tikhomirov ([#30](https://github.com/VKirill/bb-plugin-project-folders/pull/30)).
+
 ## 0.12.0
 
 - Add **Git hosting services**: link repositories from the sidebar, configure self-hosted Git services and SSH aliases, and choose or upload SVG/PNG icons. Use the only named remote when there is no `origin`, and keep the optional visibility check restricted to direct remotes on supported public services. Thanks to @tikhomirov ([#28](https://github.com/VKirill/bb-plugin-project-folders/pull/28), continued in [#29](https://github.com/VKirill/bb-plugin-project-folders/pull/29)).
