@@ -72,3 +72,9 @@ bb plugin rpc call project-folders gitignore_save '{"createOnProject":true,"crea
 # Apply managed block across all connected projects/sections matching enabled toggles
 bb plugin rpc call project-folders gitignore_apply_all
 ```
+
+## Git hosting icons
+
+In plugin settings, open **Git hosting services** to edit the list of remote hosts and sidebar icons. GitHub, GitLab.com and Bitbucket are initially present. Each entry maps the Git remote hostname or SSH alias to a browser base URL, a service type and an icon from the shared folder icon picker or an uploaded SVG/PNG (up to 20 KB). Existing HTTPS image URLs remain supported. Uploaded images are stored with plugin settings. SVGs cannot contain scripts or external resources. For example, an SSH remote `gitea:team/repo.git` needs host `gitea` and the Gitea server's browser URL. List additional SSH aliases in the same hosting entry, separated by commas. Entries pointing to the same web URL must share the same name, service type and icon. Saving refreshes repository links. A remote icon URL is loaded by the browser. The optional visibility check only contacts the fixed public GitHub, GitLab.com and Bitbucket APIs; custom servers do not get a privacy badge.
+
+Repository detection prefers the `origin` remote. If `origin` is absent, it uses the only configured remote regardless of its name. If several remotes exist without `origin`, no repository icon is shown because the choice is ambiguous.

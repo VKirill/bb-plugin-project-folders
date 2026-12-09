@@ -1,5 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { repoHostSchema } from "./preferences";
 import {
   sessionInventoryInput,
   sessionInventoryOutput,
@@ -54,7 +55,7 @@ export const moveHostContract = defineRpcContract({
     }),
   },
   repo_remotes: {
-    input: z.object({ paths: z.array(z.string().min(1).max(4096)).max(128) }).strict(),
+    input: z.object({ paths: z.array(z.string().min(1).max(4096)).max(128), hosts: z.array(repoHostSchema).max(50).optional() }).strict(),
     output: z.object({
       remotes: z.array(
         z.object({ path: z.string(), url: z.string().nullable() }),

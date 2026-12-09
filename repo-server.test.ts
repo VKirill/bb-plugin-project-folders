@@ -73,6 +73,21 @@ it("keeps list remote resolution local by default and sends only canonical repo 
     expect(list!.roots[0].githubUrl).toBeNull();
     expect(list!.roots[0].repoPrivate).toBeNull();
     expect(network).not.toHaveBeenCalled();
+    const config = await call("prefs_get", null) as { prefs: any };
+    config.prefs.projects.repoHosts = [{ name: "Work Git", host: "gitlab.com", provider: "gitlab", webUrl: "https://gitlab.com", icon: "Globe" }];
+    await call("prefs_save", { prefs: config.prefs });
+    await vi.waitFor(async () => {
+      const current = await call("list", null) as { roots: { repoUrl: string | null; repoProviderName: string | null; repoIcon: string | null }[] };
+      expect(current.roots[0]).toMatchObject({ repoUrl: "https://gitlab.com/acme/sub/repo", repoProviderName: "Work Git", repoIcon: "Globe" });
+    });
+    const imageIcon = "data:image/svg+xml;base64,PHN2Zy8+";
+    config.prefs.projects.repoHosts[0].icon = imageIcon;
+    await call("prefs_save", { prefs: config.prefs });
+    expect(((await call("prefs_get", null)) as any).prefs.projects.repoHosts[0].icon).toBe(imageIcon);
+    await vi.waitFor(async () => {
+      const current = await call("list", null) as { roots: { repoIcon: string | null }[] };
+      expect(current.roots[0].repoIcon).toBe(imageIcon);
+    });
     const saved = (await call("prefs_get", null)) as {
       prefs: { projects: { checkRepoVisibility: boolean } };
     };

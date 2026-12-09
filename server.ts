@@ -145,7 +145,9 @@ const folderSchema = z.object({
   /** A group only arranges the tree: it has no folder, chats or rules. */
   kind: z.enum(["folder", "group"]).optional(),
   repoUrl: z.string().nullable().optional(),
-  repoProvider: z.enum(["github", "gitlab", "bitbucket"]).nullable().optional(),
+  repoProvider: z.enum(["github", "gitlab", "gitea", "bitbucket", "custom"]).nullable().optional(),
+  repoProviderName: z.string().nullable().optional(),
+  repoIcon: z.string().nullable().optional(),
   repoPrivate: z.boolean().nullable().optional(),
   /** Legacy GitHub-only aliases retained for integrations. */
   githubUrl: z.string().nullable().optional(),
@@ -1106,6 +1108,7 @@ export default async function plugin(bb: BbPluginApi) {
     { url: string | null; private: boolean | null; at: number }
   >();
   const githubRefreshing = new Set<string>();
+  let repoHostsVersion = 0;
   let notifyGithubChange = () => {};
   const githubCacheKey = (hostId: string, folderPath: string) =>
     `${hostId}\0${folderPath}`;
@@ -1119,6 +1122,10 @@ export default async function plugin(bb: BbPluginApi) {
     const row = db.prepare("SELECT data FROM preferences WHERE key='ui'").get() as { data: string } | undefined;
     return parsePrefs(row ? safeJson(row.data) : null).projects.checkRepoVisibility;
   };
+  const configuredRepoHosts = () => {
+    const row = db.prepare("SELECT data FROM preferences WHERE key='ui'").get() as { data: string } | undefined;
+    return parsePrefs(row ? safeJson(row.data) : null).projects.repoHosts;
+  };
   const syncRepoVisibility = () => {
     if (visibility.setEnabled(repoChecksEnabled())) {
       for (const [key, hit] of githubCache) githubCache.set(key, { ...hit, private: null, at: 0 });
@@ -1127,23 +1134,39 @@ export default async function plugin(bb: BbPluginApi) {
   const withGithubUrl = (f: Folder): Folder => {
     const hit = isGroup(f) ? undefined : githubCache.get(githubCacheKey(f.hostId, f.path));
     const url = hit?.url ?? null;
-    const provider = url ? repoProviderForUrl(url) : null;
+    const provider = url ? repoProviderForUrl(url, configuredRepoHosts()) : null;
+    const hostConfig = url ? configuredRepoHosts().find((entry) => url.startsWith(`${entry.webUrl}/`)) : undefined;
     const hidden = url && repoChecksEnabled() ? hit?.private ?? null : null;
-    return { ...f, repoUrl: url, repoProvider: provider, repoPrivate: hidden,
+    return { ...f, repoUrl: url, repoProvider: provider, repoProviderName: hostConfig?.name ?? null, repoIcon: hostConfig?.icon ?? null, repoPrivate: hidden,
       githubUrl: provider === "github" ? url : null,
       githubPrivate: provider === "github" ? hidden : null };
   };
   const refreshGithubHost = async (hostId: string, paths: string[]) => {
     let dirty = false;
+    const version = repoHostsVersion;
+    const hosts = configuredRepoHosts();
+    const normalizedHosts = hosts.flatMap((entry) => {
+      try { return [{ ...entry, host: new URL(entry.webUrl).hostname }]; }
+      catch { return []; }
+    });
+    const validUrl = (url: string | null) => {
+      if (!url) return null;
+      try {
+        const origin = new URL(url).origin.toLowerCase();
+        const candidates = normalizedHosts.filter((entry) => entry.webUrl.toLowerCase() === origin);
+        return parseRepoRemote(url, candidates);
+      } catch { return null; }
+    };
     try {
       const result = await bb.hosts
         .experimental_client({ contract: moveHostContract })
-        .call("repo_remotes", { paths }, { hostId });
+        .call("repo_remotes", { paths, hosts }, { hostId });
+      if (version !== repoHostsVersion) return false;
       const now = Date.now();
       const seen = new Set<string>();
       for (const raw of result.remotes) {
         if (!paths.includes(raw.path)) continue;
-        const row = { path: raw.path, url: parseRepoRemote(raw.url) };
+        const row = { path: raw.path, url: validUrl(raw.url) };
         seen.add(row.path);
         const key = githubCacheKey(hostId, row.path);
         const prev = githubCache.get(key);
@@ -1163,7 +1186,7 @@ export default async function plugin(bb: BbPluginApi) {
       }
       if (repoChecksEnabled()) {
         const urls = [...new Set(result.remotes.filter((r) => paths.includes(r.path))
-          .map((r) => parseRepoRemote(r.url)).filter((url): url is string => !!url))];
+          .map((r) => validUrl(r.url)).filter((url): url is string => !!url))];
         await Promise.all(urls.map(async (url) => {
           const hidden = await visibility.check(url);
           if (!repoChecksEnabled()) return;
@@ -1175,6 +1198,7 @@ export default async function plugin(bb: BbPluginApi) {
         }));
       }
     } catch {
+      if (version !== repoHostsVersion) return false;
       // Back off failed host reads too; keep list available and previous links intact.
       for (const folderPath of paths) {
         const key = githubCacheKey(hostId, folderPath);
@@ -1199,11 +1223,15 @@ export default async function plugin(bb: BbPluginApi) {
     for (const [hostId, paths] of byHost) {
       if (!paths.length || githubRefreshing.has(hostId)) continue;
       githubRefreshing.add(hostId);
+      const version = repoHostsVersion;
       void refreshGithubHost(hostId, paths.slice(0, 128))
         .then((dirty) => {
           if (dirty) notifyGithubChange();
         })
-        .finally(() => githubRefreshing.delete(hostId));
+        .finally(() => {
+          githubRefreshing.delete(hostId);
+          if (version !== repoHostsVersion) notifyGithubChange();
+        });
     }
   };
   /**
@@ -4005,6 +4033,7 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     prefs_save: ({ prefs, items }) => {
+      const previousRepoHosts = JSON.stringify(configuredRepoHosts());
       db.transaction(() => {
         db.prepare(
           "INSERT INTO preferences (key, data) VALUES ('ui', ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
@@ -4018,6 +4047,10 @@ export default async function plugin(bb: BbPluginApi) {
             );
         }
       })();
+      if (previousRepoHosts !== JSON.stringify(prefs.projects.repoHosts)) {
+        repoHostsVersion++;
+        githubCache.clear();
+      }
       syncRepoVisibility();
       bb.realtime.publish("prefs", {});
       changed();

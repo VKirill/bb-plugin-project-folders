@@ -156,6 +156,7 @@ import {
   type Style,
 } from "./preferences";
 import { errorText } from "./error-text";
+import { gitProviderIcons } from "./git-provider-icons";
 
 export const ICON_GROUPS: {
   label: Parameters<typeof t>[0];
@@ -208,6 +209,7 @@ export const ICON_GROUPS: {
       Server: ServerStack01Icon,
       Cloud: CloudIcon,
       GitBranch: GitBranchIcon,
+      ...gitProviderIcons,
       Bug: Bug01Icon,
       Api: ApiIcon,
       Puzzle: PuzzleIcon,
@@ -319,6 +321,8 @@ const ICONS: Record<string, IconSvgElement> = Object.assign(
   {},
   ...ICON_GROUPS.map((g) => g.icons),
 );
+export const isFolderIconName = (name: string) => Object.hasOwn(ICONS, name);
+export const folderIcon = (name: string) => ICONS[name];
 const EMOJIS = [
   "📁",
   "📂",
@@ -448,12 +452,14 @@ export function useFolderLook(folders: readonly TreeFolder[]) {
   };
 }
 
-function IconPicker({
+export function IconPicker({
   value,
   onChange,
+  showEmoji = true,
 }: {
   value: string | undefined;
   onChange: (icon: string) => void;
+  showEmoji?: boolean;
 }) {
   const [emoji, setEmoji] = useState("");
   const [query, setQuery] = useState("");
@@ -495,7 +501,7 @@ function IconPicker({
           </div>
         );
       })}
-      {!q && (
+      {!q && showEmoji && (
         <>
           <div className="pf-picker-group">{t("Эмодзи")}</div>
           <div className="pf-picker-grid">

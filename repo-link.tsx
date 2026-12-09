@@ -1,4 +1,3 @@
-import { GitlabIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   Content as TooltipContent,
@@ -8,36 +7,11 @@ import {
   Trigger as TooltipTrigger,
 } from "@radix-ui/react-tooltip";
 import { Icon } from "./components/ui/icon";
+import { folderIcon } from "./appearance";
 import { t } from "./i18n";
 import type { Folder } from "./server";
 
 type Provider = NonNullable<Folder["repoProvider"]>;
-
-// Hugeicons has no Bitbucket mark; drawn in its 24px, 1.5 stroke style.
-const BitbucketIcon: IconSvgElement = [
-  [
-    "path",
-    {
-      d: "M3.27 3H20.73C21.35 3 21.82 3.55 21.72 4.16L19.18 20.16C19.1 20.64 18.69 21 18.2 21H5.8C5.31 21 4.9 20.64 4.82 20.16L2.28 4.16C2.18 3.55 2.65 3 3.27 3Z",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      strokeWidth: "1.5",
-      key: "0",
-    },
-  ],
-  [
-    "path",
-    {
-      d: "M9 8.5H15L14.1 14.5H9.9L9 8.5Z",
-      stroke: "currentColor",
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      strokeWidth: "1.5",
-      key: "1",
-    },
-  ],
-];
 
 // Corner badge for a private repo; filled so it stays legible at 8px.
 const LockBadgeIcon: IconSvgElement = [
@@ -76,17 +50,28 @@ const labels = {
     openPrivate: () => t("Открыть приватный репозиторий GitLab"),
     private: () => t("Приватный репозиторий GitLab"),
   },
+  gitea: {
+    open: () => t("Открыть репозиторий Gitea"),
+    openPrivate: () => t("Открыть приватный репозиторий Gitea"),
+    private: () => t("Приватный репозиторий Gitea"),
+  },
   bitbucket: {
     open: () => t("Открыть репозиторий Bitbucket"),
     openPrivate: () => t("Открыть приватный репозиторий Bitbucket"),
     private: () => t("Приватный репозиторий Bitbucket"),
   },
+  custom: {
+    open: () => t("Открыть репозиторий"),
+    openPrivate: () => t("Открыть приватный или недоступный репозиторий"),
+    private: () => t("Приватный или недоступный репозиторий"),
+  },
 } satisfies Record<Provider, Record<string, () => string>>;
 
-function ProviderIcon({ provider }: { provider: Provider }) {
-  if (provider === "gitlab") return <HugeiconsIcon icon={GitlabIcon} />;
-  if (provider === "bitbucket") return <HugeiconsIcon icon={BitbucketIcon} />;
-  return <Icon name="Github" />;
+function ProviderIcon({ provider, icon }: { provider: Provider; icon?: string | null }) {
+  if (icon?.startsWith("https://") || icon?.startsWith("data:image/")) return <img src={icon} alt="" referrerPolicy="no-referrer" className="size-4 object-contain" />;
+  const name = icon ?? ({ github: "Github", gitlab: "Gitlab", bitbucket: "Bitbucket", gitea: "Gitea", custom: "GitBranch" } as const)[provider];
+  const svg = folderIcon(name);
+  return svg ? <HugeiconsIcon icon={svg} className={name === "Gitea" ? "pf-repo-gitea-icon" : undefined} /> : <Icon name={name} />;
 }
 
 /** Small mark that opens the section's GitHub, GitLab or Bitbucket repo. */
@@ -112,11 +97,11 @@ export function RepoLink({ folder }: { folder: Folder }) {
             aria-label={
               folder.repoPrivate
                 ? t("Открыть приватный или недоступный репозиторий")
-                : text.open()
+                : folder.repoProviderName ? `${t("Открыть репозиторий")}: ${folder.repoProviderName}` : text.open()
             }
             onClick={(event) => event.stopPropagation()}
           >
-            <ProviderIcon provider={provider} />
+            <ProviderIcon provider={provider} icon={folder.repoIcon} />
             {folder.repoPrivate && (
               <span className="pf-repo-lock" aria-hidden="true">
                 <HugeiconsIcon icon={LockBadgeIcon} />
@@ -127,6 +112,7 @@ export function RepoLink({ folder }: { folder: Folder }) {
         <TooltipPortal>
           <TooltipContent
             className="pf-tooltip"
+            data-bb-russian-skip=""
             side="top"
             sideOffset={6}
             collisionPadding={8}

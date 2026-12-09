@@ -66,6 +66,28 @@ it("normalizes Bitbucket remotes", () => {
   );
 });
 
+it("resolves configured SSH aliases and self-hosted GitLab without contacting the server", async () => {
+  const hosts = [
+    { host: "gitea", name: "Home", provider: "gitea" as const, webUrl: "https://git.example.com", icon: "Gitea" },
+    { host: "gitlab.example.com", name: "Work", provider: "gitlab" as const, webUrl: "https://gitlab.example.com", icon: "Gitlab" },
+  ];
+  expect(parseRepoRemote("gitea:alex/notify.git", hosts)).toBe("https://git.example.com/alex/notify");
+  expect(parseRepoRemote("ssh://git@gitlab.example.com:2222/team/sub/repo.git", hosts)).toBe("https://gitlab.example.com/team/sub/repo");
+  expect(parseRepoRemote("git@github.com:acme/repo.git", hosts)).toBeNull();
+  const repo = await root();
+  await mkdir(path.join(repo, ".git"));
+  await writeFile(path.join(repo, ".git", "config"), '[remote "origin"]\n  url = gitea:alex/notify.git\n');
+  expect(await repoUrlForPath(repo, hosts)).toBe("https://git.example.com/alex/notify");
+});
+
+it("uses one configured host for its SSH aliases and direct remotes", () => {
+  const hosts = [{ host: "git.codegears.ru", aliases: ["gitea"], name: "Gitea", provider: "gitea" as const, webUrl: "https://git.codegears.ru", icon: "Gitea" }];
+  expect(parseRepoRemote("gitea:alex/rwsite-ru.git", hosts)).toBe("https://git.codegears.ru/alex/rwsite-ru");
+  expect(parseRepoRemote("git@git.codegears.ru:alex/notify.git", hosts)).toBe("https://git.codegears.ru/alex/notify");
+  expect(parseRepoRemote("ssh://git@git.codegears.ru:2222/alex/notify.git", hosts)).toBe("https://git.codegears.ru/alex/notify");
+  expect(parseRepoRemote("other:alex/notify.git", hosts)).toBeNull();
+});
+
 it("rejects other hosts, wrong depth and junk", () => {
   expect(
     parseRepoRemote("https://gitlab.example.com/acme/demo.git"),
@@ -121,6 +143,19 @@ it("reads origin from a folder with a GitHub remote and skips missing git", asyn
     { path: worktree, url: "https://github.com/VKirill/demo" },
   ]);
   expect(await repoUrlForPath(missing)).toBeNull();
+});
+
+it("uses a single named remote when origin is absent, and avoids ambiguous remotes", async () => {
+  const repo = await root();
+  await mkdir(path.join(repo, ".git"));
+  const config = path.join(repo, ".git", "config");
+  const hosts = [{ host: "git.example.com", aliases: ["gitea"], name: "Gitea", provider: "gitea" as const, webUrl: "https://git.example.com", icon: "Gitea" }];
+  await writeFile(config, '[remote "gitea"]\n url = gitea:alex/family-finance.git\n');
+  expect(await repoUrlForPath(repo, hosts)).toBe("https://git.example.com/alex/family-finance");
+  await writeFile(config, '[remote "gitea"]\n url = gitea:alex/family-finance.git\n[remote "other"]\n url = gitea:alex/other.git\n');
+  expect(await repoUrlForPath(repo, hosts)).toBeNull();
+  await writeFile(config, '[remote "gitea"]\n url = gitea:alex/family-finance.git\n[remote "origin"]\n url = gitea:alex/preferred.git\n');
+  expect(await repoUrlForPath(repo, hosts)).toBe("https://git.example.com/alex/preferred");
 });
 
 it("walks up to the checkout when the section is a nested folder", async () => {

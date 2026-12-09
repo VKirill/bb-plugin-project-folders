@@ -77,9 +77,22 @@ export const startingFolderSchema = z
   .string()
   .max(4096)
   .regex(/^(?:|\/[^\x00-\x1f\x7f]*)(?![\s\S])/);
+export const repoHostSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  host: z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/),
+  aliases: z.array(z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/)).max(20).default([]),
+  provider: z.enum(["github", "gitlab", "gitea", "bitbucket", "custom"]),
+  webUrl: z.string().max(512).regex(/^https?:\/\/[a-zA-Z0-9][a-zA-Z0-9.-]*(?::[0-9]{1,5})?$/),
+  icon: z.string().min(1).max(32768).regex(/^(?:[a-zA-Z][a-zA-Z0-9]*|https:\/\/[^\s<>"']{1,504}|data:image\/(?:png|svg\+xml);base64,[A-Za-z0-9+/]+={0,2})$/),
+});
+export const defaultRepoHosts = [
+  { name: "GitHub", host: "github.com", aliases: [], provider: "github", webUrl: "https://github.com", icon: "Github" },
+  { name: "GitLab", host: "gitlab.com", aliases: [], provider: "gitlab", webUrl: "https://gitlab.com", icon: "Gitlab" },
+  { name: "Bitbucket", host: "bitbucket.org", aliases: [], provider: "bitbucket", webUrl: "https://bitbucket.org", icon: "Bitbucket" },
+] as const;
 export const prefsSchema = z.object({
-  projects: z.object({ startingFolder: startingFolderSchema, checkRepoVisibility: z.boolean().default(false) }).default({
-    startingFolder: "", checkRepoVisibility: false,
+  projects: z.object({ startingFolder: startingFolderSchema, checkRepoVisibility: z.boolean().default(false), repoHosts: z.array(repoHostSchema).max(50).default(() => defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] }))) }).default({
+    startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] })),
   }),
   chatList: z.object({
     sort: z.enum(CHAT_SORTS),
@@ -118,7 +131,7 @@ export type Prefs = z.infer<typeof prefsSchema>;
 export type ItemStyles = Record<string, ItemStyle>;
 
 export const defaultPrefs: Prefs = {
-  projects: { startingFolder: "", checkRepoVisibility: false },
+  projects: { startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts.map((host) => ({ ...host, aliases: [...host.aliases] })) },
   chatList: {
     sort: "activity",
     limit: 10,

@@ -1,7 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-export type RepoProvider = "github" | "gitlab" | "bitbucket";
+export type RepoProvider = "github" | "gitlab" | "gitea" | "bitbucket" | "custom";
+export type RepoHost = { host: string; aliases?: readonly string[]; provider: RepoProvider; webUrl: string; name: string; icon: string };
 
 const PROVIDER_HOSTS = new Map<string, RepoProvider>([
   ["github.com", "github"],
@@ -12,7 +13,7 @@ const PROVIDER_HOSTS = new Map<string, RepoProvider>([
 const SEGMENT = /^[\w.-]+$/;
 
 /** Turn a git remote string into https://<host>/<repo path>, or null. */
-export function parseRepoRemote(raw: string | null | undefined): string | null {
+export function parseRepoRemote(raw: string | null | undefined, hosts?: readonly RepoHost[]): string | null {
   if (
     typeof raw !== "string" ||
     raw.length > 4096 ||
@@ -23,41 +24,46 @@ export function parseRepoRemote(raw: string | null | undefined): string | null {
   if (!value) return null;
   value = value.replace(/^git\+/, "");
   const match =
-    value.match(/^https?:\/\/(?:[^@/]+@)?([^/:]+)\/(.+?)(?:\.git)?\/?$/i) ??
-    value.match(/^git@([^/:]+):(.+?)(?:\.git)?\/?$/i) ??
-    value.match(/^ssh:\/\/(?:git@)?([^/:]+)\/(.+?)(?:\.git)?\/?$/i);
+    value.match(/^https?:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i) ??
+    value.match(/^ssh:\/\/(?:[\w.-]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i) ??
+    value.match(/^(?:[\w.-]+@)?([^/:]+):(.+?)(?:\.git)?\/?$/i);
   if (!match) return null;
   const host = match[1].toLowerCase();
-  const provider = PROVIDER_HOSTS.get(host);
+  const custom = hosts?.find((entry) => entry.host.toLowerCase() === host || entry.aliases?.some((alias) => alias.toLowerCase() === host));
+  const provider = custom?.provider ?? (hosts ? undefined : PROVIDER_HOSTS.get(host));
   if (!provider) return null;
   const segments = match[2].split("/");
   // GitLab nests projects in subgroups; GitHub and Bitbucket are owner/repo.
-  if (provider === "gitlab" ? segments.length < 2 : segments.length !== 2)
+  if (provider === "gitlab" || provider === "custom" ? segments.length < 2 : segments.length !== 2)
     return null;
   if (segments.some((s) => !SEGMENT.test(s) || s === "." || s === ".."))
     return null;
-  return `https://${host}/${segments.join("/")}`;
+  return `${custom?.webUrl.replace(/\/$/, "") ?? `https://${host}`}/${segments.join("/")}`;
 }
 
 /** Provider of a URL that parseRepoRemote produced, or null. */
-export function repoProviderForUrl(url: string): RepoProvider | null {
+export function repoProviderForUrl(url: string, hosts: readonly RepoHost[] = []): RepoProvider | null {
+  const origin = url.match(/^https?:\/\/[^/]+/)?.[0];
+  const custom = hosts.find((entry) => entry.webUrl.toLowerCase() === origin?.toLowerCase());
+  if (custom) return custom.provider;
   const host = url.match(/^https:\/\/([^/]+)\//)?.[1];
   return host ? (PROVIDER_HOSTS.get(host) ?? null) : null;
 }
 
-function originUrlFromConfig(ini: string): string | null {
-  let inOrigin = false;
+function remoteUrlFromConfig(ini: string): string | null {
+  let remote: string | null = null;
+  const remotes = new Map<string, string>();
   for (const line of ini.split(/\r?\n/)) {
     const section = line.match(/^\[(.+)\]\s*$/);
     if (section) {
-      inOrigin = /^remote\s+"origin"$/i.test(section[1].trim());
+      remote = section[1].trim().match(/^remote\s+"([^"]+)"$/i)?.[1] ?? null;
       continue;
     }
-    if (!inOrigin) continue;
+    if (!remote) continue;
     const kv = line.match(/^\s*url\s*=\s*(.+?)\s*$/i);
-    if (kv) return kv[1].trim();
+    if (kv && !remotes.has(remote)) remotes.set(remote, kv[1].trim());
   }
-  return null;
+  return remotes.get("origin") ?? (remotes.size === 1 ? [...remotes.values()][0] : null);
 }
 
 async function gitDir(folderPath: string): Promise<string | null> {
@@ -75,10 +81,10 @@ async function gitDir(folderPath: string): Promise<string | null> {
   }
 }
 
-async function originAtGitDir(gitdir: string): Promise<string | null> {
+async function remoteAtGitDir(gitdir: string): Promise<string | null> {
   try {
     const local = await readFile(path.join(gitdir, "config"), "utf8");
-    const url = originUrlFromConfig(local);
+    const url = remoteUrlFromConfig(local);
     if (url) return url;
   } catch {
     /* worktrees keep origin on the common git dir */
@@ -92,7 +98,7 @@ async function originAtGitDir(gitdir: string): Promise<string | null> {
       path.join(path.resolve(gitdir, common), "config"),
       "utf8",
     );
-    return originUrlFromConfig(shared);
+    return remoteUrlFromConfig(shared);
   } catch {
     return null;
   }
@@ -101,6 +107,7 @@ async function originAtGitDir(gitdir: string): Promise<string | null> {
 /** Walk toward the filesystem root so a section inside a checkout still finds origin. */
 export async function repoUrlForPath(
   folderPath: string,
+  hosts?: readonly RepoHost[],
 ): Promise<string | null> {
   try {
     if (!folderPath) return null;
@@ -108,7 +115,7 @@ export async function repoUrlForPath(
     const root = path.parse(current).root;
     for (let i = 0; i < 16; i++) {
       const dir = await gitDir(current);
-      if (dir) return parseRepoRemote(await originAtGitDir(dir));
+      if (dir) return parseRepoRemote(await remoteAtGitDir(dir), hosts);
       if (current === root) return null;
       const parent = path.dirname(current);
       if (parent === current) return null;
@@ -184,14 +191,14 @@ export async function repoPrivateForUrl(
   }
 }
 
-export async function repoRemotes(input: { paths: string[] }): Promise<{
+export async function repoRemotes(input: { paths: string[]; hosts?: RepoHost[] }): Promise<{
   remotes: { path: string; url: string | null }[];
 }> {
   const remotes = [];
   for (const folderPath of input.paths) {
     remotes.push({
       path: folderPath,
-      url: await repoUrlForPath(folderPath),
+      url: await repoUrlForPath(folderPath, input.hosts),
     });
   }
   return { remotes };
