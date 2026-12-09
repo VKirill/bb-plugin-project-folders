@@ -135,6 +135,14 @@ const defaultProjectTemplate = `# Project rules
 - Verify the result: confirm your work with a concrete check appropriate to the task, and state clearly what was verified and what was not.
 - Protect secrets: never put passwords, keys, or tokens into project files or replies — name where credentials live instead.`;
 
+/**
+ * The places this plugin itself starts a chat in: the project checkout, or a
+ * worktree of it. BB's composer turns a managed worktree into the
+ * "git-worktree" provider before the request reaches us, so both are the same
+ * device-local start, not a chat handed to another machine.
+ */
+const placeProviderIds = new Set(["project-checkout", "git-worktree"]);
+
 const folderSchema = z.object({
   id: z.string(),
   projectId: z.string(),
@@ -3817,7 +3825,7 @@ export default async function plugin(bb: BbPluginApi) {
       }
       if (
         req.environment.type === "provider" &&
-        (req.environment.environmentProviderId !== "project-checkout" ||
+        (!placeProviderIds.has(req.environment.environmentProviderId) ||
           req.environment.machine?.type !== "existing" ||
           (req.environment.machine.hostId !== f.hostId &&
             req.environment.machine.hostId !== pinnedHost))
@@ -3869,14 +3877,17 @@ export default async function plugin(bb: BbPluginApi) {
                   type: "existing" as const,
                   hostId: f.hostId,
                 },
-                inputs: {
-                  ...(req.environment.inputs &&
-                  typeof req.environment.inputs === "object" &&
-                  !Array.isArray(req.environment.inputs)
+                inputs:
+                  req.environment.environmentProviderId === "git-worktree"
                     ? req.environment.inputs
-                    : {}),
-                  path: f.path,
-                },
+                    : {
+                        ...(req.environment.inputs &&
+                        typeof req.environment.inputs === "object" &&
+                        !Array.isArray(req.environment.inputs)
+                          ? req.environment.inputs
+                          : {}),
+                        path: f.path,
+                      },
               }
             : {
                 type: "host",
