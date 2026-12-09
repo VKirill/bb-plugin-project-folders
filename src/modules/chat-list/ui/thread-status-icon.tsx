@@ -4,7 +4,7 @@ import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
 import type { rpcContract } from "../../../../server";
-import { statusLabels } from "../../../../thread-status";
+import { statusForIndicator, statusLabels } from "../../../../thread-status";
 import {
   contextUsagePercent,
   type ThreadContextUsage,
@@ -104,7 +104,9 @@ export function ThreadStatusIcon({
   const statusLabel =
     status === "inactive"
       ? null
-      : status === ownStatus && thread.indicatorLabel
+      : status === ownStatus &&
+          thread.indicatorLabel &&
+          statusForIndicator(thread.indicator) === status
         ? thread.indicatorLabel
         : t(statusLabels[status]);
   const contextLabel =

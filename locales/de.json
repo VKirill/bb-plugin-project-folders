@@ -436,7 +436,6 @@
   "Например: отвечай по-русски, коммиты — по Conventional Commits": "Zum Beispiel: Antworte auf Deutsch, Commits nach Conventional Commits",
   "Например: запусти скилл и пришли текущие задачи": "Zum Beispiel: Skill starten und aktuelle Aufgaben senden",
   "Стиль отображения чатов": "Thread-Statusanzeige",
-  "Показывать провайдера и текущий статус рядом с названием чата. Обычный вариант оставляет прежний вид списка.": "Provider und aktuellen Status neben dem Chattitel anzeigen.",
   "Обычный": "Klassisch",
   "Провайдер и статус": "Provider und Status",
   "Провайдер и статус-иконка": "Anbieter und Statussymbol",
@@ -516,6 +515,6 @@
   "Это список папок проекта BB: корневая папка и дополнительные папки на выбранном устройстве. Он общий для чатов проекта и его разделов.": "Dies ist die BB-Projektordnerliste: der Stammordner und zusätzliche Ordner auf dem ausgewählten Gerät. Sie gilt für Projektchats und Abschnitte.",
   "Дополнительная папка": "Zusätzlicher Ordner",
   "Провайдер, статус и контекст": "Anbieter, Status und Kontext",
-  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "Im Symbolstil bleibt der Anbieter beim Titel; Status und Kontextfüllstand erscheinen rechts. Im Leerlauf bleibt dort das Chatmenü.",
+  "В варианте с иконкой провайдер остаётся у названия, а справа показываются статус и заполненность контекста. В покое справа остаётся меню.": "Im Symbolmodus bleibt der Anbieter neben dem Titel; rechts werden Status und Kontextauslastung angezeigt. Im Leerlauf bleibt dort das Menü.",
   "Контекст": "Kontext"
 }

@@ -116,7 +116,7 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
   document.documentElement.lang = "en";
 });
 
-it("icon mode swaps the provider artwork for a status icon and restores it when idle", async () => {
+it("icon mode keeps the provider artwork and shows status separately", async () => {
   installTestMatchMedia();
   state.display = "provider-status-icon";
   const app = await loadPluginApp(() => import("./app"));
@@ -188,15 +188,22 @@ it("icon mode swaps the provider artwork for a status icon and restores it when 
     expect(view.baseElement.querySelector(".pf-branch-flag")).toBeNull();
   };
 
-  // An unread chat: the provider icon is replaced by the status icon.
+  // An unread chat keeps its provider icon and adds a static status square.
   let view = mount({ ...baseThread, id: "unread", isUnread: true });
   await view.findByText("Chat");
-  const swapped = view.baseElement.querySelector('[data-status-icon="unread"]');
-  expect(swapped).toBeTruthy();
+  const unreadStatus = view.baseElement.querySelector(
+    '[data-status-icon="unread"]',
+  );
+  expect(unreadStatus).toBeTruthy();
   expect(
-    swapped!.querySelector("svg.pf-status-icon.pf-state-unread"),
+    view.baseElement.querySelector(
+      '[data-sidebar-thread-id="unread"] .pf-provider',
+    ),
   ).toBeTruthy();
-  expect(swapped!.getAttribute("aria-label")).toBe("Unread");
+  expect(unreadStatus!.querySelector(".pf-status-unread-square")).toBeTruthy();
+  expect(unreadStatus!.querySelector(".pf-context-ring")).toBeNull();
+  expect(unreadStatus!.querySelector("svg.pf-status-icon")).toBeNull();
+  expect(unreadStatus!.getAttribute("aria-label")).toBe("Unread");
   expectNoPill(view);
   view.lifecycle.unmount();
 
@@ -230,9 +237,11 @@ it("icon mode swaps the provider artwork for a status icon and restores it when 
     { ...baseThread, id: "child", parentThreadId: "parent", isUnread: true },
   );
   await view.findAllByText("Chat");
-  const parentRow = view.baseElement.querySelector(
+  const parentLink = view.baseElement.querySelector(
     '[data-sidebar-thread-id="parent"]',
   );
+  const parentRow = parentLink?.parentElement;
+  expect(parentLink).toBeTruthy();
   expect(parentRow).toBeTruthy();
   expect(
     parentRow!.querySelector('[data-status-icon="unread"]'),
@@ -259,8 +268,10 @@ it("icon mode swaps the provider artwork for a status icon and restores it when 
   expect(view.getByRole("button", { name: "Collapse branch: Root" })).toBeTruthy();
   const rootLink = view.getByText("Root").closest("a")!;
   const middleLink = view.getByText("Middle").closest("a")!;
-  expect(rootLink.querySelector("[data-status-icon]")).toBeNull();
-  const waiting = within(middleLink).getByRole("img", { name: "Needs you" });
+  expect(rootLink.parentElement?.querySelector("[data-status-icon]")).toBeNull();
+  const waiting = within(middleLink.parentElement!).getByRole("img", {
+    name: "Needs you",
+  });
   expect(waiting.getAttribute("data-status-icon")).toBe("waiting");
   expect(waiting.getAttribute("title")).toBe("Needs you");
   expect(middleLink.getAttribute("title")).not.toBe("Thread working");
