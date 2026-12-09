@@ -16,7 +16,7 @@ The plugin puts the section tree into the New thread project chip and adds **Pro
 
 ## Your own look
 
-Four ready-made styles: Standard, Monochrome, By level and By project. Per level, pick one of 118 icons or any emoji, one of 12 theme-aware colors or a custom color, and a fill: none, icon badge, left stripe or row background. Any project or section can have its own icon, color, fill, chat sorting and limit, optionally inherited by nested sections. Density and indent are adjustable. An optional chat style keeps provider logos and shows status and context usage when available.
+Choose a preset or set your own icons, colors, fills, chat sorting and limits for projects or sections. Adjust density and indent, or show chat provider logos, status and context usage. Under **Git hosting services**, link GitHub, GitLab.com, Bitbucket or your own server from the tree. Map SSH aliases and choose or upload repository icons.
 
 ## Archive and restore
 

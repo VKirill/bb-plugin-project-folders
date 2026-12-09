@@ -20,6 +20,8 @@ Under **Thread status display**, choose **Provider, status, and context** to kee
 
 On Windows devices, section session-context rules match Windows workspace paths even when BB runs on Linux or macOS. To remove a Windows section, use **Remove from tree** to keep its files; permanent deletion of Windows section folders is unavailable. Moving project folders works only on macOS and Linux devices.
 
+In **Git hosting services**, configure links from the sidebar to your repositories. GitHub, GitLab.com and Bitbucket are preconfigured. Add your own Git server or SSH alias and choose a built-in icon or upload an SVG or PNG. Finding repository links does not contact the hosting service. The optional visibility check is limited to direct remotes on the supported public services.
+
 ## Documentation
 
 - [Overview](docs/overview.md) — purpose, stack and starting points.

@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "type": "module",
   "engines": {
     "bb": ">=0.43.0",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB chats into folders, see agent status and context usage, set rules and working folders, and restore archived sections.",
+    "description": "Organize BB chats into folders, link Git repositories, see agent status and context usage, set rules, and restore archived sections.",
     "branding": {
       "icon": "Folder"
     },

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- Add **Git hosting services**: link repositories from the sidebar, configure self-hosted Git services and SSH aliases, and choose or upload SVG/PNG icons. Use the only named remote when there is no `origin`, and keep the optional visibility check restricted to direct remotes on supported public services. Thanks to @tikhomirov ([#28](https://github.com/VKirill/bb-plugin-project-folders/pull/28), continued in [#29](https://github.com/VKirill/bb-plugin-project-folders/pull/29)).
+
 ## 0.11.1
 
 - Keep the plugin's selected language when a BB-wide Russian translator is active, and translate the pinned-chat cache settings in all supported languages. Thanks to @tikhomirov ([#27](https://github.com/VKirill/bb-plugin-project-folders/pull/27)).
