@@ -15,11 +15,10 @@ import {
   resolveStyle,
 } from "./preferences";
 import {
-  foldersForProjectHost,
   groupRootsByMachine,
   orderMachines,
-  threadsForProjectHost,
-} from "./machine-groups";
+  projectMachineScopes,
+} from "./src/modules/machine-groups/models/tree";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -180,15 +179,43 @@ describe("machine-groups logic", () => {
       { id: "t_other_host", projectId: "p1", host: { id: "h_other" } },
     ];
 
-    const fH1 = foldersForProjectHost({ projectId: "p1", hostId: "h1", projectRoots, folders });
-    const fH2 = foldersForProjectHost({ projectId: "p1", hostId: "h2", projectRoots, folders });
-    expect(fH1.map((f) => f.id)).toEqual(["g1", "f1"]);
-    expect(fH2.map((f) => f.id)).toEqual(["f2", "g_empty"]);
+    const scopes = projectMachineScopes({
+      projectId: "p1", projectRoots, folders, bindings, threads,
+    });
+    expect(scopes.get("h1")?.folders.map((f) => f.id)).toEqual(["g1", "f1"]);
+    expect(scopes.get("h2")?.folders.map((f) => f.id)).toEqual(["f2", "g_empty"]);
+    expect(scopes.get("h1")?.threads.map((t) => t.id)).toEqual(["t_h1_root", "t_f1", "t_other_host"]);
+    expect(scopes.get("h2")?.threads.map((t) => t.id)).toEqual(["t_h2_root", "t_f2"]);
+  });
 
-    const tH1 = threadsForProjectHost({ projectId: "p1", hostId: "h1", projectRoots, folders, bindings, threads });
-    const tH2 = threadsForProjectHost({ projectId: "p1", hostId: "h2", projectRoots, folders, bindings, threads });
-    expect(tH1.map((t) => t.id)).toEqual(["t_h1_root", "t_f1", "t_other_host"]);
-    expect(tH2.map((t) => t.id)).toEqual(["t_h2_root", "t_f2"]);
+  it("keeps group-filed chats and empty nested groups in a rendered branch", () => {
+    const shared = { projectId: "p1", name: "Project" };
+    const projectRoots = [
+      { ...shared, id: "p1", hostId: "h1" },
+      { ...shared, id: "p1", hostId: "h2" },
+    ];
+    const folders = [
+      { ...shared, id: "empty", hostId: "h1", parentId: null, kind: "group" },
+      { ...shared, id: "real", hostId: "h1", parentId: null },
+      { ...shared, id: "nested", hostId: "h2", parentId: "real" },
+      { ...shared, id: "nested-empty", hostId: "h2", parentId: "nested", kind: "group" },
+      { ...shared, id: "shared", hostId: "h1", parentId: null, kind: "group" },
+      { ...shared, id: "left", hostId: "h1", parentId: "shared" },
+      { ...shared, id: "right", hostId: "h2", parentId: "shared" },
+    ];
+    const threads = ["cross", "nested-chat", "shared-chat"].map((id) => ({
+      ...shared, id, host: { id: "h2" },
+    }));
+    const scopes = projectMachineScopes({
+      projectId: "p1", projectRoots, folders, bindings: {}, threads,
+      places: { cross: "empty", "nested-chat": "nested-empty", "shared-chat": "shared" },
+    });
+    expect(scopes.get("h1")?.folders.map((f) => f.id)).toEqual([
+      "empty", "real", "nested", "nested-empty", "shared", "left",
+    ]);
+    expect(scopes.get("h1")?.threads.map((t) => t.id)).toEqual(["cross", "nested-chat"]);
+    expect(scopes.get("h2")?.folders.map((f) => f.id)).toEqual(["shared", "right"]);
+    expect(scopes.get("h2")?.threads.map((t) => t.id)).toEqual(["shared-chat"]);
   });
 });
 
@@ -196,6 +223,7 @@ describe("machine grouping UI", () => {
   const machines = [
     { id: "h1", name: "homeserver", connected: true },
     { id: "h2", name: "Frankfurt", connected: true },
+    { id: "h3", name: "London", connected: true },
   ];
   const roots = [
     { id: "p1", projectId: "p1", hostId: "h1", parentId: null, path: "/home/iliya/code/z1y1x1", name: "z1y1x1" },
@@ -252,6 +280,10 @@ describe("machine grouping UI", () => {
     let prefs = structuredClone(defaultPrefs);
     const savedItems: Array<{ key: string; style: unknown }> = [];
     const addedCopies: Array<{ projectId: string; hostId: string; path: string }> = [];
+    let resolveLondon: (value: { path: string; parent: null; directories: [] }) => void = () => {};
+    const londonHome = new Promise<{ path: string; parent: null; directories: [] }>((resolve) => {
+      resolveLondon = resolve;
+    });
     const rpc = {
       list: () => ({ folders: [], roots, bindings: {}, errors: [], machines }),
       prefs_get: () => ({ prefs, items: {}, stored: true }),
@@ -263,11 +295,13 @@ describe("machine grouping UI", () => {
         savedItems.push(input);
         return { ok: true };
       },
-      project_browse: ({ hostId }: { hostId: string }) => ({
-        path: hostId === "h1" ? "/home/iliya/code" : "/home/clicker",
-        parent: null,
-        directories: [],
-      }),
+      project_browse: ({ hostId }: { hostId: string }) =>
+        hostId === "h3" ? londonHome : {
+          path: hostId === "h1" ? "/home/iliya/code" : "/home/clicker",
+          parent: null,
+          directories: [],
+        },
+      group_create: () => ({}),
       copy_add: (input: { projectId: string; hostId: string; path: string }) => {
         addedCopies.push(input);
         return { ok: true };
@@ -362,6 +396,26 @@ describe("machine grouping UI", () => {
         { projectId: "p2", hostId: "h1", path: "/home/iliya/code/reels" },
       ]),
     );
+    fireEvent.click(panel.getByRole("button", { name: /^London$/ }));
+    const londonCard = await panel.findByTestId("pf-machine-card");
+    const londonGroup = londonCard.querySelector(
+      '[data-source-machine-id="h2"]',
+    ) as HTMLElement;
+    fireEvent.click(within(londonGroup).getByRole("button", { name: /Frankfurt/ }));
+    const londonPath = within(londonGroup).getByRole("textbox", {
+      name: /Project folder: reels_zavod/,
+    }) as HTMLInputElement;
+    const londonRow = londonPath.closest("li")!;
+    expect(londonPath.value).toBe("");
+    expect((within(londonRow).getByRole("button", { name: /^Connect$/ }) as HTMLButtonElement).disabled).toBe(true);
+    resolveLondon({ path: "/var/work", parent: null, directories: [] });
+    await waitFor(() => expect(londonPath.value).toBe("/var/work/reels"));
+
+    // The existing project context menu must switch away from a machine card.
+    const projectRow = panel.getByRole("button", { name: /^z1y1x1$/ }).closest(".pf-side-row")!;
+    fireEvent.contextMenu(projectRow);
+    fireEvent.click(await panel.findByRole("menuitem", { name: /^Configure$/ }));
+    await waitFor(() => expect(panel.queryByTestId("pf-machine-card")).toBeNull());
     panel.lifecycle.unmount();
 
     // Sidebar Tree renders indented machine groups with scoped chats & actions.
@@ -389,6 +443,32 @@ describe("machine grouping UI", () => {
     expect(within(ffGroup).getByText("Frankfurt chat")).toBeTruthy();
     expect(within(ffGroup).queryByText("Home chat")).toBeNull();
     expect(within(ffGroup).getByText("reels_zavod")).toBeTruthy();
+
+    const chat = within(homeGroup).getByText("Home chat").closest(".pf-thread")!;
+    const otherRoot = within(ffGroup).getByText("z1y1x1").closest(".pf-heading")!;
+    const transferred = new Map<string, string>();
+    const dataTransfer = {
+      effectAllowed: "",
+      dropEffect: "",
+      setData: (key: string, value: string) => transferred.set(key, value),
+      getData: (key: string) => transferred.get(key) ?? "",
+    };
+    fireEvent.dragStart(chat, { dataTransfer });
+    fireEvent.dragOver(otherRoot, { dataTransfer });
+    fireEvent.drop(otherRoot, { dataTransfer });
+    expect(await view.findByText("The chat stays on its current device.")).toBeTruthy();
+    expect(view.inspection.rpcCalls.some(({ method }) => method === "thread_place" || method === "thread_move")).toBe(false);
+
+    fireEvent.contextMenu(otherRoot);
+    fireEvent.click(await view.findByRole("menuitem", { name: /^New group$/ }));
+    const createGroup = await view.findByRole("dialog");
+    fireEvent.change(within(createGroup).getByRole("textbox"), { target: { value: "On Frankfurt" } });
+    fireEvent.submit(within(createGroup).getByRole("textbox").closest("form")!);
+    await waitFor(() => expect(view.inspection.rpcCalls).toContainEqual(
+      expect.objectContaining({ method: "group_create", input: {
+        projectId: "p1", folderId: null, hostId: "h2", name: "On Frankfurt",
+      } }),
+    ));
 
     const homeBtn = within(homeGroup).getByRole("button", { name: /^homeserver$/ });
     const ffBtn = within(ffGroup).getByRole("button", { name: /^Frankfurt$/ });

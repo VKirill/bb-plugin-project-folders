@@ -73,6 +73,7 @@ export const english = {
   "Выберите подраздел этого проекта. Меняется только место в дереве: чат продолжит работать в своей папке.":
     "Choose a section of this project. Only the place in the tree changes: the chat keeps working in its own folder.",
   "Чат остаётся в своём проекте.": "A chat stays in its own project.",
+  "Чат остаётся на своём устройстве.": "The chat stays on its current device.",
   "У группы нет своей папки: выберите раздел внутри неё.":
     "A group has no folder of its own: choose a section inside it.",
 
@@ -490,8 +491,7 @@ export const english = {
   "Провайдер, модель и агент": "Provider, model and agent",
   Провайдер: "Provider",
   "Настройки места": "Place settings",
-  "Новый чат, созданный здесь, начинается с этих настроек. Выключенная группа наследуется: ближайший раздел выше, затем проект, затем настройки плагина, затем обычный выбор BB.":
-    "A new chat created here starts with these settings. A group left off is inherited: the nearest section above, then the project, then the plugin settings, then BB's usual choice.",
+  "Новый чат использует настройки ближайшего раздела, затем проекта, устройства запуска и плагина. Если ни один уровень не задаёт значение, действует обычный выбор BB.": "A new chat uses the nearest section's defaults, then the project's, then those of the device it runs on, then the plugin's. If nothing is set, BB uses its usual choice.",
   "Свой провайдер и модель": "Own provider and model",
   "Свой режим доступа": "Own permission mode",
   "BB запомнит это при следующем новом чате из композера, где выбран проект или раздел.": "BB remembers this on the next new chat started from the composer with the project or section chosen.",
