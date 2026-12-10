@@ -72,7 +72,7 @@ export const executionSchema = z.object({
 export type Execution = z.infer<typeof executionSchema>;
 
 export const originSchema = z.object({
-  scope: z.enum(["folder", "project", "global"]),
+  scope: z.enum(["folder", "project", "machine", "global"]),
   folderId: z.string().nullable(),
 });
 export type Origin = z.infer<typeof originSchema>;

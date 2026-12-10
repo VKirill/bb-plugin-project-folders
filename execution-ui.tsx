@@ -116,6 +116,7 @@ const NO_AGENT = "__none";
 function originLabel(origin: Origin | undefined, scope: ExecutionScope) {
   if (!origin) return t("как в BB");
   if (origin.scope === "global") return t("из настроек плагина");
+  if (origin.scope === "machine") return t("из машины");
   if (origin.scope === "project") return t("из проекта");
   return scope.kind === "folder" && origin.folderId === scope.folderId
     ? t("отсюда")
@@ -152,9 +153,11 @@ export function ExecutionEditor({
   const key =
     scope.kind === "folder"
       ? `f:${scope.folderId}`
-      : scope.kind === "project"
-        ? `p:${scope.projectId}`
-        : "g";
+      : scope.kind === "machine"
+        ? `m:${scope.hostId}`
+        : scope.kind === "project"
+          ? `p:${scope.projectId}:${scope.hostId ?? ""}`
+          : "g";
   const load = useCallback(async () => {
     const value = (await rpc.call("execution_read", { scope })) as Loaded;
     setState(value);
@@ -387,6 +390,7 @@ export function ExecutionEditor({
           <option value="worktree">{t("Отдельный worktree")}</option>
         </select>
       </div>
+      {scope.kind !== "machine" && (
       <div className="pf-exec-row">
         <Switch
           checked={!!draft.hostId}
@@ -424,7 +428,8 @@ export function ExecutionEditor({
             )}
         </select>
       </div>
-      {scope.kind !== "global" && (
+      )}
+      {scope.kind !== "global" && scope.kind !== "machine" && (
         <div className="pf-exec-row">
           <div className="pf-exec-text pf-exec-text-switchless">
             <span>{t("Агент")}</span>
@@ -466,7 +471,7 @@ export function ExecutionEditor({
           </select>
         </div>
       )}
-      {scope.kind !== "global" && !agentsUsable && (
+      {scope.kind !== "global" && scope.kind !== "machine" && !agentsUsable && (
         <p className="pf-agents-hint">
           {!state.agents.installed
             ? t(

@@ -18,12 +18,20 @@ import {
   AppearanceDialog,
   Glyph,
   ItemStyleEditor,
+  MachineAppearanceDialog,
+  MachineStyleEditor,
   rowDecoration,
   useFolderLook,
 } from "./appearance";
 import { Help, RuleFields, type RuleDraft } from "./agents-apply";
 import { usePrefs } from "./prefs-store";
-import { folderKey, projectKey } from "./preferences";
+import { folderKey, machineKey, projectKey, startingFolderSchema } from "./preferences";
+import {
+  foldersForProjectHost,
+  groupRootsByMachine,
+  orderMachines,
+  threadsForProjectHost,
+} from "./machine-groups";
 import {
   SessionPolicyEditor,
   useSessionPolicyAvailable,
@@ -387,7 +395,7 @@ function useTree() {
     rpc.call("list").then(
       (d) => {
         // A server that predates hand-filed places simply has none.
-        setData({ ...d, places: d.places ?? {} });
+        setData({ ...d, places: d.places ?? {}, machines: d.machines ?? [] });
         setError("");
       },
       (e) => setError(errorText(e)),
@@ -1128,6 +1136,8 @@ export function ProjectDialog({
   // Read defaults at open/device change, without replacing an in-progress choice.
   const startingFolder = useRef(prefs.projects.startingFolder);
   startingFolder.current = prefs.projects.startingFolder;
+  const startingFolders = useRef(prefs.projects.startingFolders);
+  startingFolders.current = prefs.projects.startingFolders;
   const browseRequest = useRef(0);
   const [warning, setWarning] = useState("");
   const [hosts, setHosts] = useState<
@@ -1188,7 +1198,7 @@ export function ProjectDialog({
     setError("");
     setWarning("");
     setLoading(true);
-    const path = startingFolder.current;
+    const path = startingFolders.current[hostId] || startingFolder.current;
     const load = async () => {
       try {
         let r;
@@ -2413,11 +2423,106 @@ function FolderHeading({
     </div>
   );
 }
+function MachineHeading({
+  name,
+  connected,
+  closed,
+  unread,
+  hidden = false,
+  look,
+  onToggle,
+  onStyle,
+  onConfigure,
+  onToggleHidden,
+}: {
+  name: string;
+  connected: boolean;
+  closed: boolean;
+  unread: boolean;
+  hidden?: boolean;
+  look: {
+    icon: string;
+    color?: string;
+    fill: "none" | "badge" | "stripe" | "row";
+  };
+  onToggle: () => void;
+  onStyle: () => void;
+  onConfigure: () => void;
+  onToggleHidden: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const row = rowDecoration(look);
+  const glyphClass =
+    look.icon === "icon:Zap"
+      ? connected
+        ? "pf-bolt-live"
+        : "pf-bolt-offline"
+      : !connected
+        ? "pf-bolt-offline"
+        : undefined;
+  return (
+    <div
+      className={"pf-heading pf-machine-heading" + row.className}
+      style={row.style}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuOpen(true);
+      }}
+    >
+      <button
+        type="button"
+        className={
+          "pf-label pf-machine-label" + (unread ? " pf-unread" : "")
+        }
+        aria-expanded={!closed}
+        onClick={onToggle}
+      >
+        <Icon
+          className="pf-chevron"
+          name={closed ? "ChevronRight" : "ChevronDown"}
+        />
+        <Glyph {...look} className={glyphClass} />
+        <span>{name}</span>
+      </button>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="pf-icon"
+            aria-label={`${t("Оформление")}: ${name}`}
+          >
+            <Icon name="MoreHorizontal" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onStyle}>
+            <Icon name="SlidersHorizontal" />
+            {t("Оформление")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onConfigure}>
+            <Icon name="Settings" />
+            {t("Настройка")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onToggleHidden}>
+            <Icon name={hidden ? "Eye" : "EyeOff"} />
+            {hidden ? t("Показать в дереве") : t("Скрыть из дерева")}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 function Tree(props: PluginThreadListProps) {
   const language = useLanguage();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const { rpc, data, error, refresh } = useTree();
-  const { prefs, look } = useFolderLook(data.folders);
+  const { prefs, look, machineLook } = useFolderLook(data.folders);
+  const [stylingMachine, setStylingMachine] = useState<{
+    hostId: string;
+    name: string;
+  } | null>(null);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
   const { items, saveItem } = usePrefs();
@@ -2575,10 +2680,14 @@ function Tree(props: PluginThreadListProps) {
         );
       } else await rpc.call("thread_place", target);
       setMovingChat(null);
+      const expandKey =
+        root && prefs.view.groupByMachine
+          ? `${folder.id}@${folder.hostId}`
+          : folder.id;
       setCollapseRecords((old) => {
         const next = {
           ...old,
-          [folder.id]: { collapsed: false, at: Date.now() },
+          [expandKey]: { collapsed: false, at: Date.now() },
         };
         localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
         return next;
@@ -2683,16 +2792,22 @@ function Tree(props: PluginThreadListProps) {
     });
   });
 
-  const isClosed = (f: Folder, root: boolean) =>
+  const isClosed = (
+    f: Folder,
+    root: boolean,
+    recordKey = f.id,
+    scopedFolders = data.folders,
+    scopedThreads = threads,
+  ) =>
     isSectionCollapsed({
       folderId: f.id,
       projectId: f.projectId,
       root,
-      folders: data.folders,
+      folders: scopedFolders,
       bindings: data.bindings,
       places: data.places,
-      threads,
-      record: collapseRecords[f.id],
+      threads: scopedThreads,
+      record: collapseRecords[recordKey],
       activeThreadId: props.activeThreadId,
       autoCollapseInactive: listSettings.autoCollapseInactive,
       thresholdMs: listSettings.inactiveHours * 60 * 60 * 1000,
@@ -2726,12 +2841,29 @@ function Tree(props: PluginThreadListProps) {
     });
     props.onNavigate();
   };
-  /** One entry per project; per-device copies are opened from the card or composer machine control. */
-  const visibleRoots = data.roots.filter(
-    (r, i) =>
-      data.roots.findIndex((x) => x.projectId === r.projectId) === i &&
-      (showHidden || !isHidden(r, true)),
+  const allVisibleRoots = data.roots.filter(
+    (r) => showHidden || !isHidden(r, true),
   );
+  /** One entry per project; per-device copies are opened from the card or composer machine control. */
+  const visibleRoots = allVisibleRoots.filter(
+    (r, i) => allVisibleRoots.findIndex((x) => x.projectId === r.projectId) === i,
+  );
+  const isMachineHidden = (hostId: string) =>
+    items[machineKey(hostId)]?.hidden === true;
+  const toggleMachineHidden = (hostId: string) => {
+    const key = machineKey(hostId);
+    void saveItem(key, {
+      ...(items[key] ?? {}),
+      hidden: isMachineHidden(hostId) ? undefined : true,
+    }).catch((e) => alert(errorText(e)));
+  };
+  const machineGroups = prefs.view.groupByMachine
+    ? groupRootsByMachine(
+        allVisibleRoots,
+        data.machines,
+        prefs.view.machineOrder,
+      ).filter((m) => showHidden || !isMachineHidden(m.id))
+    : [];
   const treeLayout = sidebarTreeLayout(prefs.view.indent);
   // On a phone the chat title gets the width: level step collapses to the
   // 7px padding + 1px guide, regardless of the desktop indent preference.
@@ -2881,11 +3013,45 @@ function Tree(props: PluginThreadListProps) {
       alert(errorText(e));
     }
   };
-  const node = (f: Folder, root = false): React.ReactNode => {
+  const node = (
+    f: Folder,
+    root = false,
+    hostScope?: string,
+    scope?: { folders: Folder[]; threads: PluginSidebarThread[] },
+  ): React.ReactNode => {
+    const effectiveScope =
+      scope ??
+      (hostScope
+        ? (() => {
+            const projectRoots = allVisibleRoots.filter(
+              (r) => r.projectId === f.projectId,
+            );
+            return {
+              folders: foldersForProjectHost({
+                projectId: f.projectId,
+                hostId: hostScope,
+                projectRoots,
+                folders: data.folders,
+              }),
+              threads: threadsForProjectHost({
+                projectId: f.projectId,
+                hostId: hostScope,
+                projectRoots,
+                folders: data.folders,
+                bindings: data.bindings,
+                places: data.places,
+                threads,
+              }),
+            };
+          })()
+        : undefined);
+    const scopedFolders = effectiveScope?.folders ?? data.folders;
+    const scopedThreads = effectiveScope?.threads ?? threads;
+    const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
     const level = root ? 0 : sectionLevel(data.folders, f);
     const group = !root && isGroupFolder(f);
     const children = sortFoldersByActivity(
-      data.folders.filter(
+      scopedFolders.filter(
         (c) =>
           c.projectId === f.projectId &&
           c.parentId === (root ? null : f.id) &&
@@ -2894,31 +3060,37 @@ function Tree(props: PluginThreadListProps) {
       {
         enabled: listSettings.sortSectionsByActivity,
         root: false,
-        folders: data.folders,
+        folders: scopedFolders,
         bindings: data.bindings,
         places: data.places,
-        threads,
+        threads: scopedThreads,
       },
     );
     const target = { projectId: f.projectId, folderId: root ? null : f.id };
-    const ts = threads.filter(
+    const ts = scopedThreads.filter(
       (t) =>
         t.projectId === f.projectId && (root ? !place(t) : place(t) === f.id),
     );
-    const folderClosed = isClosed(f, root);
+    const folderClosed = isClosed(
+      f,
+      root,
+      nodeKey,
+      scopedFolders,
+      scopedThreads,
+    );
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
       root,
-      folders: data.folders,
+      folders: scopedFolders,
       bindings: data.bindings,
       places: data.places,
-      threads,
+      threads: scopedThreads,
     });
-    const folderLook = look(f.projectId, root ? null : f);
+    const folderLook = look(f.projectId, root ? null : f, hostScope);
     return (
       <div
-        key={f.id}
+        key={nodeKey}
         className={
           (root ? "pf-project" : "pf-folder") +
           (isHidden(f, root) ? " pf-hidden" : "")
@@ -2931,12 +3103,18 @@ function Tree(props: PluginThreadListProps) {
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
-          highlighted={dropTarget === f.id}
-          refused={dropTarget === f.id && !!dropReason}
+          highlighted={dropTarget === nodeKey}
+          refused={dropTarget === nodeKey && !!dropReason}
           look={folderLook}
           group={group}
           device={(() => {
-            const host = root ? null : foreignHost(data.folders, data.roots, f);
+            if (root) return undefined;
+            if (hostScope) {
+              return !group && f.hostId !== hostScope
+                ? deviceName(f.hostId)
+                : undefined;
+            }
+            const host = foreignHost(data.folders, data.roots, f);
             return host
               ? (data.machines.find((m) => m.id === host)?.name ?? host)
               : undefined;
@@ -2952,14 +3130,14 @@ function Tree(props: PluginThreadListProps) {
                     folderId: f.id,
                     projectId: f.projectId,
                     root,
-                    folders: data.folders,
+                    folders: scopedFolders,
                     bindings: data.bindings,
                     places: data.places,
-                    threads,
+                    threads: scopedThreads,
                   })
               : undefined
           }
-          onToggle={() => toggle(f.id, folderClosed)}
+          onToggle={() => toggle(nodeKey, folderClosed)}
           onNewChat={() => void open(f, root)}
           onDragOver={(event) => {
             // A refusing row still takes the drop: the reason is worth more
@@ -2972,7 +3150,7 @@ function Tree(props: PluginThreadListProps) {
               return;
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
-            setDropTarget(f.id);
+            setDropTarget(nodeKey);
             setDropReason(moveBlock(draggedChat, f, root));
           }}
           onDragLeave={(event) => {
@@ -3035,8 +3213,8 @@ function Tree(props: PluginThreadListProps) {
         />
         {!folderClosed && (
           <div className="pf-children" style={childrenStyle}>
-            {children.map((c) => node(c, false))}
-            {rows(ts, f.id, folderLook.sort, folderLook.limit)}
+            {children.map((c) => node(c, false, hostScope, effectiveScope))}
+            {rows(ts, nodeKey, folderLook.sort, folderLook.limit)}
           </div>
         )}
       </div>
@@ -3079,7 +3257,66 @@ function Tree(props: PluginThreadListProps) {
         </p>
       )}
       {status === "loading" && <p>{t("Загрузка…")}</p>}
-      {visibleRoots.map((f) => node(f, true))}
+      {prefs.view.groupByMachine
+        ? machineGroups.map((machine) => {
+            const machineKey = `machine:${machine.id}`;
+            const machineClosed = isProjectClosed(machineKey);
+            const machineUnread =
+              listSettings.boldUnread &&
+              machine.roots.some((r) => {
+                const projectRoots = allVisibleRoots.filter(
+                  (x) => x.projectId === r.projectId,
+                );
+                const scopedThreads = threadsForProjectHost({
+                  projectId: r.projectId,
+                  hostId: machine.id,
+                  projectRoots,
+                  folders: data.folders,
+                  bindings: data.bindings,
+                  places: data.places,
+                  threads,
+                });
+                return scopedThreads.some((t) => !t.isArchived && !!t.isUnread);
+              });
+            const mLook = machineLook(machine.id);
+            const machineHidden = isMachineHidden(machine.id);
+            return (
+              <div
+                className={"pf-machine" + (machineHidden ? " pf-hidden" : "")}
+                key={machineKey}
+                data-machine-id={machine.id}
+              >
+                <MachineHeading
+                  name={machine.name}
+                  connected={machine.connected}
+                  closed={machineClosed}
+                  unread={machineUnread}
+                  hidden={machineHidden}
+                  look={mLook}
+                  onToggle={() => toggle(machineKey, machineClosed)}
+                  onStyle={() =>
+                    setStylingMachine({
+                      hostId: machine.id,
+                      name: machine.name,
+                    })
+                  }
+                  onConfigure={() => {
+                    nav.toPluginPanel("folders", {
+                      subPath: `machine/${machine.id}`,
+                    });
+                    props.onNavigate();
+                  }}
+                  onToggleHidden={() => toggleMachineHidden(machine.id)}
+                />
+                {!machineClosed && (
+                  <div className="pf-children" style={childrenStyle}>
+                    {machine.roots.map((f) => node(f, true, machine.id))}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        : visibleRoots.map((f) => node(f, true))}
       {projects
         .filter((p) => !data.roots.some((r) => r.projectId === p.id))
         .map((p) => {
@@ -3372,6 +3609,10 @@ function Tree(props: PluginThreadListProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <MachineAppearanceDialog
+        target={stylingMachine}
+        onClose={() => setStylingMachine(null)}
+      />
       <MoveDialog
         folder={movingProject}
         onClose={() => setMovingProject(null)}
@@ -3460,6 +3701,350 @@ function ArchiveList({ bare = false }: { bare?: boolean }) {
     </Wrapper>
   );
 }
+function MachineStartingFolderEditor({ hostId }: { hostId: string }) {
+  const { prefs, savePrefs } = usePrefs();
+  const saved = prefs.projects.startingFolders[hostId] ?? "";
+  const [draft, setDraft] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setDraft(saved);
+    setOk(false);
+    setError("");
+  }, [hostId, saved]);
+  const trimmed = draft.trim();
+  const valid = startingFolderSchema.safeParse(trimmed).success;
+  const dirty = trimmed !== saved;
+  const persist = async (nextValue: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      const nextMap = { ...prefs.projects.startingFolders };
+      if (nextValue) nextMap[hostId] = nextValue;
+      else delete nextMap[hostId];
+      await savePrefs({
+        ...prefs,
+        projects: { ...prefs.projects, startingFolders: nextMap },
+      });
+      setOk(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="pf-agents-editor">
+      <p className="pf-agents-hint">
+        {prefs.projects.startingFolder
+          ? `${t("Если оставить пустым, используется общая начальная папка:")} ${prefs.projects.startingFolder}`
+          : t(
+              "Абсолютный путь на выбранном устройстве. Пустое поле — домашняя папка устройства.",
+            )}
+      </p>
+      <div className="pf-path-control">
+        <Input
+          aria-label={t("Начальная папка нового проекта")}
+          placeholder={prefs.projects.startingFolder || "/home/user/projects"}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setOk(false);
+          }}
+        />
+      </div>
+      {!valid && (
+        <p role="alert" className="text-destructive text-sm">
+          {t(
+            "Укажите абсолютный путь без управляющих символов или оставьте поле пустым.",
+          )}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+      <div className="pf-agents-actions">
+        <Button
+          disabled={busy || !dirty || !valid}
+          onClick={() => void persist(trimmed)}
+        >
+          <Icon name={ok && !dirty ? "CircleCheck" : "Settings"} />
+          {ok && !dirty ? t("Сохранено") : t("Сохранить")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy || !saved}
+          onClick={() => void persist("")}
+        >
+          {t("Сбросить")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function joinMachinePath(base: string, leaf: string): string {
+  const cleanLeaf = leaf.replace(/^[/\\]+|[/\\]+$/g, "").trim();
+  if (!base) return cleanLeaf;
+  const sep = base.includes("\\") && !base.includes("/") ? "\\" : "/";
+  const trimmedBase = base.replace(/[/\\]+$/, "");
+  if (!cleanLeaf) return trimmedBase || sep;
+  return `${trimmedBase}${sep}${cleanLeaf}`;
+}
+
+function pathBasename(folderPath: string, fallback: string): string {
+  const trimmed = folderPath.replace(/[/\\]+$/, "");
+  const parts = trimmed.split(/[/\\]/).filter(Boolean);
+  return parts[parts.length - 1] || fallback;
+}
+
+function MachineProjectsTab({
+  machine,
+  machines,
+  allRoots,
+  machineName,
+  machineLook,
+  projectLook,
+  onSelectProject,
+  onOpenCopies,
+  onChanged,
+}: {
+  machine: { id: string; name: string; connected: boolean };
+  machines: readonly { id: string; name: string; connected: boolean }[];
+  allRoots: readonly Folder[];
+  machineName: (hostId: string) => string;
+  machineLook: (hostId: string) => {
+    icon: string;
+    color?: string;
+    fill: "none" | "badge" | "stripe" | "row";
+  };
+  projectLook: (projectId: string) => {
+    icon: string;
+    color?: string;
+    fill: "none" | "badge" | "stripe" | "row";
+  };
+  onSelectProject: (root: Folder) => void;
+  onOpenCopies: (root: Folder) => void;
+  onChanged: () => void;
+}) {
+  const rpc = useRpc<typeof rpcContract>();
+  const { prefs } = usePrefs();
+  const [homeBase, setHomeBase] = useState("");
+  const [paths, setPaths] = useState<Record<string, string>>({});
+  const [openHosts, setOpenHosts] = useState<Record<string, boolean>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const configuredBase =
+    prefs.projects.startingFolders[machine.id] ||
+    prefs.projects.startingFolder ||
+    "";
+
+  useEffect(() => {
+    setPaths({});
+    setOpenHosts({});
+    setError("");
+    if (configuredBase || !machine.connected) {
+      setHomeBase("");
+      return;
+    }
+    let live = true;
+    rpc.call("project_browse", { hostId: machine.id }).then(
+      (r) => {
+        if (live) setHomeBase(r.path);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [rpc, machine.id, machine.connected, configuredBase]);
+
+  const baseDir = configuredBase || homeBase;
+  const onThisMachine = allRoots.filter((r) => r.hostId === machine.id);
+  const onThisMachineIds = new Set(onThisMachine.map((r) => r.projectId));
+
+  // Projects living on other machines that do not yet have a copy here, grouped by source machine.
+  const otherRoots = allRoots.filter((r) => !onThisMachineIds.has(r.projectId));
+  const otherByMachine = groupRootsByMachine(
+    otherRoots,
+    machines,
+    prefs.view.machineOrder,
+  );
+
+  const suggestedPath = (r: Folder) =>
+    joinMachinePath(baseDir, pathBasename(r.path, r.name));
+
+  const connect = async (r: Folder) => {
+    const targetPath = (paths[r.projectId] ?? suggestedPath(r)).trim();
+    if (!targetPath) return;
+    setBusyId(r.projectId);
+    setError("");
+    try {
+      await rpc.call("copy_add", {
+        projectId: r.projectId,
+        hostId: machine.id,
+        path: targetPath,
+      });
+      setPaths((old) => {
+        const next = { ...old };
+        delete next[r.projectId];
+        return next;
+      });
+      onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="pf-machine-card-projects">
+      {onThisMachine.length === 0 ? (
+        <p className="pf-agents-empty">
+          {t("На этой машине пока нет проектов.")}
+        </p>
+      ) : (
+        <ul className="pf-hidden-items">
+          {onThisMachine.map((r) => (
+            <li key={`${r.projectId}:${r.hostId}`} className="pf-hidden-row">
+              <button
+                type="button"
+                className="pf-side-label"
+                onClick={() => onSelectProject(r)}
+              >
+                <Glyph {...projectLook(r.projectId)} />
+                <span>{r.name}</span>
+                <span className="pf-machine-project-path">{r.path}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {otherByMachine.length > 0 && (
+        <div className="pf-machine-connect">
+          <div className="pf-machine-connect-head">
+            <h3>{t("Подключить проекты с других машин")}</h3>
+            <p className="pf-agents-hint">
+              {t(
+                "Привяжите существующий проект с другого устройства: папка создастся при необходимости, и проект сразу появится в дереве этой машины.",
+              )}
+            </p>
+          </div>
+          {error && (
+            <p role="alert" className="text-destructive text-sm">
+              {error}
+            </p>
+          )}
+          <div className="pf-machine-connect-groups">
+            {otherByMachine.map((srcMachine) => {
+              const open = !!openHosts[srcMachine.id];
+              const mLook = machineLook(srcMachine.id);
+              const glyphClass =
+                mLook.icon === "icon:Zap"
+                  ? srcMachine.connected
+                    ? "pf-bolt-live"
+                    : "pf-bolt-offline"
+                  : !srcMachine.connected
+                    ? "pf-bolt-offline"
+                    : undefined;
+              return (
+                <div
+                  key={srcMachine.id}
+                  className="pf-machine-connect-group"
+                  data-source-machine-id={srcMachine.id}
+                >
+                  <button
+                    type="button"
+                    className="pf-machine-connect-toggle"
+                    aria-expanded={open}
+                    onClick={() =>
+                      setOpenHosts((old) => ({
+                        ...old,
+                        [srcMachine.id]: !old[srcMachine.id],
+                      }))
+                    }
+                  >
+                    <Icon
+                      className="pf-chevron"
+                      name={open ? "ChevronDown" : "ChevronRight"}
+                    />
+                    <Glyph {...mLook} className={glyphClass} />
+                    <span className="pf-machine-connect-group-name">
+                      {machineName(srcMachine.id)}
+                    </span>
+                    <span className="pf-host-badge">
+                      {srcMachine.roots.length}
+                    </span>
+                  </button>
+                  {open && (
+                    <ul className="pf-machine-connect-list">
+                      {srcMachine.roots.map((r) => {
+                        const value = paths[r.projectId] ?? suggestedPath(r);
+                        const busy = busyId === r.projectId;
+                        return (
+                          <li
+                            key={`${srcMachine.id}:${r.projectId}`}
+                            className="pf-machine-connect-row"
+                          >
+                            <div className="pf-machine-connect-meta">
+                              <Glyph {...projectLook(r.projectId)} />
+                              <span className="pf-machine-connect-name">
+                                {r.name}
+                              </span>
+                            </div>
+                            <div className="pf-machine-connect-controls">
+                              <Input
+                                aria-label={`${t("Папка проекта")}: ${r.name}`}
+                                value={value}
+                                disabled={!machine.connected || busy}
+                                onChange={(e) =>
+                                  setPaths((old) => ({
+                                    ...old,
+                                    [r.projectId]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={!machine.connected || busy}
+                                aria-label={`${t("Выбрать папку")}: ${r.name}`}
+                                onClick={() => onOpenCopies(r)}
+                              >
+                                <Icon name="Folder" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={
+                                  !machine.connected || busy || !value.trim()
+                                }
+                                onClick={() => void connect(r)}
+                              >
+                                {busy ? t("Подключаю…") : t("Подключить")}
+                              </Button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Panel({ subPath }: PluginNavPanelProps) {
   const { rpc, data, error, refresh } = useTree();
   const sessionPolicyAvailable = useSessionPolicyAvailable();
@@ -3521,9 +4106,18 @@ function Panel({ subPath }: PluginNavPanelProps) {
     null,
   );
   const [copyRoot, setCopyRoot] = useState<Folder | null>(null);
-  const { look } = useFolderLook(data.folders);
+  const { prefs, look, machineLook } = useFolderLook(data.folders);
   // Hide/show from the management page, the same flag the sidebar menu sets.
-  const { items: itemStyles, saveItem: saveItemStyle } = usePrefs();
+  const { items: itemStyles, saveItem: saveItemStyle, savePrefs } = usePrefs();
+  const [selectedMachineId, setSelectedMachineId] = useState<string | null>(
+    null,
+  );
+  const [machineTab, setMachineTab] = useState<
+    "style" | "projects" | "starting-folder" | "execution"
+  >("style");
+  const [newProjectHost, setNewProjectHost] = useState<string | undefined>(
+    undefined,
+  );
   const panelHiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
   const panelHidden = (f: Folder, root: boolean) =>
@@ -3643,7 +4237,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
       try {
         const r = await rpc.call("execution_read", {
           scope: rootSelected
-            ? { kind: "project", projectId: f.projectId }
+            ? { kind: "project", projectId: f.projectId, hostId: f.hostId }
             : { kind: "folder", projectId: f.projectId, folderId: f.id },
         });
         const model = r.effective.model;
@@ -3696,11 +4290,20 @@ function Panel({ subPath }: PluginNavPanelProps) {
     if (action !== "settings" || !projectId || !isSettingsSection(projectId))
       return;
     setSelectedKey(null);
+    setSelectedMachineId(null);
     setSettingsView(projectId);
+  }, [action, projectId]);
+  // `machine/<hostId>` opens management with that machine card selected.
+  useEffect(() => {
+    if (action !== "machine" || !projectId) return;
+    setSelectedKey(null);
+    setSelectedMachineId(projectId);
+    setMachineTab("style");
   }, [action, projectId]);
   // `select/<project>/<folder-or-root:host>` opens management with the row selected.
   useEffect(() => {
     if (action !== "select" || !projectId) return;
+    setSelectedMachineId(null);
     setSelectedKey(
       folderId?.startsWith("root:")
         ? `${projectId}|${folderId.slice("root:".length)}`
@@ -3932,7 +4535,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
             type="button"
             className="pf-side-label"
             title={f.path}
-            onClick={() => setSelectedKey(key)}
+            onClick={() => { setSelectedMachineId(null); setSelectedKey(key); }}
           >
             <Glyph {...folderLook} />
             <span>{f.name}</span>
@@ -5252,6 +5855,142 @@ function Panel({ subPath }: PluginNavPanelProps) {
     ) : (
       <p className="p-4">{error || t("Загрузка…")}</p>
     );
+  const orderedMachines = orderMachines(
+    data.machines,
+    prefs.view.machineOrder,
+  );
+  const togglePanelMachineHidden = (hostId: string) => {
+    const key = machineKey(hostId);
+    const hidden = itemStyles[key]?.hidden === true;
+    void saveItemStyle(key, {
+      ...(itemStyles[key] ?? {}),
+      hidden: hidden ? undefined : true,
+    }).catch((e) => alert(errorText(e)));
+  };
+  const moveMachine = async (hostId: string, delta: -1 | 1) => {
+    const ids = orderedMachines.map((m) => m.id);
+    const from = ids.indexOf(hostId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+    await savePrefs({
+      ...prefs,
+      view: { ...prefs.view, machineOrder: ids },
+    }).catch((e) => setReorderError(errorText(e)));
+  };
+  const selectedMachine = selectedMachineId
+    ? (orderedMachines.find((m) => m.id === selectedMachineId) ?? null)
+    : null;
+  const machineDetails = selectedMachine ? (() => {
+    const mKey = machineKey(selectedMachine.id);
+    const mHidden = itemStyles[mKey]?.hidden === true;
+    const mLook = machineLook(selectedMachine.id);
+    const glyphClass =
+      mLook.icon === "icon:Zap"
+        ? selectedMachine.connected
+          ? "pf-bolt-live"
+          : "pf-bolt-offline"
+        : !selectedMachine.connected
+          ? "pf-bolt-offline"
+          : undefined;
+    return (
+      <section className="pf-card pf-details" data-testid="pf-machine-card">
+        <div className="pf-details-head">
+          <div className="pf-details-title">
+            <Glyph {...mLook} className={glyphClass} />
+            <div>
+              <h2>{selectedMachine.name}</h2>
+              <p className="pf-agents-hint">
+                {selectedMachine.connected
+                  ? t("Машина подключена")
+                  : t("Машина не подключена")}
+              </p>
+            </div>
+          </div>
+          <div className="pf-details-actions">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setNewProjectHost(selectedMachine.id);
+                setNewProject(true);
+              }}
+            >
+              <Icon name="FolderPlus" />
+              {t("Новый проект")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => togglePanelMachineHidden(selectedMachine.id)}
+            >
+              <Icon name={mHidden ? "Eye" : "EyeOff"} />
+              {mHidden ? t("Показать в дереве") : t("Скрыть из дерева")}
+            </Button>
+          </div>
+        </div>
+        <div
+          className="pf-tabs pf-details-nav pf-tabs-underline"
+          role="tablist"
+          aria-label={t("Настройки машины")}
+        >
+          {(
+            [
+              ["style", t("Стиль")],
+              ["projects", t("Проекты")],
+              ["starting-folder", t("Начальная папка")],
+              ["execution", t("Провайдер")],
+            ] as const
+          ).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={machineTab === tab}
+              className={"pf-tab" + (machineTab === tab ? " pf-selected" : "")}
+              onClick={() => setMachineTab(tab)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {machineTab === "style" && (
+          <MachineStyleEditor
+            target={{ hostId: selectedMachine.id, name: selectedMachine.name }}
+          />
+        )}
+        {machineTab === "projects" && (
+          <MachineProjectsTab
+            machine={selectedMachine}
+            machines={data.machines}
+            allRoots={data.roots}
+            machineName={machineName}
+            machineLook={machineLook}
+            projectLook={(pid) => look(pid, null, selectedMachine.id)}
+            onSelectProject={(r) => {
+              setSelectedMachineId(null);
+              setSelectedKey(`${r.projectId}|${r.hostId}`);
+              setCardHostState(selectedMachine.id);
+            }}
+            onOpenCopies={(r) => {
+              setCopyHost(selectedMachine.id);
+              setCopyRoot(r);
+            }}
+            onChanged={refresh}
+          />
+        )}
+        {machineTab === "starting-folder" && (
+          <MachineStartingFolderEditor hostId={selectedMachine.id} />
+        )}
+        {machineTab === "execution" && (
+          <ExecutionEditor
+            scope={{ kind: "machine", hostId: selectedMachine.id }}
+          />
+        )}
+      </section>
+    );
+  })() : null;
+
   return (
     <div className="pf pf-panel" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <div className="pf-header">
@@ -5276,13 +6015,95 @@ function Panel({ subPath }: PluginNavPanelProps) {
             <div className="pf-side-heading">{t("Настройки")}</div>
             <SettingsNav
               variant="side"
-              value={sel ? null : settingsView}
+              value={sel || selectedMachineId ? null : settingsView}
               onChange={(section) => {
                 setSelectedKey(null);
+                setSelectedMachineId(null);
                 setSettingsView(section);
               }}
             />
           </nav>
+          {prefs.view.groupByMachine && orderedMachines.length > 0 && (
+            <>
+              <div className="pf-side-heading">{t("Машины")}</div>
+              {orderedMachines.map((m, idx) => {
+                const mKey = machineKey(m.id);
+                const mHidden = itemStyles[mKey]?.hidden === true;
+                const mLook = machineLook(m.id);
+                const glyphClass =
+                  mLook.icon === "icon:Zap"
+                    ? m.connected
+                      ? "pf-bolt-live"
+                      : "pf-bolt-offline"
+                    : !m.connected
+                      ? "pf-bolt-offline"
+                      : undefined;
+                const rowKey = `machine:${m.id}`;
+                return (
+                  <div
+                    key={rowKey}
+                    className={
+                      "pf-side-row" +
+                      (selectedMachineId === m.id ? " pf-selected" : "") +
+                      (mHidden ? " pf-hidden" : "")
+                    }
+                  >
+                    <button
+                      type="button"
+                      className="pf-side-label"
+                      onClick={() => {
+                        setSelectedKey(null);
+                        setSelectedMachineId(m.id);
+                      }}
+                    >
+                      <Glyph {...mLook} className={glyphClass} />
+                      <span>{m.name}</span>
+                    </button>
+                    <DropdownMenu
+                      open={menuKey === rowKey}
+                      onOpenChange={(o) => setMenuKey(o ? rowKey : null)}
+                    >
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="pf-icon"
+                          aria-label={`${t("Действия")}: ${m.name}`}
+                        >
+                          <Icon name="MoreHorizontal" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {idx > 0 && (
+                          <DropdownMenuItem
+                            onSelect={() => void moveMachine(m.id, -1)}
+                          >
+                            <Icon name="ChevronUp" />
+                            {t("Сдвинуть вверх")}
+                          </DropdownMenuItem>
+                        )}
+                        {idx < orderedMachines.length - 1 && (
+                          <DropdownMenuItem
+                            onSelect={() => void moveMachine(m.id, 1)}
+                          >
+                            <Icon name="ChevronDown" />
+                            {t("Сдвинуть вниз")}
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem
+                          onSelect={() => togglePanelMachineHidden(m.id)}
+                        >
+                          <Icon name={mHidden ? "Eye" : "EyeOff"} />
+                          {mHidden
+                            ? t("Показать в дереве")
+                            : t("Скрыть из дерева")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                );
+              })}
+            </>
+          )}
           <div className="pf-side-heading">{t("Проекты")}</div>
           {error && (
             <p role="alert" className="text-destructive">
@@ -5299,8 +6120,9 @@ function Panel({ subPath }: PluginNavPanelProps) {
         <main className="pf-main">
           <PendingMoves />
           <PendingSectionMoves />
-          {details}
-          {!sel && (
+          {machineDetails}
+          {!machineDetails && details}
+          {!sel && !machineDetails && (
             <SettingsPane
               section={settingsView}
               archive={<ArchiveList bare />}
@@ -5335,9 +6157,12 @@ function Panel({ subPath }: PluginNavPanelProps) {
         onMoved={refresh}
       />
       <ProjectDialog
-        defaultHostId={data.roots[0]?.hostId}
+        defaultHostId={newProjectHost ?? data.roots[0]?.hostId}
         open={newProject}
-        onClose={() => setNewProject(false)}
+        onClose={() => {
+          setNewProject(false);
+          setNewProjectHost(undefined);
+        }}
         onCreated={refresh}
       />
       <FolderDialog

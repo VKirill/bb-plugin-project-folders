@@ -172,19 +172,27 @@ const createSchema = targetSchema.extend({
   allowFresh: z.boolean().optional(),
 });
 /** Where execution defaults are pinned: the whole plugin, a project, a section. */
-const executionScopeSchema = z.discriminatedUnion("kind", [
+const baseScopeOptions = [
   z.object({ kind: z.literal("global") }),
-  z.object({ kind: z.literal("project"), projectId: z.string().min(1) }),
+  z.object({
+    kind: z.literal("project"),
+    projectId: z.string().min(1),
+    hostId: z.string().min(1).optional(),
+  }),
   z.object({
     kind: z.literal("folder"),
     projectId: z.string().min(1),
     folderId: z.string().min(1),
   }),
+] as const;
+const executionScopeSchema = z.discriminatedUnion("kind", [
+  ...baseScopeOptions,
+  z.object({ kind: z.literal("machine"), hostId: z.string().min(1) }),
 ]);
 export type ExecutionScope = z.infer<typeof executionScopeSchema>;
 /** Session context also has a plugin-wide rule for subthreads. */
 const sessionScopeSchema = z.discriminatedUnion("kind", [
-  ...executionScopeSchema.options,
+  ...baseScopeOptions,
   z.object({ kind: z.literal("subthreads") }),
 ]);
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
@@ -731,7 +739,7 @@ export const rpcContract = defineRpcContract({
   },
   item_style_save: {
     input: z.object({
-      key: z.string().regex(/^[pf]:.{1,200}$/),
+      key: z.string().regex(/^[pfm]:.{1,200}$/),
       style: itemStyleSchema.nullable(),
     }),
     output: z.object({ ok: z.literal(true) }),
@@ -1317,9 +1325,11 @@ export default async function plugin(bb: BbPluginApi) {
   const executionKey = (scope: ExecutionScope) =>
     scope.kind === "global"
       ? "g"
-      : scope.kind === "project"
-        ? `p:${scope.projectId}`
-        : `f:${scope.folderId}`;
+      : scope.kind === "machine"
+        ? `m:${scope.hostId}`
+        : scope.kind === "project"
+          ? `p:${scope.projectId}`
+          : `f:${scope.folderId}`;
   const executionAt = (key: string): Execution => {
     const row = db
       .prepare("SELECT data FROM execution_defaults WHERE key=?")
@@ -1331,7 +1341,7 @@ export default async function plugin(bb: BbPluginApi) {
   /** Project and section rows that pin a model or an agent of their own. */
   const executionOverrides = () =>
     (
-      db.prepare("SELECT key FROM execution_defaults WHERE key <> 'g' ORDER BY key").all() as {
+      db.prepare("SELECT key FROM execution_defaults WHERE key LIKE 'p:%' OR key LIKE 'f:%' ORDER BY key").all() as {
         key: string;
       }[]
     )
@@ -1355,6 +1365,7 @@ export default async function plugin(bb: BbPluginApi) {
     f: Folder | null,
     projectId: string,
     skipOwn = false,
+    hostId?: string | null,
   ): ExecutionLayer[] => {
     const layers: ExecutionLayer[] = [];
     let cur: Folder | undefined = f ?? undefined;
@@ -1375,14 +1386,23 @@ export default async function plugin(bb: BbPluginApi) {
         origin: { scope: "project", folderId: null },
         value: executionAt(`p:${projectId}`),
       });
+    const effectiveHost = hostId ?? f?.hostId ?? null;
+    if (effectiveHost)
+      layers.push({
+        origin: { scope: "machine", folderId: null },
+        value: executionAt(`m:${effectiveHost}`),
+      });
     layers.push({
       origin: { scope: "global", folderId: null },
       value: executionAt("g"),
     });
     return layers;
   };
-  const effectiveExecution = (f: Folder | null, projectId: string) =>
-    resolveExecution(executionLayers(f, projectId));
+  const effectiveExecution = (
+    f: Folder | null,
+    projectId: string,
+    hostId?: string | null,
+  ) => resolveExecution(executionLayers(f, projectId, false, hostId));
   /**
    * Which CLI the agent list belongs to: the pin that applies here, else the
    * project's own remembered choice — the same provider BB would start with.
@@ -1392,7 +1412,7 @@ export default async function plugin(bb: BbPluginApi) {
     resolved: ReturnType<typeof resolveExecution>,
   ) => {
     if (resolved.model) return resolved.model.providerId;
-    if (scope.kind === "global") return "";
+    if (scope.kind === "global" || scope.kind === "machine") return "";
     const remembered = await bb.sdk.projects.defaultExecutionOptions({
       projectId: scope.projectId,
     });
@@ -1426,7 +1446,7 @@ export default async function plugin(bb: BbPluginApi) {
         ? parsed.data
         : null;
     };
-    if (scope.kind !== "global") {
+    if (scope.kind !== "global" && scope.kind !== "machine") {
       try {
         const remembered = await bb.sdk.projects.defaultExecutionOptions({
           projectId: scope.projectId,
@@ -1482,7 +1502,7 @@ export default async function plugin(bb: BbPluginApi) {
   const bbDefaultsFor = async (projectId: string, hostId: string | null) => {
     const remembered = await rememberedNow(projectId);
     const wanted = wantedRemembered(
-      effectiveExecution(null, projectId),
+      effectiveExecution(null, projectId, hostId),
       remembered,
     );
     const live = async (id: string | undefined) => {
@@ -1546,6 +1566,7 @@ export default async function plugin(bb: BbPluginApi) {
    */
   const executionPlace = async (scope: ExecutionScope) => {
     if (scope.kind === "global") return { folder: null, hostId: null };
+    if (scope.kind === "machine") return { folder: null, hostId: scope.hostId };
     if (scope.kind === "folder") {
       const folder = folders().find((f) => f.id === scope.folderId);
       if (!folder) throw userError("srv_section_not_found");
@@ -1553,6 +1574,7 @@ export default async function plugin(bb: BbPluginApi) {
         throw userError("srv_section_other_project");
       return { folder, hostId: folder.hostId };
     }
+    if (scope.hostId) return { folder: null, hostId: scope.hostId };
     const project = (await bb.sdk.projects.list()).find(
       (p) => p.id === scope.projectId,
     );
@@ -1574,6 +1596,7 @@ export default async function plugin(bb: BbPluginApi) {
         name: known.find((h) => h.id === id)?.name ?? "",
       }));
     if (scope.kind === "global") return [...known];
+    if (scope.kind === "machine") return [];
     if (scope.kind === "folder") {
       const folder = place.folder;
       if (!folder || isGroup(folder)) return [];
@@ -3507,7 +3530,9 @@ export default async function plugin(bb: BbPluginApi) {
       const layers =
         scope.kind === "global"
           ? []
-          : executionLayers(place.folder, scope.projectId, true);
+          : scope.kind === "machine"
+            ? [{ origin: { scope: "global" as const, folderId: null }, value: executionAt("g") }]
+            : executionLayers(place.folder, scope.projectId, true, place.hostId);
       const inherited = resolveExecution(layers);
       const effective = resolveExecution([
         { origin: executionOrigin(scope), value: own },
@@ -3528,7 +3553,7 @@ export default async function plugin(bb: BbPluginApi) {
             ? await bbDefaultsFor(scope.projectId, place.hostId)
             : null,
         agents:
-          scope.kind === "global" || !providerId
+          scope.kind === "global" || scope.kind === "machine" || !providerId
             ? {
                 installed: await cliAgentsRunning(),
                 supported: false,
@@ -3540,7 +3565,11 @@ export default async function plugin(bb: BbPluginApi) {
     },
     execution_save: async ({ scope, value }) => {
       const place = await executionPlace(scope);
-      if (scope.kind !== "global" && value.agentMode === "agent") {
+      if (
+        scope.kind !== "global" &&
+        scope.kind !== "machine" &&
+        value.agentMode === "agent"
+      ) {
         // A pinned agent that cannot be resolved now would fail every new chat
         // here later, with nothing on screen explaining why. Check it once.
         const catalog = await agentCatalogFor(
@@ -3550,7 +3579,7 @@ export default async function plugin(bb: BbPluginApi) {
             scope,
             resolveExecution([
               { origin: executionOrigin(scope), value },
-              ...executionLayers(place.folder, scope.projectId, true),
+              ...executionLayers(place.folder, scope.projectId, true, place.hostId),
             ]),
           ),
         );
@@ -3622,7 +3651,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     execution_agents: async ({ scope, providerId }) => {
       const place = await executionPlace(scope);
-      if (scope.kind === "global")
+      if (scope.kind === "global" || scope.kind === "machine")
         return {
           installed: await cliAgentsRunning(),
           supported: false,

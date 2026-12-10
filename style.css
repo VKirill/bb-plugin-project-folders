@@ -2594,3 +2594,116 @@
 .pf-repo-icon-mode input:checked + span { background: var(--background); color: var(--foreground); box-shadow: 0 1px 3px #0002, 0 0 0 1px var(--border); }
 .pf-repo-icon-mode input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (max-width: 768px) and (pointer: coarse) { .pf-repo-service-select { height: 40px; font-size: 16px; } .pf-repo-icon-mode span { min-height: 40px; } }
+
+/* Machine grouping headers in the sidebar tree — matches .pf-project geometry. */
+.pf-machine {
+  margin: 0 0 2px;
+}
+.pf-machine > .pf-children {
+  padding-bottom: 8px;
+}
+.pf-compact .pf-machine > .pf-children {
+  padding-bottom: 4px;
+}
+.pf-bolt-offline {
+  opacity: 0.45;
+}
+
+.pf-machine-card-projects {
+  margin-top: 8px;
+}
+.pf-machine-project-path {
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+.pf-machine-connect {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+}
+.pf-machine-connect-head h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 2px;
+}
+.pf-machine-connect-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pf-machine-connect-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.pf-machine-connect-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pf-machine-connect-name {
+  font-weight: 500;
+}
+.pf-machine-connect-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pf-machine-connect-controls input {
+  flex: 1;
+  min-width: 0;
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+
+.pf-machine-connect-groups {
+  display: grid;
+  gap: 8px;
+}
+.pf-machine-connect-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pf-machine-connect-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+}
+.pf-machine-connect-toggle:hover {
+  background: var(--accent);
+}
+.pf-machine-connect-toggle .pf-chevron {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.pf-machine-connect-group-name {
+  font-weight: 500;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-machine-connect-group > .pf-machine-connect-list {
+  padding: 0 10px 10px;
+}

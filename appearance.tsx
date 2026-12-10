@@ -136,22 +136,26 @@ import { usePrefs } from "./prefs-store";
 import { SettingRow, SettingsGroup, Switch } from "./settings-ui";
 import type { rpcContract } from "./server";
 import {
+  ALL_LEVELS,
   COLOR_TOKENS,
   FILLS,
   LEVELS,
+  MACHINE_PRESETS,
   PRESETS,
   colorCss,
   exportPayload,
   folderKey,
   isEmptyItem,
+  machineKey,
   parseImport,
   presetAppearance,
   projectKey,
+  resolveMachineStyle,
   resolveStyle,
+  type AppearanceLevelKey,
   type ChatSort,
   type Fill,
   type ItemStyle,
-  type LevelKey,
   type Preset,
   type Style,
 } from "./preferences";
@@ -398,10 +402,12 @@ export function Glyph({
   icon,
   color,
   fill = "none",
+  className,
 }: {
   icon: string;
   color?: string;
   fill?: Fill;
+  className?: string;
 }) {
   const css = colorCss(color);
   const style = (css ? { "--pf-c": css } : undefined) as
@@ -409,7 +415,8 @@ export function Glyph({
   const cls =
     "pf-glyph" +
     (fill === "badge" ? " pf-glyph-badge" : "") +
-    (css ? " pf-glyph-colored" : "");
+    (css ? " pf-glyph-colored" : "") +
+    (className ? ` ${className}` : "");
   if (icon.startsWith("emoji:"))
     return (
       <span className={cls} style={style} aria-hidden="true">
@@ -446,8 +453,10 @@ export function useFolderLook(folders: readonly TreeFolder[]) {
   const { prefs, items } = usePrefs();
   return {
     prefs,
-    look: (projectId: string, folder: TreeFolder | null) =>
-      resolveStyle({ prefs, items, folders, projectId, folder }),
+    look: (projectId: string, folder: TreeFolder | null, hostId?: string) =>
+      resolveStyle({ prefs, items, folders, projectId, folder, hostId }),
+    machineLook: (hostId: string) =>
+      resolveMachineStyle({ prefs, items, hostId }),
   };
 }
 
@@ -694,8 +703,9 @@ function PreviewRow({
   );
 }
 
-const levelTitle = (level: LevelKey) =>
+const levelTitle = (level: AppearanceLevelKey) =>
   ({
+    machine: t("Машины"),
     project: t("Проекты"),
     level1: t("Разделы 1 уровня"),
     level2: t("Разделы 2 уровня"),
@@ -707,6 +717,7 @@ const presetTitle = (preset: Preset) =>
     mono: t("Монохром"),
     levels: t("По уровням"),
     projects: t("По проектам"),
+    machines: t("По машинам"),
   })[preset];
 
 const sameLook = (a: unknown, b: unknown) =>
@@ -714,7 +725,16 @@ const sameLook = (a: unknown, b: unknown) =>
 
 export function AppearanceSettings() {
   const { prefs, items, savePrefs } = usePrefs();
-  const [level, setLevel] = useState<LevelKey>("project");
+  const byMachine = prefs.view.groupByMachine;
+  const visibleLevels: readonly AppearanceLevelKey[] = byMachine
+    ? ALL_LEVELS
+    : LEVELS;
+  const visiblePresets: readonly Preset[] = byMachine
+    ? MACHINE_PRESETS
+    : PRESETS;
+  const [selectedLevel, setLevel] = useState<AppearanceLevelKey>("project");
+  const level: AppearanceLevelKey =
+    !byMachine && selectedLevel === "machine" ? "project" : selectedLevel;
   const [error, setError] = useState("");
   const save = (appearance: typeof prefs.appearance) =>
     savePrefs({ ...prefs, appearance }).then(
@@ -728,33 +748,62 @@ export function AppearanceSettings() {
   ];
   const sampleFor = (appearance: typeof prefs.appearance) => {
     const p = { ...prefs, appearance };
-    return [null, ...sampleFolders].map((folder) =>
+    const hostId = byMachine ? "sample-host" : undefined;
+    const rows = [null, ...sampleFolders].map((folder) =>
       resolveStyle({
         prefs: p,
         items: {},
         folders: sampleFolders,
         projectId: "sample",
         folder,
+        hostId,
       }),
     );
+    return byMachine
+      ? [resolveMachineStyle({ prefs: p, items: {}, hostId: "sample-host" }), ...rows]
+      : rows;
   };
   const current = sampleFor(prefs.appearance);
-  const names = [
-    t("Проект"),
-    t("Раздел"),
-    t("Подраздел"),
-    t("Раздел 3 уровня"),
-  ];
+  const names = byMachine
+    ? [
+        t("Машина"),
+        t("Проект"),
+        t("Раздел"),
+        t("Подраздел"),
+        t("Раздел 3 уровня"),
+      ]
+    : [
+        t("Проект"),
+        t("Раздел"),
+        t("Подраздел"),
+        t("Раздел 3 уровня"),
+      ];
   const custom = Object.keys(items).filter((k) => {
     const { sort, limit, cascade, ...look } = items[k]!;
     return !isEmptyItem(look);
   }).length;
-  const levelShort: Record<LevelKey, string> = {
+  const levelShort: Record<AppearanceLevelKey, string> = {
+    machine: t("Машины"),
     project: t("Проекты"),
     level1: t("1 уровень"),
     level2: t("2 уровень"),
     level3: t("3+ уровень"),
   };
+  const colorChoices = byMachine
+    ? ([
+        ["level", t("По уровню"), t("У каждого уровня свой цвет")],
+        ["project", t("По проекту"), t("Разделы берут цвет своего проекта")],
+        [
+          "machine",
+          t("По машине"),
+          t("Проекты и разделы берут цвет своей машины"),
+        ],
+      ] as const)
+    : ([
+        ["level", t("По уровню"), t("У каждого уровня свой цвет")],
+        ["project", t("По проекту"), t("Разделы берут цвет своего проекта")],
+      ] as const);
+  const levelStyle = prefs.appearance.levels[level];
   return (
     <div className="pf-appearance">
       <SettingsGroup
@@ -764,7 +813,7 @@ export function AppearanceSettings() {
         )}
       >
         <div className="pf-preset-grid">
-          {PRESETS.map((p) => {
+          {visiblePresets.map((p) => {
             const look = presetAppearance(p);
             const active = sameLook(look, prefs.appearance);
             return (
@@ -795,16 +844,7 @@ export function AppearanceSettings() {
       </SettingsGroup>
       <SettingsGroup title={t("Цвет определяется")}>
         <div className="pf-choice-grid" role="radiogroup">
-          {(
-            [
-              ["level", t("По уровню"), t("У каждого уровня свой цвет")],
-              [
-                "project",
-                t("По проекту"),
-                t("Разделы берут цвет своего проекта"),
-              ],
-            ] as const
-          ).map(([value, label, hint]) => (
+          {colorChoices.map(([value, label, hint]) => (
             <button
               key={value}
               type="button"
@@ -830,7 +870,7 @@ export function AppearanceSettings() {
         hint={t("Выберите уровень и настройте его иконку, цвет и заливку.")}
       >
         <div className="pf-tabs pf-level-tabs" role="tablist">
-          {LEVELS.map((l) => (
+          {visibleLevels.map((l) => (
             <button
               key={l}
               type="button"
@@ -839,7 +879,7 @@ export function AppearanceSettings() {
               className={"pf-tab" + (level === l ? " pf-selected" : "")}
               onClick={() => setLevel(l)}
             >
-              <Glyph {...current[LEVELS.indexOf(l)]!} />
+              <Glyph {...current[visibleLevels.indexOf(l)]!} />
               {levelShort[l]}
             </button>
           ))}
@@ -849,11 +889,13 @@ export function AppearanceSettings() {
             <StyleFields
               key={level}
               inherit={false}
-              value={prefs.appearance.levels[level]}
+              value={levelStyle}
               effective={{
-                icon: prefs.appearance.levels[level].icon ?? "icon:Folder",
-                color: prefs.appearance.levels[level].color,
-                fill: prefs.appearance.levels[level].fill ?? "none",
+                icon:
+                  levelStyle.icon ??
+                  (level === "machine" ? "icon:Zap" : "icon:Folder"),
+                color: levelStyle.color,
+                fill: levelStyle.fill ?? "none",
               }}
               onChange={(next) =>
                 void save({
@@ -862,9 +904,16 @@ export function AppearanceSettings() {
                 })
               }
             />
-            {prefs.appearance.colorBy === "project" && level !== "project" && (
+            {prefs.appearance.colorBy === "project" &&
+              level !== "project" &&
+              level !== "machine" && (
+                <p className="pf-sgroup-hint mt-2">
+                  {t("Цвет берётся у проекта; здесь он не применяется.")}
+                </p>
+              )}
+            {prefs.appearance.colorBy === "machine" && level !== "machine" && (
               <p className="pf-sgroup-hint mt-2">
-                {t("Цвет берётся у проекта; здесь он не применяется.")}
+                {t("Цвет берётся у машины; здесь он не применяется.")}
               </p>
             )}
           </div>
@@ -875,7 +924,7 @@ export function AppearanceSettings() {
                 key={i}
                 className={
                   "pf-preview-slot" +
-                  (LEVELS.indexOf(level) === i ? " pf-selected" : "")
+                  (visibleLevels.indexOf(level) === i ? " pf-selected" : "")
                 }
               >
                 <PreviewRow name={names[i]!} look={s} depth={i} />
@@ -1380,6 +1429,284 @@ export function ItemStyleEditor({
             min={1}
             max={100}
             placeholder={String(inherited.limit)}
+            value={draft.limit ?? ""}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setDraft({
+                ...draft,
+                limit:
+                  e.target.value && Number.isInteger(n) && n >= 1 && n <= 100
+                    ? n
+                    : undefined,
+              });
+              setSaved(false);
+            }}
+          />
+        </label>
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+      <div className="pf-agents-actions">
+        <Button disabled={busy || !dirty} onClick={() => void save(draft)}>
+          <Icon name={saved && !dirty ? "CircleCheck" : "Settings"} />
+          {saved && !dirty ? t("Сохранено") : t("Сохранить")}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy || !items[key]}
+          onClick={() => void save(null)}
+        >
+          {t("Сбросить")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Per-machine look, opened from the machine heading's ⋯ menu in the sidebar. */
+export function MachineAppearanceDialog({
+  target,
+  onClose,
+}: {
+  target: { hostId: string; name: string } | null;
+  onClose: () => void;
+}) {
+  const { prefs, items, saveItem } = usePrefs();
+  const key = target ? machineKey(target.hostId) : "";
+  const [draft, setDraft] = useState<ItemStyle>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!target) return;
+    setDraft(items[key] ?? {});
+    setError("");
+    // Reset draft only when another machine opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, !!target]);
+  if (!target) return null;
+  const inherited = resolveMachineStyle({
+    prefs,
+    items: { ...items, [key]: {} },
+    hostId: target.hostId,
+  });
+  const effective = resolveMachineStyle({
+    prefs,
+    items: { ...items, [key]: draft },
+    hostId: target.hostId,
+  });
+  const save = async (style: ItemStyle | null) => {
+    setBusy(true);
+    try {
+      await saveItem(key, style);
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="pf-dialog pf pf-appearance-dialog">
+        <DialogHeader>
+          <DialogTitle>{t("Оформление")}</DialogTitle>
+          <DialogDescription>{target.name}</DialogDescription>
+        </DialogHeader>
+        <PreviewRow name={target.name} look={effective} depth={0} />
+        <StyleFields
+          inherit
+          value={draft}
+          effective={inherited}
+          onChange={(next) => setDraft({ ...draft, ...next })}
+        />
+        <label className="flex items-center gap-2 text-sm cursor-pointer mt-3">
+          <input
+            type="checkbox"
+            checked={!!draft.cascade}
+            onChange={(e) =>
+              setDraft({ ...draft, cascade: e.target.checked || undefined })
+            }
+          />
+          <span>
+            {t(
+              "Применять ко всем проектам этой машины, если у них нет своего оформления",
+            )}
+          </span>
+        </label>
+        <div className="pf-chat-settings">
+          <label className="block text-sm">
+            {t("Сортировка чатов")}
+            <select
+              className="block w-full border rounded-md bg-background p-2 mt-1"
+              value={draft.sort ?? ""}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  sort: (e.target.value || undefined) as ChatSort | undefined,
+                })
+              }
+            >
+              <option value="">
+                {t("Как в общих настройках")} ({sortLabel(prefs.chatList.sort)})
+              </option>
+              <option value="activity">{t("По активности")}</option>
+              <option value="title">{t("По алфавиту")}</option>
+              <option value="created">{t("Сначала новые")}</option>
+            </select>
+          </label>
+          <label className="block text-sm">
+            {t("Чатов в каждом разделе")}
+            <input
+              className="block w-full border rounded-md bg-background p-2 mt-1"
+              type="number"
+              min={1}
+              max={100}
+              placeholder={String(prefs.chatList.limit)}
+              value={draft.limit ?? ""}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                setDraft({
+                  ...draft,
+                  limit:
+                    e.target.value && Number.isInteger(n) && n >= 1 && n <= 100
+                      ? n
+                      : undefined,
+                });
+              }}
+            />
+          </label>
+        </div>
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button
+            variant="ghost"
+            disabled={busy || !items[key]}
+            onClick={() => void save(null)}
+          >
+            {t("Сбросить")}
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            {t("Отмена")}
+          </Button>
+          <Button disabled={busy} onClick={() => void save(draft)}>
+            {t("Сохранить")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Inline style editor for a machine card's "Стиль" tab on the management page. */
+export function MachineStyleEditor({
+  target,
+}: {
+  target: { hostId: string; name: string };
+}) {
+  const { prefs, items, saveItem } = usePrefs();
+  const key = machineKey(target.hostId);
+  const [draft, setDraft] = useState<ItemStyle>(() => items[key] ?? {});
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const storedJson = JSON.stringify(items[key] ?? {});
+
+  useEffect(() => {
+    setDraft(items[key] ?? {});
+    setSaved(false);
+    setError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, storedJson]);
+
+  const inherited = resolveMachineStyle({
+    prefs,
+    items: { ...items, [key]: {} },
+    hostId: target.hostId,
+  });
+  const effective = resolveMachineStyle({
+    prefs,
+    items: { ...items, [key]: draft },
+    hostId: target.hostId,
+  });
+  const dirty = JSON.stringify(draft) !== storedJson;
+
+  const save = async (style: ItemStyle | null) => {
+    setBusy(true);
+    setError("");
+    try {
+      await saveItem(key, style);
+      setSaved(true);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pf-agents-editor">
+      <PreviewRow name={target.name} look={effective} depth={0} />
+      <StyleFields
+        inherit
+        value={draft}
+        effective={inherited}
+        onChange={(next) => {
+          setDraft({ ...draft, ...next });
+          setSaved(false);
+        }}
+      />
+      <label className="flex items-center gap-2 text-sm cursor-pointer mt-3">
+        <input
+          type="checkbox"
+          checked={!!draft.cascade}
+          onChange={(e) => {
+            setDraft({ ...draft, cascade: e.target.checked || undefined });
+            setSaved(false);
+          }}
+        />
+        <span>
+          {t(
+            "Применять ко всем проектам этой машины, если у них нет своего оформления",
+          )}
+        </span>
+      </label>
+      <div className="pf-chat-settings">
+        <label className="block text-sm">
+          {t("Сортировка чатов")}
+          <select
+            className="block w-full border rounded-md bg-background p-2 mt-1"
+            value={draft.sort ?? ""}
+            onChange={(e) => {
+              setDraft({
+                ...draft,
+                sort: (e.target.value || undefined) as ChatSort | undefined,
+              });
+              setSaved(false);
+            }}
+          >
+            <option value="">
+              {t("Как в общих настройках")} ({sortLabel(prefs.chatList.sort)})
+            </option>
+            <option value="activity">{t("По активности")}</option>
+            <option value="title">{t("По алфавиту")}</option>
+            <option value="created">{t("Сначала новые")}</option>
+          </select>
+        </label>
+        <label className="block text-sm">
+          {t("Чатов в каждом разделе")}
+          <input
+            className="block w-full border rounded-md bg-background p-2 mt-1"
+            type="number"
+            min={1}
+            max={100}
+            placeholder={String(prefs.chatList.limit)}
             value={draft.limit ?? ""}
             onChange={(e) => {
               const n = Number(e.target.value);
