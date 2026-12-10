@@ -80,10 +80,20 @@ export const startingFolderSchema = z
   .string()
   .max(4096)
   .regex(/^(?:|\/[^\x00-\x1f\x7f]*)(?![\s\S])/);
+/**
+ * A machine path can also start at a drive root or a named UNC share.
+ * Keep the pattern portable to the browser and the RPC JSON Schema.
+ */
+export const machineStartingFolderSchema = z
+  .string()
+  .max(4096)
+  .regex(/^(?:|\/[^\x00-\x1f\x7f]*|[A-Za-z]:[\\/][^<>:"|?*\x00-\x1f\x7f]*|\\\\(?!\.{1,2}[\\/])[^\\/<>:"|?*\x00-\x1f\x7f]+[\\/](?!\.{1,2}(?:[\\/]|$))[^\\/<>:"|?*\x00-\x1f\x7f]+(?:[\\/][^<>:"|?*\x00-\x1f\x7f]*)?)(?![\s\S])/);
 const projectPrefsSchema = z.object({
   startingFolder: startingFolderSchema,
   /** Per-machine starting folder overrides; falls back to `startingFolder`. */
-  startingFolders: z.record(z.string().max(200), startingFolderSchema).default({}),
+  startingFolders: z
+    .record(z.string().max(200), machineStartingFolderSchema)
+    .default({}),
   checkRepoVisibility: z.boolean().default(false),
   repoHosts: repoHostsSchema.default(defaultRepoHosts),
 });
@@ -406,7 +416,8 @@ export function resolveStyle(input: {
   const group = folder?.kind === "group";
   const level = group ? sections + 1 : sections;
   chain.push(projectKey(projectId));
-  if (hostId) chain.push(machineKey(hostId));
+  const machine = hostId ? machineKey(hostId) : undefined;
+  if (machine) chain.push(machine);
   const base = prefs.appearance.levels[levelKey(level)];
   const out: ResolvedStyle = {
     icon: base.icon ?? "icon:Folder",
@@ -420,15 +431,22 @@ export function resolveStyle(input: {
     out.color = items[projectKey(projectId)]?.color ?? projectColor(projectId);
   else if (prefs.appearance.colorBy === "machine" && hostId)
     out.color = items[machineKey(hostId)]?.color ?? projectColor(hostId);
-  // From the project down to the item: later (nearer) values win.
+  // From the machine down to the item: later (nearer) values win.
   for (let i = chain.length - 1; i >= 0; i--) {
-    const item = items[chain[i]!];
-    if (!item || (i > 0 && !item.cascade)) continue;
-    if (item.icon !== undefined) out.icon = item.icon;
-    if (item.color !== undefined) out.color = item.color;
-    if (item.fill !== undefined) out.fill = item.fill;
-    if (item.sort !== undefined) out.sort = item.sort;
-    if (item.limit !== undefined) out.limit = item.limit;
+    const key = chain[i]!;
+    const item = items[key];
+    if (!item) continue;
+    const applies = i === 0 || item.cascade;
+    if (applies) {
+      if (item.icon !== undefined) out.icon = item.icon;
+      if (item.color !== undefined) out.color = item.color;
+      if (item.fill !== undefined) out.fill = item.fill;
+    }
+    // A machine's chat list defaults don't depend on its visual cascade.
+    if (applies || key === machine) {
+      if (item.sort !== undefined) out.sort = item.sort;
+      if (item.limit !== undefined) out.limit = item.limit;
+    }
   }
   return { ...out, level };
 }
