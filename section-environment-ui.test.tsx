@@ -156,7 +156,8 @@ describe("the line naming the section under BB's own composer", () => {
 });
 
 describe("the section picker in BB's own composer", () => {
-  it("sets the composer's environment to that section's folder and machine", async () => {
+  it("uses the resolved machine and its defaults for the chosen section", async () => {
+    const origin = { scope: "machine", folderId: null };
     const registration = app.composerCustomizations
       .flatMap((c) => c.banners ?? [])
       .find((a) => a.id === "section-picker")!;
@@ -178,6 +179,22 @@ describe("the section picker in BB's own composer", () => {
             ],
           }),
           section_pick: () => ({ ok: true }),
+          execution_launch_read: () => ({
+            place: { hostId: "h2", path: "/srv/project/Design" },
+            effective: {
+              model: {
+                providerId: "codex",
+                model: "remote-model",
+                reasoningLevel: "high",
+                serviceTier: null,
+                origin,
+              },
+              permissionMode: { value: "full", origin },
+              environment: { value: "worktree", origin },
+              machine: null,
+              agent: null,
+            },
+          }),
         },
       },
     );
@@ -204,16 +221,30 @@ describe("the section picker in BB's own composer", () => {
     );
     expect(
       view.inspection.rpcCalls.find((c) => c.method === "section_pick")!.input,
+    ).toEqual({
+      projectId: "p1",
+      hostId: "h2",
+      folderId: "f2",
+    });
+    expect(
+      view.inspection.rpcCalls.find((c) => c.method === "execution_launch_read")
+        ?.input,
     ).toEqual({ projectId: "p1", hostId: "h1", folderId: "f2" });
     await waitFor(() =>
       expect(view.inspection.composer.selections).toHaveLength(1),
     );
     expect(view.inspection.composer.selections[0]).toEqual({
+      providerId: "codex",
+      model: "remote-model",
+      reasoningLevel: "high",
+      permissionMode: "full",
       environment: {
-        type: "provider",
-        environmentProviderId: "section",
-        machine: { type: "existing", hostId: "h1" },
-        inputs: { folderId: "f2" },
+        type: "host",
+        hostId: "h2",
+        workspace: {
+          type: "managed-worktree",
+          baseBranch: { kind: "default" },
+        },
       },
     });
     view.lifecycle.unmount();

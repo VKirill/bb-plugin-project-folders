@@ -240,8 +240,8 @@ describe("the chip in BB's own New thread composer", () => {
         rpc: {
           list,
           section_pick: () => ({ ok: true }),
-          execution_read: () => ({
-            own: {},
+          execution_launch_read: () => ({
+            place: { hostId: "h1", path: "/work" },
             effective: {
               model: null,
               permissionMode: null,
@@ -249,21 +249,8 @@ describe("the chip in BB's own New thread composer", () => {
                 value: "worktree",
                 origin: { scope: "project", folderId: null },
               },
+              machine: null,
               agent: null,
-            },
-            inherited: {
-              model: null,
-              permissionMode: null,
-              environment: null,
-              agent: null,
-            },
-            hostId: "h1",
-            fallback: null,
-            agents: {
-              installed: false,
-              supported: false,
-              agents: [],
-              error: null,
             },
           }),
         },
@@ -298,36 +285,26 @@ describe("the chip in BB's own New thread composer", () => {
         rpc: {
           list,
           section_pick: () => ({ ok: true }),
-          execution_read: () => ({
-            own: {},
+          execution_launch_read: () => ({
+            place: { hostId: "h2", path: "/srv/resolved" },
             effective: {
-              model: null,
-              permissionMode: null,
+              model: {
+                providerId: "codex",
+                model: "remote-model",
+                reasoningLevel: "high",
+                serviceTier: "fast",
+                origin: { scope: "machine", folderId: null },
+              },
+              permissionMode: {
+                value: "full",
+                origin: { scope: "machine", folderId: null },
+              },
               environment: null,
               machine: {
                 hostId: "h2",
                 origin: { scope: "project", folderId: null },
               },
               agent: null,
-            },
-            inherited: {
-              model: null,
-              permissionMode: null,
-              environment: null,
-              machine: null,
-              agent: null,
-            },
-            hostId: "h1",
-            hosts: [
-              { id: "h1", name: "Mac" },
-              { id: "h2", name: "OVH" },
-            ],
-            fallback: null,
-            agents: {
-              installed: false,
-              supported: false,
-              agents: [],
-              error: null,
             },
           }),
         },
@@ -338,13 +315,20 @@ describe("the chip in BB's own New thread composer", () => {
     await waitFor(() =>
       expect(view.inspection.composer.selections).toHaveLength(1),
     );
+    expect(view.inspection.rpcCalls.find((c) => c.method === "execution_launch_read")?.input)
+      .toEqual({ projectId: "p1", folderId: null, hostId: "h1" });
     expect(view.inspection.composer.selections[0]).toEqual({
       projectId: "p1",
+      providerId: "codex",
+      model: "remote-model",
+      reasoningLevel: "high",
+      serviceTier: "fast",
+      permissionMode: "full",
       environment: {
         type: "provider",
         environmentProviderId: "project-checkout",
         machine: { type: "existing", hostId: "h2" },
-        inputs: { path: "/srv/project" },
+        inputs: { path: "/srv/resolved" },
       },
     });
     view.lifecycle.unmount();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   UrlLink,
   useRpc,
@@ -116,6 +116,7 @@ const NO_AGENT = "__none";
 function originLabel(origin: Origin | undefined, scope: ExecutionScope) {
   if (!origin) return t("как в BB");
   if (origin.scope === "global") return t("из настроек плагина");
+  if (origin.scope === "machine") return t("из машины");
   if (origin.scope === "project") return t("из проекта");
   return scope.kind === "folder" && origin.folderId === scope.folderId
     ? t("отсюда")
@@ -126,16 +127,35 @@ function originLabel(origin: Origin | undefined, scope: ExecutionScope) {
  * The provider, model, reasoning level, service tier, permission mode and
  * session agent new chats start with here. Every group can be left off, and
  * then it is inherited: the nearest section that pins it, else the project,
- * else the plugin-wide default, else BB's own remembered choice.
+ * the machine, the plugin-wide default, or BB's own remembered choice.
  */
-export function ExecutionEditor({
-  scope,
-  /** Rendered beside the controls: the agents column of the settings page. */
-  aside,
-}: {
+type ExecutionEditorProps = {
   scope: ExecutionScope;
+  /** Rendered beside the controls: the agents column of the settings page. */
   aside?: React.ReactNode;
-}) {
+};
+
+export function ExecutionEditor(props: ExecutionEditorProps) {
+  const { scope } = props;
+  const scopeKey =
+    scope.kind === "folder"
+      ? JSON.stringify(["folder", scope.projectId, scope.folderId])
+      : scope.kind === "machine"
+        ? JSON.stringify(["machine", scope.hostId])
+        : scope.kind === "project"
+          ? JSON.stringify(["project", scope.projectId, scope.hostId])
+          : "global";
+  // A different card must never render or save the previous card's draft.
+  return (
+    <ScopedExecutionEditor key={scopeKey} scopeKey={scopeKey} {...props} />
+  );
+}
+
+function ScopedExecutionEditor({
+  scope,
+  scopeKey,
+  aside,
+}: ExecutionEditorProps & { scopeKey: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const [state, setState] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState<Execution>({});
@@ -149,30 +169,33 @@ export function ExecutionEditor({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [sync, setSync] = useState<BbSync | null>(null);
-  const key =
-    scope.kind === "folder"
-      ? `f:${scope.folderId}`
-      : scope.kind === "project"
-        ? `p:${scope.projectId}`
-        : "g";
-  const load = useCallback(async () => {
-    const value = (await rpc.call("execution_read", { scope })) as Loaded;
-    setState(value);
-    setDraft(value.own);
-    setModelOn(hasModelPin(value.own));
+  const currentLoad = useRef<object | null>(null);
+  const load = useCallback(
+    async (generation: object) => {
+      const value = (await rpc.call("execution_read", { scope })) as Loaded;
+      if (currentLoad.current !== generation) return false;
+      setState(value);
+      setDraft(value.own);
+      setModelOn(hasModelPin(value.own));
+      return true;
+    },
+    // The full scope identity is encoded in the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rpc, key]);
+    [rpc, scopeKey],
+  );
   useEffect(() => {
-    let live = true;
+    const generation = {};
+    currentLoad.current = generation;
     setState(null);
+    setBusy(false);
     setError("");
     setSaved(false);
     setSync(null);
-    load().catch((e) => {
-      if (live) setError(errorText(e));
+    load(generation).catch((e) => {
+      if (currentLoad.current === generation) setError(errorText(e));
     });
     return () => {
-      live = false;
+      currentLoad.current = null;
     };
   }, [load]);
   if (error && !state)
@@ -246,13 +269,17 @@ export function ExecutionEditor({
         ? NO_AGENT
         : INHERIT;
   const routingHost =
-    draft.hostId ?? state.inherited.machine?.hostId ?? state.hostId;
+    scope.kind === "machine"
+      ? scope.hostId
+      : (draft.hostId ?? state.inherited.machine?.hostId ?? state.hostId);
   const routing = routingHost
     ? ({ kind: "host", hostId: routingHost } as const)
     : undefined;
   const agentsUsable =
     scope.kind !== "global" && state.agents.installed && state.agents.supported;
   const save = async () => {
+    const generation = currentLoad.current;
+    if (!generation) return;
     setBusy(true);
     setError("");
     try {
@@ -263,13 +290,13 @@ export function ExecutionEditor({
         scope,
         value: normalizeExecution(draft),
       })) as { bb?: BbSync };
+      if (currentLoad.current !== generation) return;
       setSync(result.bb ?? null);
-      await load();
-      setSaved(true);
+      if (await load(generation)) setSaved(true);
     } catch (e) {
-      setError(errorText(e));
+      if (currentLoad.current === generation) setError(errorText(e));
     } finally {
-      setBusy(false);
+      if (currentLoad.current === generation) setBusy(false);
     }
   };
   const controls = (
@@ -387,6 +414,7 @@ export function ExecutionEditor({
           <option value="worktree">{t("Отдельный worktree")}</option>
         </select>
       </div>
+      {scope.kind !== "machine" && (
       <div className="pf-exec-row">
         <Switch
           checked={!!draft.hostId}
@@ -424,7 +452,8 @@ export function ExecutionEditor({
             )}
         </select>
       </div>
-      {scope.kind !== "global" && (
+      )}
+      {scope.kind !== "global" && scope.kind !== "machine" && (
         <div className="pf-exec-row">
           <div className="pf-exec-text pf-exec-text-switchless">
             <span>{t("Агент")}</span>
@@ -466,7 +495,7 @@ export function ExecutionEditor({
           </select>
         </div>
       )}
-      {scope.kind !== "global" && !agentsUsable && (
+      {scope.kind !== "global" && scope.kind !== "machine" && !agentsUsable && (
         <p className="pf-agents-hint">
           {!state.agents.installed
             ? t(

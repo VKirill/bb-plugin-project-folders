@@ -25,6 +25,14 @@ import { Help, RuleFields, type RuleDraft } from "./agents-apply";
 import { usePrefs } from "./prefs-store";
 import { folderKey, projectKey } from "./preferences";
 import {
+  MachinePanelCard,
+  MachinePanelList,
+  MachineSidebar,
+  rootHostForThread,
+  type MachineProjectScope,
+  type MachineTab,
+} from "./src/modules/machine-groups";
+import {
   SessionPolicyEditor,
   useSessionPolicyAvailable,
 } from "./session-policy-ui";
@@ -42,7 +50,6 @@ import {
 } from "./section-environment";
 import {
   managedWorktreeEnvironment,
-  placeOnHost,
   type PermissionMode,
   type ReasoningLevel,
   type ServiceTier,
@@ -387,7 +394,7 @@ function useTree() {
     rpc.call("list").then(
       (d) => {
         // A server that predates hand-filed places simply has none.
-        setData({ ...d, places: d.places ?? {} });
+        setData({ ...d, places: d.places ?? {}, machines: d.machines ?? [] });
         setError("");
       },
       (e) => setError(errorText(e)),
@@ -600,7 +607,13 @@ function FolderDialog({
           allowFresh,
         });
       } else if (modal.action === "group")
-        await rpc.call("group_create", { ...modal.target, name });
+        await rpc.call("group_create", {
+          ...modal.target,
+          ...(modal.target.folderId === null
+            ? { hostId: modal.folder.hostId }
+            : {}),
+          name,
+        });
       else if (modal.action === "rename")
         await rpc.call("rename", { ...modal.target, name });
       else if (modal.action === "forget") {
@@ -1128,6 +1141,8 @@ export function ProjectDialog({
   // Read defaults at open/device change, without replacing an in-progress choice.
   const startingFolder = useRef(prefs.projects.startingFolder);
   startingFolder.current = prefs.projects.startingFolder;
+  const startingFolders = useRef(prefs.projects.startingFolders);
+  startingFolders.current = prefs.projects.startingFolders;
   const browseRequest = useRef(0);
   const [warning, setWarning] = useState("");
   const [hosts, setHosts] = useState<
@@ -1188,7 +1203,7 @@ export function ProjectDialog({
     setError("");
     setWarning("");
     setLoading(true);
-    const path = startingFolder.current;
+    const path = startingFolders.current[hostId] || startingFolder.current;
     const load = async () => {
       try {
         let r;
@@ -2481,12 +2496,24 @@ function Tree(props: PluginThreadListProps) {
    * cannot hold chats. Only the place in the tree changes: BB keeps a chat on
    * the environment it was created with, so its working folder stays put.
    */
+  const rootForChat = (chat: PluginSidebarThread) => {
+    const roots = data.roots.filter((root) => root.projectId === chat.projectId);
+    return prefs.view.groupByMachine
+      ? roots.find((root) => root.hostId === rootHostForThread(chat, roots))
+      : roots[0];
+  };
+  const wrongRoot = (chat: PluginSidebarThread, folder: Folder, root: boolean) => {
+    if (!root || !prefs.view.groupByMachine) return false;
+    const chatRoot = rootForChat(chat);
+    return !!chatRoot && chatRoot.hostId !== folder.hostId;
+  };
   const moveTarget = (
     chat: PluginSidebarThread | null,
     folder: Folder,
     root: boolean,
   ) => {
-    if (!chat || chat.projectId !== folder.projectId) return null;
+    if (!chat || chat.projectId !== folder.projectId || wrongRoot(chat, folder, root))
+      return null;
     return {
       threadId: chat.id,
       projectId: folder.projectId,
@@ -2510,7 +2537,9 @@ function Tree(props: PluginThreadListProps) {
     root: boolean,
   ): string | null => {
     if (!chat || moveTarget(chat, folder, root)) return null;
-    return t("Чат остаётся в своём проекте.");
+    return chat.projectId === folder.projectId
+      ? t("Чат остаётся на своём устройстве.")
+      : t("Чат остаётся в своём проекте.");
   };
   /**
    * The machine a chat runs on, when it sits in a section of another one.
@@ -2575,10 +2604,14 @@ function Tree(props: PluginThreadListProps) {
         );
       } else await rpc.call("thread_place", target);
       setMovingChat(null);
+      const expandKey =
+        root && prefs.view.groupByMachine
+          ? `${folder.id}@${folder.hostId}`
+          : folder.id;
       setCollapseRecords((old) => {
         const next = {
           ...old,
-          [folder.id]: { collapsed: false, at: Date.now() },
+          [expandKey]: { collapsed: false, at: Date.now() },
         };
         localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
         return next;
@@ -2683,16 +2716,22 @@ function Tree(props: PluginThreadListProps) {
     });
   });
 
-  const isClosed = (f: Folder, root: boolean) =>
+  const isClosed = (
+    f: Folder,
+    root: boolean,
+    recordKey = f.id,
+    scopedFolders = data.folders,
+    scopedThreads = threads,
+  ) =>
     isSectionCollapsed({
       folderId: f.id,
       projectId: f.projectId,
       root,
-      folders: data.folders,
+      folders: scopedFolders,
       bindings: data.bindings,
       places: data.places,
-      threads,
-      record: collapseRecords[f.id],
+      threads: scopedThreads,
+      record: collapseRecords[recordKey],
       activeThreadId: props.activeThreadId,
       autoCollapseInactive: listSettings.autoCollapseInactive,
       thresholdMs: listSettings.inactiveHours * 60 * 60 * 1000,
@@ -2712,7 +2751,7 @@ function Tree(props: PluginThreadListProps) {
       localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
       return next;
     });
-  const open = (f: Folder, root: boolean) => {
+  const open = (f: Folder, root: boolean, hostScope?: string) => {
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
       actions.openNewThread({
         projectId: f.projectId,
@@ -2722,15 +2761,17 @@ function Tree(props: PluginThreadListProps) {
       return;
     }
     nav.toPluginPanel("folders", {
-      subPath: `chat/${f.projectId}/${root ? `root:${f.hostId}` : f.id}`,
+      subPath: `chat/${f.projectId}/${root ? `root:${f.hostId}` : f.id}` +
+        (!root && isGroupFolder(f) && hostScope ? "/" + encodeURIComponent(hostScope) : ""),
     });
     props.onNavigate();
   };
+  const allVisibleRoots = data.roots.filter(
+    (r) => showHidden || !isHidden(r, true),
+  );
   /** One entry per project; per-device copies are opened from the card or composer machine control. */
-  const visibleRoots = data.roots.filter(
-    (r, i) =>
-      data.roots.findIndex((x) => x.projectId === r.projectId) === i &&
-      (showHidden || !isHidden(r, true)),
+  const visibleRoots = allVisibleRoots.filter(
+    (r, i) => allVisibleRoots.findIndex((x) => x.projectId === r.projectId) === i,
   );
   const treeLayout = sidebarTreeLayout(prefs.view.indent);
   // On a phone the chat title gets the width: level step collapses to the
@@ -2881,11 +2922,19 @@ function Tree(props: PluginThreadListProps) {
       alert(errorText(e));
     }
   };
-  const node = (f: Folder, root = false): React.ReactNode => {
+  const node = (
+    f: Folder,
+    root = false,
+    hostScope?: string,
+    scope?: MachineProjectScope<Folder, PluginSidebarThread>,
+  ): React.ReactNode => {
+    const scopedFolders = scope?.folders ?? data.folders;
+    const scopedThreads = scope?.threads ?? threads;
+    const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
     const level = root ? 0 : sectionLevel(data.folders, f);
     const group = !root && isGroupFolder(f);
     const children = sortFoldersByActivity(
-      data.folders.filter(
+      scopedFolders.filter(
         (c) =>
           c.projectId === f.projectId &&
           c.parentId === (root ? null : f.id) &&
@@ -2894,31 +2943,37 @@ function Tree(props: PluginThreadListProps) {
       {
         enabled: listSettings.sortSectionsByActivity,
         root: false,
-        folders: data.folders,
+        folders: scopedFolders,
         bindings: data.bindings,
         places: data.places,
-        threads,
+        threads: scopedThreads,
       },
     );
     const target = { projectId: f.projectId, folderId: root ? null : f.id };
-    const ts = threads.filter(
+    const ts = scopedThreads.filter(
       (t) =>
         t.projectId === f.projectId && (root ? !place(t) : place(t) === f.id),
     );
-    const folderClosed = isClosed(f, root);
+    const folderClosed = isClosed(
+      f,
+      root,
+      nodeKey,
+      scopedFolders,
+      scopedThreads,
+    );
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
       root,
-      folders: data.folders,
+      folders: scopedFolders,
       bindings: data.bindings,
       places: data.places,
-      threads,
+      threads: scopedThreads,
     });
-    const folderLook = look(f.projectId, root ? null : f);
+    const folderLook = look(f.projectId, root ? null : f, hostScope);
     return (
       <div
-        key={f.id}
+        key={nodeKey}
         className={
           (root ? "pf-project" : "pf-folder") +
           (isHidden(f, root) ? " pf-hidden" : "")
@@ -2931,12 +2986,18 @@ function Tree(props: PluginThreadListProps) {
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
-          highlighted={dropTarget === f.id}
-          refused={dropTarget === f.id && !!dropReason}
+          highlighted={dropTarget === nodeKey}
+          refused={dropTarget === nodeKey && !!dropReason}
           look={folderLook}
           group={group}
           device={(() => {
-            const host = root ? null : foreignHost(data.folders, data.roots, f);
+            if (root) return undefined;
+            if (hostScope) {
+              return !group && f.hostId !== hostScope
+                ? deviceName(f.hostId)
+                : undefined;
+            }
+            const host = foreignHost(data.folders, data.roots, f);
             return host
               ? (data.machines.find((m) => m.id === host)?.name ?? host)
               : undefined;
@@ -2952,15 +3013,15 @@ function Tree(props: PluginThreadListProps) {
                     folderId: f.id,
                     projectId: f.projectId,
                     root,
-                    folders: data.folders,
+                    folders: scopedFolders,
                     bindings: data.bindings,
                     places: data.places,
-                    threads,
+                    threads: scopedThreads,
                   })
               : undefined
           }
-          onToggle={() => toggle(f.id, folderClosed)}
-          onNewChat={() => void open(f, root)}
+          onToggle={() => toggle(nodeKey, folderClosed)}
+          onNewChat={() => open(f, root, hostScope)}
           onDragOver={(event) => {
             // A refusing row still takes the drop: the reason is worth more
             // than a dead cursor over the row the user aimed at.
@@ -2972,7 +3033,7 @@ function Tree(props: PluginThreadListProps) {
               return;
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
-            setDropTarget(f.id);
+            setDropTarget(nodeKey);
             setDropReason(moveBlock(draggedChat, f, root));
           }}
           onDragLeave={(event) => {
@@ -3035,8 +3096,8 @@ function Tree(props: PluginThreadListProps) {
         />
         {!folderClosed && (
           <div className="pf-children" style={childrenStyle}>
-            {children.map((c) => node(c, false))}
-            {rows(ts, f.id, folderLook.sort, folderLook.limit)}
+            {children.map((c) => node(c, false, hostScope, scope))}
+            {rows(ts, nodeKey, folderLook.sort, folderLook.limit)}
           </div>
         )}
       </div>
@@ -3079,7 +3140,24 @@ function Tree(props: PluginThreadListProps) {
         </p>
       )}
       {status === "loading" && <p>{t("Загрузка…")}</p>}
-      {visibleRoots.map((f) => node(f, true))}
+      {prefs.view.groupByMachine ? (
+        <MachineSidebar
+          roots={allVisibleRoots}
+          machines={data.machines}
+          folders={data.folders}
+          threads={threads}
+          bindings={data.bindings}
+          places={data.places}
+          childrenStyle={childrenStyle}
+          isClosed={isProjectClosed}
+          onToggle={toggle}
+          onConfigure={(hostId) => {
+            nav.toPluginPanel("folders", { subPath: "machine/" + encodeURIComponent(hostId) });
+            props.onNavigate();
+          }}
+          renderProject={(root, scope) => node(root, true, root.hostId, scope)}
+        />
+      ) : visibleRoots.map((f) => node(f, true))}
       {projects
         .filter((p) => !data.roots.some((r) => r.projectId === p.id))
         .map((p) => {
@@ -3325,7 +3403,7 @@ function Tree(props: PluginThreadListProps) {
                 );
               };
               const root =
-                data.roots.find((r) => r.projectId === movingChat?.projectId) ??
+                (movingChat ? rootForChat(movingChat) : undefined) ??
                 (() => {
                   const p = projects.find(
                     (x) => x.id === movingChat?.projectId,
@@ -3521,9 +3599,16 @@ function Panel({ subPath }: PluginNavPanelProps) {
     null,
   );
   const [copyRoot, setCopyRoot] = useState<Folder | null>(null);
-  const { look } = useFolderLook(data.folders);
+  const { prefs, look } = useFolderLook(data.folders);
   // Hide/show from the management page, the same flag the sidebar menu sets.
   const { items: itemStyles, saveItem: saveItemStyle } = usePrefs();
+  const [selectedMachineId, setSelectedMachineId] = useState<string | null>(
+    null,
+  );
+  const [machineTab, setMachineTab] = useState<MachineTab>("style");
+  const [newProjectHost, setNewProjectHost] = useState<string | undefined>(
+    undefined,
+  );
   const panelHiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
   const panelHidden = (f: Folder, root: boolean) =>
@@ -3552,6 +3637,10 @@ function Panel({ subPath }: PluginNavPanelProps) {
   const [cardSaving, setCardSaving] = useState(false);
   const [cardRuleError, setCardRuleError] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const selectNode = (key: string) => {
+    setSelectedMachineId(null);
+    setSelectedKey(key);
+  };
   const [detailsPane, setDetailsPane] = useState<
     "rules" | "execution" | "session" | "working-folders" | "style"
   >("rules");
@@ -3604,7 +3693,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
     "manual" | "inherit" | "custom" | null
   >(null);
   const nav = useBbNavigate();
-  const [action, projectId, folderId] = (subPath || "")
+  const [action, projectId, folderId, scopedChatHost] = (subPath || "")
     .replace(/^\//, "")
     .split("/")
     .map((s) => {
@@ -3625,14 +3714,14 @@ function Panel({ subPath }: PluginNavPanelProps) {
     f && isGroupFolder(f)
       ? (anchorOf(data.folders, f) ??
         data.roots.find(
-          (r) => r.projectId === f.projectId && r.hostId === f.hostId,
+          (r) => r.projectId === f.projectId && r.hostId === (scopedChatHost ?? f.hostId),
         ) ??
         data.roots.find((r) => r.projectId === f.projectId))
       : f;
-  const runAtRoot = rootSelected || (!!runIn && data.roots.includes(runIn));
+  const launchHost = scopedChatHost ?? (runIn ?? f)?.hostId;
   const seedKey =
     action === "chat" && f
-      ? `${f.projectId}:${rootSelected ? "" : f.id}:${f.hostId}`
+      ? `${f.projectId}:${rootSelected ? "" : f.id}:${launchHost}`
       : "";
   useEffect(() => {
     if (!seedKey || !f) return;
@@ -3641,21 +3730,13 @@ function Panel({ subPath }: PluginNavPanelProps) {
       // A place that cannot be read still opens a chat: BB's own defaults.
       let seeds: NonNullable<typeof chatSeeds>["seeds"] = {};
       try {
-        const r = await rpc.call("execution_read", {
-          scope: rootSelected
-            ? { kind: "project", projectId: f.projectId }
-            : { kind: "folder", projectId: f.projectId, folderId: f.id },
+        const r = await rpc.call("execution_launch_read", {
+          projectId: f.projectId,
+          folderId: rootSelected ? null : f.id,
+          ...(launchHost ? { hostId: launchHost } : {}),
         });
         const model = r.effective.model;
-        const at = runIn ?? f;
-        const copies = runAtRoot
-          ? data.roots.filter((r) => r.projectId === f.projectId)
-          : (at.paths ?? [{ hostId: at.hostId, path: at.path }]);
-        const place = placeOnHost(
-          r.effective.machine?.hostId,
-          { hostId: at.hostId, path: at.path },
-          copies,
-        );
+        const place = r.place;
         seeds = {
           ...(model
             ? {
@@ -3696,11 +3777,20 @@ function Panel({ subPath }: PluginNavPanelProps) {
     if (action !== "settings" || !projectId || !isSettingsSection(projectId))
       return;
     setSelectedKey(null);
+    setSelectedMachineId(null);
     setSettingsView(projectId);
+  }, [action, projectId]);
+  // `machine/<hostId>` opens management with that machine card selected.
+  useEffect(() => {
+    if (action !== "machine" || !projectId) return;
+    setSelectedKey(null);
+    setSelectedMachineId(projectId);
+    setMachineTab("style");
   }, [action, projectId]);
   // `select/<project>/<folder-or-root:host>` opens management with the row selected.
   useEffect(() => {
     if (action !== "select" || !projectId) return;
+    setSelectedMachineId(null);
     setSelectedKey(
       folderId?.startsWith("root:")
         ? `${projectId}|${folderId.slice("root:".length)}`
@@ -3932,7 +4022,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
             type="button"
             className="pf-side-label"
             title={f.path}
-            onClick={() => setSelectedKey(key)}
+            onClick={() => selectNode(key)}
           >
             <Glyph {...folderLook} />
             <span>{f.name}</span>
@@ -3997,7 +4087,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
                 <Icon name="Layers" />
                 {t("Новая группа")}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSelectedKey(key)}>
+              <DropdownMenuItem onSelect={() => selectNode(key)}>
                 <Icon name="SlidersHorizontal" />
                 {t("Настройка")}
               </DropdownMenuItem>
@@ -5096,14 +5186,18 @@ function Panel({ subPath }: PluginNavPanelProps) {
                 {t("Провайдер, модель и агент")}
                 <Help
                   text={t(
-                    "Новый чат, созданный здесь, начинается с этих настроек. Выключенная группа наследуется: ближайший раздел выше, затем проект, затем настройки плагина, затем обычный выбор BB.",
+                    "Новый чат использует настройки ближайшего раздела, затем проекта, устройства запуска и плагина. Если ни один уровень не задаёт значение, действует обычный выбор BB.",
                   )}
                 />
               </h3>
               <ExecutionEditor
                 scope={
                   selRoot
-                    ? { kind: "project", projectId: sel.projectId }
+                    ? {
+                        kind: "project",
+                        projectId: sel.projectId,
+                        ...(prefs.view.groupByMachine && cardCopy ? { hostId: cardCopy.hostId } : {}),
+                      }
                     : {
                         kind: "folder",
                         projectId: sel.projectId,
@@ -5217,7 +5311,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
           <p className="p-4">{t("Загрузка…")}</p>
         ) : (
           <NewThreadComposer
-            key={`${f.id}:${f.hostId}`}
+            key={seedKey}
             {...chatSeeds.seeds}
             defaultProjectId={projectId}
             defaultEnvironment={
@@ -5237,7 +5331,7 @@ function Panel({ subPath }: PluginNavPanelProps) {
                 const t = await rpc.call("spawn", {
                   projectId,
                   folderId: rootSelected ? null : folderId,
-                  hostId: (runIn ?? f).hostId,
+                  hostId: launchHost ?? f.hostId,
                   request: request as unknown as ComposerRequest,
                 });
                 nav.toThread(t.id);
@@ -5252,6 +5346,10 @@ function Panel({ subPath }: PluginNavPanelProps) {
     ) : (
       <p className="p-4">{error || t("Загрузка…")}</p>
     );
+  const selectedMachine = prefs.view.groupByMachine
+    ? data.machines.find((machine) => machine.id === selectedMachineId)
+    : undefined;
+
   return (
     <div className="pf pf-panel" dir={direction()} data-bb-ru-skip="" data-bb-russian-skip="">
       <div className="pf-header">
@@ -5276,13 +5374,25 @@ function Panel({ subPath }: PluginNavPanelProps) {
             <div className="pf-side-heading">{t("Настройки")}</div>
             <SettingsNav
               variant="side"
-              value={sel ? null : settingsView}
+              value={sel || selectedMachine ? null : settingsView}
               onChange={(section) => {
                 setSelectedKey(null);
+                setSelectedMachineId(null);
                 setSettingsView(section);
               }}
             />
           </nav>
+          {prefs.view.groupByMachine && (
+            <MachinePanelList
+              machines={data.machines}
+              selectedId={selectedMachineId}
+              onSelect={(hostId) => {
+                setSelectedKey(null);
+                setSelectedMachineId(hostId);
+              }}
+              onError={setReorderError}
+            />
+          )}
           <div className="pf-side-heading">{t("Проекты")}</div>
           {error && (
             <p role="alert" className="text-destructive">
@@ -5299,8 +5409,27 @@ function Panel({ subPath }: PluginNavPanelProps) {
         <main className="pf-main">
           <PendingMoves />
           <PendingSectionMoves />
-          {details}
-          {!sel && (
+          {selectedMachine ? (
+            <MachinePanelCard
+              machine={selectedMachine}
+              machines={data.machines}
+              roots={data.roots}
+              tab={machineTab}
+              onTabChange={setMachineTab}
+              projectLook={(id) => look(id, null, selectedMachine.id)}
+              onNewProject={() => {
+                setNewProjectHost(selectedMachine.id);
+                setNewProject(true);
+              }}
+              onSelectProject={(root) => selectNode(root.projectId + "|" + root.hostId)}
+              onOpenCopies={(root) => {
+                setCopyHost(selectedMachine.id);
+                setCopyRoot(root);
+              }}
+              onChanged={refresh}
+            />
+          ) : details}
+          {!sel && !selectedMachine && (
             <SettingsPane
               section={settingsView}
               archive={<ArchiveList bare />}
@@ -5335,9 +5464,12 @@ function Panel({ subPath }: PluginNavPanelProps) {
         onMoved={refresh}
       />
       <ProjectDialog
-        defaultHostId={data.roots[0]?.hostId}
+        defaultHostId={newProjectHost ?? data.roots[0]?.hostId}
         open={newProject}
-        onClose={() => setNewProject(false)}
+        onClose={() => {
+          setNewProject(false);
+          setNewProjectHost(undefined);
+        }}
         onCreated={refresh}
       />
       <FolderDialog

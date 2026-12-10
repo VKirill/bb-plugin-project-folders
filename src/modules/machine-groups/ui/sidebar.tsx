@@ -1,0 +1,105 @@
+import { useState, type CSSProperties, type ReactNode } from "react";
+import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import { MachineAppearanceDialog } from "../../../../appearance";
+import type { Folder } from "../../../../server";
+import {
+  groupRootsByMachine,
+  projectMachineScopes,
+  type MachineInfo,
+  type MachineProjectScope,
+} from "../models/tree";
+import { MachineHeading } from "./machine-heading";
+import { useMachineItems } from "./machine-items";
+
+type Scope = MachineProjectScope<Folder, PluginSidebarThread>;
+
+export function MachineSidebar(props: {
+  roots: Folder[];
+  machines: MachineInfo[];
+  folders: Folder[];
+  threads: readonly PluginSidebarThread[];
+  bindings: Record<string, string>;
+  places: Record<string, string>;
+  childrenStyle: CSSProperties;
+  isClosed: (id: string) => boolean;
+  onToggle: (id: string, closed: boolean) => void;
+  onConfigure: (hostId: string) => void;
+  renderProject: (root: Folder, scope: Scope) => ReactNode;
+}) {
+  const { prefs, isHidden, look, toggleHidden } = useMachineItems();
+  const [styling, setStyling] = useState<{
+    hostId: string;
+    name: string;
+  } | null>(null);
+  const copies = new Map<string, Folder[]>();
+  for (const root of props.roots) {
+    const group = copies.get(root.projectId);
+    if (group) group.push(root);
+    else copies.set(root.projectId, [root]);
+  }
+  const projects = new Map<string, Map<string, Scope>>();
+  for (const [projectId, projectRoots] of copies) {
+    projects.set(
+      projectId,
+      projectMachineScopes({ ...props, projectId, projectRoots }),
+    );
+  }
+
+  return (
+    <>
+      {groupRootsByMachine(
+        props.roots,
+        props.machines,
+        prefs.view.machineOrder,
+      ).map((machine) => {
+        const hidden = isHidden(machine.id);
+        if (hidden && !prefs.view.showHidden) return null;
+        const key = "machine:" + machine.id;
+        const closed = props.isClosed(key);
+        const roots = machine.roots.flatMap((root) => {
+          const scope = projects.get(root.projectId)?.get(machine.id);
+          return scope ? [{ root, scope }] : [];
+        });
+        const unread =
+          prefs.chatList.boldUnread &&
+          roots.some(({ scope }) =>
+            scope.threads.some((t) => !t.isArchived && !!t.isUnread),
+          );
+
+        return (
+          <div
+            className={"pf-machine" + (hidden ? " pf-hidden" : "")}
+            key={key}
+            data-machine-id={machine.id}
+          >
+            <MachineHeading
+              name={machine.name}
+              connected={machine.connected}
+              closed={closed}
+              unread={unread}
+              hidden={hidden}
+              look={look(machine.id)}
+              onToggle={() => props.onToggle(key, closed)}
+              onStyle={() =>
+                setStyling({ hostId: machine.id, name: machine.name })
+              }
+              onConfigure={() => props.onConfigure(machine.id)}
+              onToggleHidden={() => toggleHidden(machine.id)}
+            />
+            {!closed && (
+              <div className="pf-children" style={props.childrenStyle}>
+                {roots.map(({ root, scope }) =>
+                  props.renderProject(root, scope),
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <MachineAppearanceDialog
+        target={styling}
+        onClose={() => setStyling(null)}
+      />
+    </>
+  );
+}

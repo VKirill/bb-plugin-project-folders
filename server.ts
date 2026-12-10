@@ -8,6 +8,11 @@ import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import {
+  machineExecutionHandlers,
+  machineExecutionRpc,
+  makeMachineExecution,
+} from "./src/modules/machine-execution/server";
+import {
   GIT_WORKTREE_PROVIDER_ID,
   worktreeMatchesFolder,
 } from "./src/modules/section-spawn";
@@ -113,7 +118,6 @@ import {
   resolveExecution,
   type AgentCatalog,
   type Execution,
-  type ExecutionLayer,
 } from "./execution";
 import {
   bbDefaultsSchema,
@@ -172,19 +176,27 @@ const createSchema = targetSchema.extend({
   allowFresh: z.boolean().optional(),
 });
 /** Where execution defaults are pinned: the whole plugin, a project, a section. */
-const executionScopeSchema = z.discriminatedUnion("kind", [
+const baseScopeOptions = [
   z.object({ kind: z.literal("global") }),
-  z.object({ kind: z.literal("project"), projectId: z.string().min(1) }),
+  z.object({
+    kind: z.literal("project"),
+    projectId: z.string().min(1),
+    hostId: z.string().min(1).optional(),
+  }),
   z.object({
     kind: z.literal("folder"),
     projectId: z.string().min(1),
     folderId: z.string().min(1),
   }),
+] as const;
+const executionScopeSchema = z.discriminatedUnion("kind", [
+  ...baseScopeOptions,
+  z.object({ kind: z.literal("machine"), hostId: z.string().min(1) }),
 ]);
 export type ExecutionScope = z.infer<typeof executionScopeSchema>;
 /** Session context also has a plugin-wide rule for subthreads. */
 const sessionScopeSchema = z.discriminatedUnion("kind", [
-  ...executionScopeSchema.options,
+  ...baseScopeOptions,
   z.object({ kind: z.literal("subthreads") }),
 ]);
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
@@ -231,6 +243,7 @@ export const sectionsContract = defineRpcContract({
 });
 export const rpcContract = defineRpcContract({
   ...workingFolderRpc,
+  ...machineExecutionRpc,
   thread_move: {
     input: targetSchema.extend({ threadId: z.string().min(1) }),
     output: z.object({
@@ -731,7 +744,7 @@ export const rpcContract = defineRpcContract({
   },
   item_style_save: {
     input: z.object({
-      key: z.string().regex(/^[pf]:.{1,200}$/),
+      key: z.string().regex(/^[pfm]:.{1,200}$/),
       style: itemStyleSchema.nullable(),
     }),
     output: z.object({ ok: z.literal(true) }),
@@ -1317,9 +1330,11 @@ export default async function plugin(bb: BbPluginApi) {
   const executionKey = (scope: ExecutionScope) =>
     scope.kind === "global"
       ? "g"
-      : scope.kind === "project"
-        ? `p:${scope.projectId}`
-        : `f:${scope.folderId}`;
+      : scope.kind === "machine"
+        ? `m:${scope.hostId}`
+        : scope.kind === "project"
+          ? `p:${scope.projectId}`
+          : `f:${scope.folderId}`;
   const executionAt = (key: string): Execution => {
     const row = db
       .prepare("SELECT data FROM execution_defaults WHERE key=?")
@@ -1331,7 +1346,7 @@ export default async function plugin(bb: BbPluginApi) {
   /** Project and section rows that pin a model or an agent of their own. */
   const executionOverrides = () =>
     (
-      db.prepare("SELECT key FROM execution_defaults WHERE key <> 'g' ORDER BY key").all() as {
+      db.prepare("SELECT key FROM execution_defaults WHERE key LIKE 'p:%' OR key LIKE 'f:%' ORDER BY key").all() as {
         key: string;
       }[]
     )
@@ -1346,43 +1361,20 @@ export default async function plugin(bb: BbPluginApi) {
         "INSERT INTO execution_defaults (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
       ).run(key, JSON.stringify(clean));
   };
-  /**
-   * The places a new chat here inherits from, nearest first: the section, its
-   * ancestors, the project, then the plugin-wide default. `skipOwn` leaves the
-   * section itself out, which is what shows a place what it would inherit.
-   */
-  const executionLayers = (
+  const machineExecution = makeMachineExecution<Folder>({
+    executionAt,
+    folders,
+    roots,
+    target,
+    folderAnchor,
+    bindFolder,
+  });
+  const { executionLayers } = machineExecution;
+  const effectiveExecution = (
     f: Folder | null,
     projectId: string,
-    skipOwn = false,
-  ): ExecutionLayer[] => {
-    const layers: ExecutionLayer[] = [];
-    let cur: Folder | undefined = f ?? undefined;
-    const visited = new Set<string>();
-    while (cur && !visited.has(cur.id)) {
-      visited.add(cur.id);
-      if (!(skipOwn && cur === f))
-        layers.push({
-          origin: { scope: "folder", folderId: cur.id },
-          value: executionAt(`f:${cur.id}`),
-        });
-      cur = cur.parentId
-        ? (folders().find((x) => x.id === cur!.parentId) as Folder | undefined)
-        : undefined;
-    }
-    if (!(skipOwn && f === null))
-      layers.push({
-        origin: { scope: "project", folderId: null },
-        value: executionAt(`p:${projectId}`),
-      });
-    layers.push({
-      origin: { scope: "global", folderId: null },
-      value: executionAt("g"),
-    });
-    return layers;
-  };
-  const effectiveExecution = (f: Folder | null, projectId: string) =>
-    resolveExecution(executionLayers(f, projectId));
+    hostId?: string | null,
+  ) => resolveExecution(executionLayers(f, projectId, false, hostId));
   /**
    * Which CLI the agent list belongs to: the pin that applies here, else the
    * project's own remembered choice — the same provider BB would start with.
@@ -1392,7 +1384,7 @@ export default async function plugin(bb: BbPluginApi) {
     resolved: ReturnType<typeof resolveExecution>,
   ) => {
     if (resolved.model) return resolved.model.providerId;
-    if (scope.kind === "global") return "";
+    if (scope.kind === "global" || scope.kind === "machine") return "";
     const remembered = await bb.sdk.projects.defaultExecutionOptions({
       projectId: scope.projectId,
     });
@@ -1426,7 +1418,7 @@ export default async function plugin(bb: BbPluginApi) {
         ? parsed.data
         : null;
     };
-    if (scope.kind !== "global") {
+    if (scope.kind !== "global" && scope.kind !== "machine") {
       try {
         const remembered = await bb.sdk.projects.defaultExecutionOptions({
           projectId: scope.projectId,
@@ -1482,7 +1474,7 @@ export default async function plugin(bb: BbPluginApi) {
   const bbDefaultsFor = async (projectId: string, hostId: string | null) => {
     const remembered = await rememberedNow(projectId);
     const wanted = wantedRemembered(
-      effectiveExecution(null, projectId),
+      effectiveExecution(null, projectId, hostId),
       remembered,
     );
     const live = async (id: string | undefined) => {
@@ -1546,6 +1538,7 @@ export default async function plugin(bb: BbPluginApi) {
    */
   const executionPlace = async (scope: ExecutionScope) => {
     if (scope.kind === "global") return { folder: null, hostId: null };
+    if (scope.kind === "machine") return { folder: null, hostId: scope.hostId };
     if (scope.kind === "folder") {
       const folder = folders().find((f) => f.id === scope.folderId);
       if (!folder) throw userError("srv_section_not_found");
@@ -1553,6 +1546,7 @@ export default async function plugin(bb: BbPluginApi) {
         throw userError("srv_section_other_project");
       return { folder, hostId: folder.hostId };
     }
+    if (scope.hostId) return { folder: null, hostId: scope.hostId };
     const project = (await bb.sdk.projects.list()).find(
       (p) => p.id === scope.projectId,
     );
@@ -1574,6 +1568,7 @@ export default async function plugin(bb: BbPluginApi) {
         name: known.find((h) => h.id === id)?.name ?? "",
       }));
     if (scope.kind === "global") return [...known];
+    if (scope.kind === "machine") return [];
     if (scope.kind === "folder") {
       const folder = place.folder;
       if (!folder || isGroup(folder)) return [];
@@ -2464,6 +2459,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
+    ...machineExecutionHandlers(machineExecution),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
     }),
@@ -3507,7 +3503,9 @@ export default async function plugin(bb: BbPluginApi) {
       const layers =
         scope.kind === "global"
           ? []
-          : executionLayers(place.folder, scope.projectId, true);
+          : scope.kind === "machine"
+            ? [{ origin: { scope: "global" as const, folderId: null }, value: executionAt("g") }]
+            : executionLayers(place.folder, scope.projectId, true, place.hostId);
       const inherited = resolveExecution(layers);
       const effective = resolveExecution([
         { origin: executionOrigin(scope), value: own },
@@ -3528,7 +3526,7 @@ export default async function plugin(bb: BbPluginApi) {
             ? await bbDefaultsFor(scope.projectId, place.hostId)
             : null,
         agents:
-          scope.kind === "global" || !providerId
+          scope.kind === "global" || scope.kind === "machine" || !providerId
             ? {
                 installed: await cliAgentsRunning(),
                 supported: false,
@@ -3540,7 +3538,11 @@ export default async function plugin(bb: BbPluginApi) {
     },
     execution_save: async ({ scope, value }) => {
       const place = await executionPlace(scope);
-      if (scope.kind !== "global" && value.agentMode === "agent") {
+      if (
+        scope.kind !== "global" &&
+        scope.kind !== "machine" &&
+        value.agentMode === "agent"
+      ) {
         // A pinned agent that cannot be resolved now would fail every new chat
         // here later, with nothing on screen explaining why. Check it once.
         const catalog = await agentCatalogFor(
@@ -3550,7 +3552,7 @@ export default async function plugin(bb: BbPluginApi) {
             scope,
             resolveExecution([
               { origin: executionOrigin(scope), value },
-              ...executionLayers(place.folder, scope.projectId, true),
+              ...executionLayers(place.folder, scope.projectId, true, place.hostId),
             ]),
           ),
         );
@@ -3622,7 +3624,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     execution_agents: async ({ scope, providerId }) => {
       const place = await executionPlace(scope);
-      if (scope.kind === "global")
+      if (scope.kind === "global" || scope.kind === "machine")
         return {
           installed: await cliAgentsRunning(),
           supported: false,
@@ -3759,21 +3761,8 @@ export default async function plugin(bb: BbPluginApi) {
       }
       return { updated, unchanged, failed, error };
     },
-    spawn: async (input) => {
-      // A chat filed under a group runs where it would without the group:
-      // the nearest section above it, else the project root.
-      const node = await target(input, { allowGroup: true });
-      const grouped = isGroup(node);
-      const anchor = grouped ? folderAnchor(node) : null;
-      const sectionId = grouped ? (anchor?.id ?? null) : input.folderId;
-      let f = grouped
-        ? (anchor ?? (await target({ ...input, folderId: null })))
-        : node;
-      if (input.request.projectId !== f.projectId)
-        throw userError("srv_composer_project_mismatch");
-      const req = input.request as NewThreadRequest;
-      // The composer may point at another device. A project root exists on
-      // every copy, so follow the choice instead of refusing it.
+    spawn: async ({ request, ...input }) => {
+      const req = request as NewThreadRequest;
       const picked =
         req.environment.type === "provider" &&
         req.environment.machine?.type === "existing"
@@ -3781,21 +3770,8 @@ export default async function plugin(bb: BbPluginApi) {
           : req.environment.type === "host"
             ? req.environment.hostId
             : undefined;
-      const pinnedHost = effectiveExecution(
-        sectionId ? f : null,
-        f.projectId,
-      ).machine?.hostId;
-      if (sectionId && picked && picked !== f.hostId) {
-        const bound = bindFolder(f, picked);
-        if (bound) f = bound;
-        else if (picked !== pinnedHost)
-          throw userError("srv_section_no_folder_selected", { section: f.name });
-      } else if (!sectionId && picked && picked !== f.hostId) {
-        const copy = (await roots()).find(
-          (r) => r.projectId === f.projectId && r.hostId === picked,
-        );
-        if (copy) f = copy;
-      }
+      const { folder: f, grouped, sectionId, pinnedHost } =
+        await machineExecution.spawnPlace(input, req.projectId, picked);
       const managedWorktree =
         req.environment.type === "host" &&
         req.environment.workspace.type === "managed-worktree"

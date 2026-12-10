@@ -48,7 +48,9 @@ const COLOR_VALUES: Record<ColorToken, string> = {
 export const FILLS = ["none", "badge", "stripe", "row"] as const;
 export type Fill = (typeof FILLS)[number];
 export const LEVELS = ["project", "level1", "level2", "level3"] as const;
+export const ALL_LEVELS = ["machine", "project", "level1", "level2", "level3"] as const;
 export type LevelKey = (typeof LEVELS)[number];
+export type AppearanceLevelKey = (typeof ALL_LEVELS)[number];
 
 const iconValue = z
   .string()
@@ -78,12 +80,29 @@ export const startingFolderSchema = z
   .string()
   .max(4096)
   .regex(/^(?:|\/[^\x00-\x1f\x7f]*)(?![\s\S])/);
+/**
+ * A machine path can also start at a drive root or a named UNC share.
+ * Keep the pattern portable to the browser and the RPC JSON Schema.
+ */
+export const machineStartingFolderSchema = z
+  .string()
+  .max(4096)
+  .regex(/^(?:|\/[^\x00-\x1f\x7f]*|[A-Za-z]:[\\/][^<>:"|?*\x00-\x1f\x7f]*|\\\\(?!\.{1,2}[\\/])[^\\/<>:"|?*\x00-\x1f\x7f]+[\\/](?!\.{1,2}(?:[\\/]|$))[^\\/<>:"|?*\x00-\x1f\x7f]+(?:[\\/][^<>:"|?*\x00-\x1f\x7f]*)?)(?![\s\S])/);
 const projectPrefsSchema = z.object({
   startingFolder: startingFolderSchema,
+  /** Per-machine starting folder overrides; falls back to `startingFolder`. */
+  startingFolders: z
+    .record(z.string().max(200), machineStartingFolderSchema)
+    .default({}),
   checkRepoVisibility: z.boolean().default(false),
   repoHosts: repoHostsSchema.default(defaultRepoHosts),
 });
-const defaultProjectPrefs = () => ({ startingFolder: "", checkRepoVisibility: false, repoHosts: defaultRepoHosts() });
+const defaultProjectPrefs = () => ({
+  startingFolder: "",
+  startingFolders: {} as Record<string, string>,
+  checkRepoVisibility: false,
+  repoHosts: defaultRepoHosts(),
+});
 export const prefsSchema = z.object({
   projects: projectPrefsSchema.default(defaultProjectPrefs),
   chatList: z.object({
@@ -108,10 +127,15 @@ export const prefsSchema = z.object({
     treeGeometry: z.number().int().min(1).optional(),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
+    /** Group sidebar projects under collapsible device (machine) headers. */
+    groupByMachine: z.boolean().default(false),
+    /** Manual ordering of machine groups in the sidebar and management list. */
+    machineOrder: z.array(z.string().max(200)).default([]),
   }),
   appearance: z.object({
-    colorBy: z.enum(["level", "project"]),
+    colorBy: z.enum(["level", "project", "machine"]),
     levels: z.object({
+      machine: styleSchema.default({ icon: "icon:Zap", fill: "none" }),
       project: styleSchema,
       level1: styleSchema,
       level2: styleSchema,
@@ -143,10 +167,13 @@ export const defaultPrefs: Prefs = {
     indent: TREE_DEFAULT_INDENT,
     treeGeometry: TREE_GEOMETRY,
     showHidden: false,
+    groupByMachine: false,
+    machineOrder: [],
   },
   appearance: {
     colorBy: "level",
     levels: {
+      machine: { icon: "icon:Zap", fill: "none" },
       project: { icon: "icon:Folder", fill: "none" },
       level1: { icon: "icon:Folder", fill: "none" },
       level2: { icon: "icon:Folder", fill: "none" },
@@ -156,7 +183,14 @@ export const defaultPrefs: Prefs = {
 };
 
 export const PRESETS = ["standard", "mono", "levels", "projects"] as const;
-export type Preset = (typeof PRESETS)[number];
+export const MACHINE_PRESETS = [
+  "standard",
+  "mono",
+  "levels",
+  "projects",
+  "machines",
+] as const;
+export type Preset = (typeof MACHINE_PRESETS)[number];
 export function presetAppearance(preset: Preset): Prefs["appearance"] {
   switch (preset) {
     case "standard":
@@ -165,6 +199,7 @@ export function presetAppearance(preset: Preset): Prefs["appearance"] {
       return {
         colorBy: "level",
         levels: {
+          machine: { icon: "icon:Server", color: "gray", fill: "badge" },
           project: { icon: "icon:Briefcase", color: "gray", fill: "badge" },
           level1: { icon: "icon:Folder", color: "gray", fill: "none" },
           level2: { icon: "icon:FolderOpen", color: "gray", fill: "none" },
@@ -175,6 +210,7 @@ export function presetAppearance(preset: Preset): Prefs["appearance"] {
       return {
         colorBy: "level",
         levels: {
+          machine: { icon: "icon:Server", color: "indigo", fill: "row" },
           project: { icon: "icon:Briefcase", color: "blue", fill: "badge" },
           level1: { icon: "icon:Folder", color: "violet", fill: "none" },
           level2: { icon: "icon:FolderOpen", color: "teal", fill: "none" },
@@ -185,6 +221,18 @@ export function presetAppearance(preset: Preset): Prefs["appearance"] {
       return {
         colorBy: "project",
         levels: {
+          machine: { icon: "icon:Server", color: "gray", fill: "none" },
+          project: { icon: "icon:Briefcase", fill: "badge" },
+          level1: { icon: "icon:Folder", fill: "stripe" },
+          level2: { icon: "icon:FolderOpen", fill: "none" },
+          level3: { icon: "icon:Layers", fill: "none" },
+        },
+      };
+    case "machines":
+      return {
+        colorBy: "machine",
+        levels: {
+          machine: { icon: "icon:Server", fill: "row" },
           project: { icon: "icon:Briefcase", fill: "badge" },
           level1: { icon: "icon:Folder", fill: "stripe" },
           level2: { icon: "icon:FolderOpen", fill: "none" },
@@ -245,7 +293,7 @@ export function parsePrefs(value: unknown): Prefs {
     }
   }
   const levels = out.appearance.levels;
-  for (const level of LEVELS) {
+  for (const level of ALL_LEVELS) {
     const own = (merged.appearance.levels as Record<string, Style>)[level];
     const style: Style = { ...defaultPrefs.appearance.levels[level] };
     for (const key of ["icon", "color", "fill"] as const) {
@@ -265,7 +313,7 @@ export function parseItemStyles(value: unknown): ItemStyles {
   for (const [key, style] of Object.entries(value)) {
     const parsed = itemStyleSchema.safeParse(style);
     if (
-      /^[pf]:.{1,200}$/.test(key) &&
+      /^[pfm]:.{1,200}$/.test(key) &&
       parsed.success &&
       !isEmptyItem(parsed.data)
     )
@@ -276,6 +324,7 @@ export function parseItemStyles(value: unknown): ItemStyles {
 export const isEmptyItem = (s: ItemStyle) =>
   Object.values(s).every((v) => v === undefined);
 
+export const machineKey = (hostId: string) => `m:${hostId}`;
 export const projectKey = (projectId: string) => `p:${projectId}`;
 export const folderKey = (folderId: string) => `f:${folderId}`;
 export const levelKey = (level: number): LevelKey =>
@@ -321,14 +370,37 @@ export const GROUP_ICON = "icon:FolderLibrary";
  * value wins: the item itself, then ancestors marked "apply to nested", then
  * the project color in project mode, then the level defaults.
  */
+export function resolveMachineStyle(input: {
+  prefs: Prefs;
+  items: ItemStyles;
+  hostId: string;
+}): { icon: string; color?: string; fill: Fill } {
+  const { prefs, items, hostId } = input;
+  const base =
+    prefs.appearance.levels.machine ?? defaultPrefs.appearance.levels.machine;
+  const own = items[machineKey(hostId)];
+  const color =
+    own?.color !== undefined
+      ? own.color
+      : prefs.appearance.colorBy === "machine"
+        ? projectColor(hostId)
+        : base.color;
+  return {
+    icon: own?.icon ?? base.icon ?? "icon:Zap",
+    color,
+    fill: own?.fill ?? base.fill ?? "none",
+  };
+}
+
 export function resolveStyle(input: {
   prefs: Prefs;
   items: ItemStyles;
   folders: readonly TreeFolder[];
   projectId: string;
   folder: TreeFolder | null;
+  hostId?: string;
 }): ResolvedStyle & { level: number } {
-  const { prefs, items, folders, projectId, folder } = input;
+  const { prefs, items, folders, projectId, folder, hostId } = input;
   const chain: string[] = [];
   const visited = new Set<string>();
   let sections = 0;
@@ -344,6 +416,8 @@ export function resolveStyle(input: {
   const group = folder?.kind === "group";
   const level = group ? sections + 1 : sections;
   chain.push(projectKey(projectId));
+  const machine = hostId ? machineKey(hostId) : undefined;
+  if (machine) chain.push(machine);
   const base = prefs.appearance.levels[levelKey(level)];
   const out: ResolvedStyle = {
     icon: base.icon ?? "icon:Folder",
@@ -355,15 +429,24 @@ export function resolveStyle(input: {
   if (group) out.icon = GROUP_ICON;
   if (prefs.appearance.colorBy === "project")
     out.color = items[projectKey(projectId)]?.color ?? projectColor(projectId);
-  // From the project down to the item: later (nearer) values win.
+  else if (prefs.appearance.colorBy === "machine" && hostId)
+    out.color = items[machineKey(hostId)]?.color ?? projectColor(hostId);
+  // From the machine down to the item: later (nearer) values win.
   for (let i = chain.length - 1; i >= 0; i--) {
-    const item = items[chain[i]!];
-    if (!item || (i > 0 && !item.cascade)) continue;
-    if (item.icon !== undefined) out.icon = item.icon;
-    if (item.color !== undefined) out.color = item.color;
-    if (item.fill !== undefined) out.fill = item.fill;
-    if (item.sort !== undefined) out.sort = item.sort;
-    if (item.limit !== undefined) out.limit = item.limit;
+    const key = chain[i]!;
+    const item = items[key];
+    if (!item) continue;
+    const applies = i === 0 || item.cascade;
+    if (applies) {
+      if (item.icon !== undefined) out.icon = item.icon;
+      if (item.color !== undefined) out.color = item.color;
+      if (item.fill !== undefined) out.fill = item.fill;
+    }
+    // A machine's chat list defaults don't depend on its visual cascade.
+    if (applies || key === machine) {
+      if (item.sort !== undefined) out.sort = item.sort;
+      if (item.limit !== undefined) out.limit = item.limit;
+    }
   }
   return { ...out, level };
 }

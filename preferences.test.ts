@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   defaultPrefs,
+  machineStartingFolderSchema,
+  prefsSaveSchema,
   prefsSchema,
   startingFolderSchema,
   exportPayload,
@@ -117,6 +119,62 @@ describe("preferences", () => {
     expect(startingFolderSchema.safeParse("/").success).toBe(true);
   });
 
+  it("round-trips fully qualified machine folders through save, load and import", () => {
+    const projects = {
+      ...defaultPrefs.projects,
+      startingFolder: "/legacy/projects",
+      startingFolders: {
+        linux: "/work/My projects",
+        windows: "C:\\Users\\Me\\Projects",
+        driveRoot: "d:/",
+        network: "\\\\server\\share\\My projects",
+        shareRoot: "\\\\server\\share",
+        forwardSlashes: "//server/share/Projects",
+        unset: "",
+      },
+    };
+    const saved = prefsSaveSchema.parse({ ...defaultPrefs, projects });
+    const parsed = parsePrefs(JSON.parse(JSON.stringify(saved)));
+    expect(parsed.projects).toEqual(projects);
+    expect(parseImport(JSON.stringify(exportPayload(parsed, {}))).prefs).toEqual(parsed);
+    expect(prefsSchema.parse({ ...defaultPrefs, projects }).projects).toEqual(projects);
+
+    // The global field still has its original POSIX-only validation.
+    for (const startingFolder of [projects.startingFolders.windows, projects.startingFolders.network]) {
+      expect(startingFolderSchema.safeParse(startingFolder).success).toBe(false);
+      expect(parsePrefs({ projects: { startingFolder } }).projects.startingFolder).toBe("");
+    }
+  });
+
+  it.each([
+    "Projects",
+    "~/Projects",
+    "C:Projects",
+    "C:",
+    "\\Projects",
+    "\\\\server",
+    "\\\\server\\",
+    "\\\\server\\\\share",
+    "\\\\.\\PhysicalDrive0",
+    "/work\u007f",
+    "C:\\work\n",
+    "\\\\server\\share\\work\u0000",
+  ])("rejects a relative, incomplete, or invalid machine path: %j", (path) => {
+    expect(machineStartingFolderSchema.safeParse(path).success).toBe(false);
+    const projects = { startingFolder: "/global", startingFolders: { host: path } };
+    expect(prefsSaveSchema.safeParse({ ...defaultPrefs, projects }).success).toBe(false);
+    expect(parsePrefs({ projects }).projects).toMatchObject({
+      startingFolder: "/global",
+      startingFolders: {},
+    });
+  });
+
+  it("enforces the existing path length limit on machine folders", () => {
+    const path = "C:/" + "a".repeat(4093);
+    expect(machineStartingFolderSchema.safeParse(path).success).toBe(true);
+    expect(machineStartingFolderSchema.safeParse(path + "a").success).toBe(false);
+  });
+
   it("keeps valid fields and drops invalid ones one by one", () => {
     const prefs = parsePrefs({
       chatList: { sort: "title", limit: 500, inactiveHours: 6 },
@@ -179,6 +237,45 @@ describe("preferences", () => {
     });
     expect(look(defaultPrefs, cascading, "c").color).toBe("green");
     expect(look(defaultPrefs, cascading, "d").color).toBe("#ff0000");
+  });
+
+  it.each([undefined, false, true])(
+    "applies machine chat defaults independently of visual cascade (%j)",
+    (cascade) => {
+      const items = parseItemStyles({
+        "m:h1": { icon: "emoji:🚀", color: "teal", fill: "row", sort: "title", limit: 3, cascade },
+      });
+      const at = (hostId?: string, folder: (typeof folders)[number] | null = null) =>
+        resolveStyle({ prefs: defaultPrefs, items, folders, projectId: "p", folder, hostId });
+
+      for (const folder of [null, folders[1]!]) {
+        expect(at("h1", folder)).toMatchObject({
+          icon: cascade ? "emoji:🚀" : "icon:Folder",
+          color: cascade ? "teal" : undefined,
+          fill: cascade ? "row" : "none",
+          sort: "title",
+          limit: 3,
+        });
+        expect(at("h2", folder)).toMatchObject({ sort: "activity", limit: 10 });
+        expect(at(undefined, folder)).toMatchObject({ sort: "activity", limit: 10 });
+      }
+    },
+  );
+
+  it("keeps project and section chat overrides ahead of machine defaults", () => {
+    const items = parseItemStyles({
+      "m:h1": { sort: "title", limit: 3 },
+      "p:p": { sort: "created", cascade: true },
+      "f:a": { limit: 6, cascade: true },
+      "f:b": { sort: "activity", limit: 8 },
+    });
+    const at = (folder: (typeof folders)[number] | null) =>
+      resolveStyle({ prefs: defaultPrefs, items, folders, projectId: "p", folder, hostId: "h1" });
+
+    expect(at(null)).toMatchObject({ sort: "created", limit: 3 });
+    expect(at(folders[0]!)).toMatchObject({ sort: "created", limit: 6 });
+    expect(at(folders[1]!)).toMatchObject({ sort: "activity", limit: 8 });
+    expect(at(folders[2]!)).toMatchObject({ sort: "created", limit: 6 });
   });
 
   it("skips groups when counting levels and gives them their own icon", () => {

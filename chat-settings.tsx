@@ -254,6 +254,20 @@ export function ChatSettings() {
         title={t("Вид дерева")}
         hint={t("Настройки общие для всех устройств.")}
       >
+        <SettingRow
+          label={t("Группировать проекты по машинам")}
+          hint={t(
+            "Показывать проекты в сайдбаре под заголовками их устройств. Проект с копиями на нескольких машинах отображается на каждой со своими чатами и разделами.",
+          )}
+          htmlFor="pf-set-group-machine"
+        >
+          <Switch
+            id="pf-set-group-machine"
+            label={t("Группировать проекты по машинам")}
+            checked={prefs.view.groupByMachine}
+            onChange={(groupByMachine) => view({ groupByMachine })}
+          />
+        </SettingRow>
         <SettingRow label={t("Плотность списка")} htmlFor="pf-set-density">
           <select
             id="pf-set-density"
@@ -380,6 +394,7 @@ function HiddenList() {
         if (!live) return;
         const projects = new Map(d.roots.map((r) => [r.projectId, r.name]));
         const out: Record<string, string> = {};
+        for (const m of d.machines ?? []) out[`m:${m.id}`] = m.name;
         for (const r of d.roots) out[`p:${r.projectId}`] = r.name;
         for (const f of d.folders)
           out[`f:${f.id}`] = `${projects.get(f.projectId) ?? ""} / ${f.name}`;
