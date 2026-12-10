@@ -35,7 +35,6 @@ import {
 import { t, useLanguage } from "./i18n";
 import {
   managedWorktreeEnvironment,
-  placeOnHost,
   selectionFromExecution,
 } from "./execution";
 import {
@@ -261,33 +260,15 @@ export function ComposerProjectChip() {
       let folderPath = folder?.path ?? "";
       if (folder && entry.kind !== "group") {
         try {
-          const read = await rpc.call("execution_read", {
-            scope:
-              entry.kind === "section"
-                ? {
-                    kind: "folder" as const,
-                    projectId: entry.projectId,
-                    folderId: folder.id,
-                  }
-                : { kind: "project" as const, projectId: entry.projectId },
+          const read = await rpc.call("execution_launch_read", {
+            projectId: entry.projectId,
+            folderId: entry.kind === "section" ? folder.id : null,
+            hostId: folder.hostId,
           });
+          hostId = read.place.hostId;
+          folderPath = read.place.path;
           worktree = read.effective.environment?.value === "worktree";
           execution = selectionFromExecution(read.effective);
-          const copies =
-            folder.paths && folder.paths.length > 0
-              ? folder.paths
-              : entry.kind === "project"
-                ? (tree?.roots.filter((r) => r.projectId === entry.projectId) ?? [
-                    { hostId: folder.hostId, path: folder.path },
-                  ])
-                : [{ hostId: folder.hostId, path: folder.path }];
-          const place = placeOnHost(
-            read.effective.machine?.hostId,
-            { hostId: folder.hostId, path: folder.path },
-            copies,
-          );
-          hostId = place.hostId;
-          folderPath = place.path;
         } catch {
           worktree = false;
           execution = {};
