@@ -276,6 +276,47 @@ describe("machine grouping UI", () => {
     },
   ];
 
+  it("creates a root group on the copy open in the project card", async () => {
+    const panel = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "select/p1/root:h1" },
+      {
+        rpc: {
+          list: () => ({ folders: [], roots, bindings: {}, errors: [], machines }),
+          prefs_get: () => ({
+            prefs: defaultPrefs,
+            items: {},
+            stored: true,
+          }),
+          group_create: () => ({}),
+        },
+      },
+    );
+    const copyTab = await panel.findByRole("tab", { name: /Frankfurt/ });
+    fireEvent.click(copyTab);
+    expect(copyTab.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(panel.getByRole("button", { name: "More actions" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await panel.findByRole("menuitem", { name: "New group" }));
+    const dialog = await panel.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox");
+    fireEvent.change(name, { target: { value: "On the active copy" } });
+    fireEvent.submit(name.closest("form")!);
+    await waitFor(() => expect(panel.inspection.rpcCalls).toContainEqual(
+      expect.objectContaining({
+        method: "group_create",
+        input: {
+          projectId: "p1",
+          folderId: null,
+          hostId: "h2",
+          name: "On the active copy",
+        },
+      }),
+    ));
+    panel.lifecycle.unmount();
+  });
+
   it("toggles groupByMachine, shows machine appearance & management card, and renders indented machine groups", async () => {
     let prefs = structuredClone(defaultPrefs);
     const savedItems: Array<{ key: string; style: unknown }> = [];

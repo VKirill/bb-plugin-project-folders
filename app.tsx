@@ -142,7 +142,7 @@ import "./style.css";
 import { errorText } from "./error-text";
 import { userError } from "./user-error";
 const COLLAPSED_CHATS_KEY = "project-folders:collapsed-chats";
-type Target = { projectId: string; folderId: string | null; hostId?: string };
+type Target = { projectId: string; folderId: string | null };
 type Modal = {
   action: "create" | "group" | "rules" | "rename" | "forget" | "remove";
   target: Target;
@@ -607,7 +607,13 @@ function FolderDialog({
           allowFresh,
         });
       } else if (modal.action === "group")
-        await rpc.call("group_create", { ...modal.target, name });
+        await rpc.call("group_create", {
+          ...modal.target,
+          ...(modal.target.folderId === null
+            ? { hostId: modal.folder.hostId }
+            : {}),
+          name,
+        });
       else if (modal.action === "rename")
         await rpc.call("rename", { ...modal.target, name });
       else if (modal.action === "forget") {
@@ -2997,12 +3003,7 @@ function Tree(props: PluginThreadListProps) {
               : undefined;
           })()}
           onNewGroup={() =>
-            setModal({
-              action: "group",
-              target: root && hostScope ? { ...target, hostId: hostScope } : target,
-              folder: f,
-              level,
-            })
+            setModal({ action: "group", target, folder: f, level })
           }
           onDeleteGroup={() => void deleteGroup(f)}
           onMarkAllRead={
