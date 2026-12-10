@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, expect, it } from "vitest";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { installTestMatchMedia, setCompactViewport } from "./test-match-media";
 
@@ -45,6 +45,10 @@ const rpc = {
     machines: [{ id: "h1", name: "Mac Mini", connected: true }],
   }),
   archive_list: () => ({ archives: [] }),
+  execution_launch_read: () => ({
+    effective: projectPin,
+    place: { hostId: "h1", path: "/work/Section" },
+  }),
   execution_read: () => ({
     own: {},
     effective: projectPin,
@@ -104,7 +108,7 @@ it("opens a chat even when the pinned values cannot be read", async () => {
     {
       rpc: {
         ...rpc,
-        execution_read: () => {
+        execution_launch_read: () => {
           throw new Error("server is having a moment");
         },
       },
@@ -124,8 +128,8 @@ it("starts a section chat in a managed worktree when that is pinned", async () =
     {
       rpc: {
         ...rpc,
-        execution_read: () => ({
-          ...rpc.execution_read(),
+        execution_launch_read: () => ({
+          ...rpc.execution_launch_read(),
           effective: {
             ...projectPin,
             environment: {
@@ -178,12 +182,9 @@ it("starts a section chat on the pinned machine and that host's folder path", as
             { id: "h2", name: "OVH", connected: true },
           ],
         }),
-        execution_read: () => ({
-          ...rpc.execution_read(),
-          hosts: [
-            { id: "h1", name: "Mac Mini" },
-            { id: "h2", name: "OVH" },
-          ],
+        execution_launch_read: () => ({
+          ...rpc.execution_launch_read(),
+          place: { hostId: "h2", path: "/srv/Section" },
           effective: {
             ...projectPin,
             machine: {
@@ -234,17 +235,23 @@ it("starts a section chat in a managed worktree on the pinned machine", async ()
             { id: "h2", name: "OVH", connected: true },
           ],
         }),
-        execution_read: () => ({
-          ...rpc.execution_read(),
-          hosts: [
-            { id: "h1", name: "Mac Mini" },
-            { id: "h2", name: "OVH" },
-          ],
+        execution_launch_read: () => ({
+          ...rpc.execution_launch_read(),
+          place: { hostId: "h2", path: "/srv/Section" },
           effective: {
             ...projectPin,
+            model: {
+              ...projectPin.model,
+              model: "remote-model",
+              origin: { scope: "machine", folderId: null },
+            },
+            permissionMode: {
+              value: "full",
+              origin: { scope: "machine", folderId: null },
+            },
             environment: {
               value: "worktree",
-              origin: { scope: "project", folderId: null },
+              origin: { scope: "machine", folderId: null },
             },
             machine: {
               hostId: "h2",
@@ -258,6 +265,8 @@ it("starts a section chat in a managed worktree on the pinned machine", async ()
   const composer = await waitFor(() =>
     view.getByTestId("bb-new-thread-composer"),
   );
+  expect(composer.getAttribute("data-default-model")).toBe("remote-model");
+  expect(composer.getAttribute("data-default-permission-mode")).toBe("full");
   expect(JSON.parse(composer.getAttribute("data-default-environment")!)).toEqual(
     {
       type: "host",
@@ -278,8 +287,8 @@ it("starts a section chat on the home host when the pinned machine has no folder
     {
       rpc: {
         ...rpc,
-        execution_read: () => ({
-          ...rpc.execution_read(),
+        execution_launch_read: () => ({
+          ...rpc.execution_launch_read(),
           effective: {
             ...projectPin,
             machine: {
@@ -762,5 +771,105 @@ it("warns that BB's remembered provider cannot run and shows the project setting
     "chats started without an explicit provider will fail",
   );
   expect(view.queryByRole("button", { name: "Save to BB" })).toBeNull();
+  view.lifecycle.unmount();
+});
+
+const machineCard = (hostId: string) => ({
+  ...rpc.execution_read(),
+  own: {
+    providerId: "codex",
+    model: `model-${hostId}`,
+    permissionMode: "full",
+  },
+  inherited: {
+    ...projectPin,
+    machine: {
+      hostId: "global-host",
+      origin: { scope: "global", folderId: null },
+    },
+  },
+  hostId,
+  hosts: [],
+});
+
+it("routes both machine-card pickers to the selected host, ignoring the global pin", async () => {
+  const { ExecutionEditor } = await import("./execution-ui");
+  const view = renderSlot(
+    { id: "machine", component: ExecutionEditor },
+    { scope: { kind: "machine", hostId: "h2" } },
+    { rpc: { execution_read: () => machineCard("h2") } },
+  );
+  for (const id of ["bb-provider-model-picker", "bb-permission-mode-picker"])
+    expect((await view.findByTestId(id)).getAttribute("data-routing-id")).toBe(
+      "h2",
+    );
+  view.lifecycle.unmount();
+});
+
+it("cannot save another machine's draft when a previous machine read arrives late", async () => {
+  const { ExecutionEditor } = await import("./execution-ui");
+  const first = Promise.withResolvers<ReturnType<typeof machineCard>>();
+  const view = renderSlot(
+    { id: "machine", component: ExecutionEditor },
+    { scope: { kind: "machine", hostId: "h1" } },
+    {
+      rpc: {
+        execution_read: ({ scope }: { scope: { hostId: string } }) =>
+          scope.hostId === "h1" ? first.promise : machineCard(scope.hostId),
+        execution_save: rpc.execution_save,
+      },
+    },
+  );
+  expect(view.queryByRole("button", { name: "Save" })).toBeNull();
+  view.lifecycle.rerender(
+    <ExecutionEditor scope={{ kind: "machine", hostId: "h2" }} />,
+  );
+  await view.findByTestId("bb-provider-model-picker");
+  await act(async () => first.resolve(machineCard("h1")));
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(
+      view.inspection.rpcCalls.find((c) => c.method === "execution_save")
+        ?.input,
+    ).toEqual({
+      scope: { kind: "machine", hostId: "h2" },
+      value: { providerId: "codex", model: "model-h2", permissionMode: "full" },
+    });
+  });
+  view.lifecycle.unmount();
+});
+
+it("does not reload an old machine or carry its save status to a new card", async () => {
+  const { ExecutionEditor } = await import("./execution-ui");
+  const pending = Promise.withResolvers<{ ok: boolean }>();
+  const view = renderSlot(
+    { id: "machine", component: ExecutionEditor },
+    { scope: { kind: "machine", hostId: "h1" } },
+    {
+      rpc: {
+        execution_read: ({ scope }: { scope: { hostId: string } }) =>
+          machineCard(scope.hostId),
+        execution_save: () => pending.promise,
+      },
+    },
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Save" }));
+  view.lifecycle.rerender(
+    <ExecutionEditor scope={{ kind: "machine", hostId: "h2" }} />,
+  );
+  expect(
+    (await view.findByRole<HTMLButtonElement>("button", { name: "Save" }))
+      .disabled,
+  ).toBe(false);
+  await act(async () => pending.resolve({ ok: true }));
+  expect(view.queryByRole("button", { name: "Saved" })).toBeNull();
+  expect(
+    view.inspection.rpcCalls
+      .filter((c) => c.method === "execution_read")
+      .map((c) => c.input),
+  ).toEqual([
+    { scope: { kind: "machine", hostId: "h1" } },
+    { scope: { kind: "machine", hostId: "h2" } },
+  ]);
   view.lifecycle.unmount();
 });

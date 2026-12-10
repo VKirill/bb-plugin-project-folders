@@ -683,6 +683,184 @@ async function twoHosts() {
   return h;
 }
 
+describe("defaults from the launch destination", () => {
+  async function setupDefaults() {
+    const h = await twoHosts();
+    const rpc = call(h);
+    const save = (scope: unknown, value: unknown) =>
+      rpc("execution_save", { scope, value });
+    const read = (folderId: string | null, hostId?: string) =>
+      rpc("execution_launch_read", {
+        projectId: "p1",
+        folderId,
+        ...(hostId ? { hostId } : {}),
+      });
+    const home = {
+      providerId: "codex",
+      model: "home-model",
+      permissionMode: "accept-edits",
+      environmentMode: "folder",
+    };
+    const remote = {
+      providerId: "claude-code",
+      model: "remote-model",
+      reasoningLevel: "high",
+      serviceTier: "fast",
+      permissionMode: "full",
+      environmentMode: "worktree",
+    };
+    await save({ kind: "machine", hostId: "h1" }, home);
+    // A machine row must not redirect the launch, even if it has a hostId.
+    await save({ kind: "machine", hostId: "h2" }, { ...remote, hostId: "h1" });
+    return { h, rpc, save, read };
+  }
+
+  const machineOrigin = { scope: "machine", folderId: null };
+  const expectedRemote = {
+    model: {
+      providerId: "claude-code",
+      model: "remote-model",
+      reasoningLevel: "high",
+      serviceTier: "fast",
+      origin: machineOrigin,
+    },
+    permissionMode: { value: "full", origin: machineOrigin },
+    environment: { value: "worktree", origin: machineOrigin },
+  };
+  const expectedHome = {
+    model: { model: "home-model", origin: machineOrigin },
+    permissionMode: { value: "accept-edits", origin: machineOrigin },
+    environment: { value: "folder", origin: machineOrigin },
+  };
+
+  it("uses the chosen or valid pinned root copy before reading its defaults", async () => {
+    const { h, read, save } = await setupDefaults();
+    try {
+      expect(await read(null)).toMatchObject({
+        place: { hostId: "h1", path: "/work" },
+        effective: { ...expectedHome, machine: null },
+      });
+      expect(await read(null, "h2")).toMatchObject({
+        place: { hostId: "h2", path: "/srv" },
+        effective: { ...expectedRemote, machine: null },
+      });
+      await save({ kind: "global" }, { hostId: "h2" });
+      expect(await read(null, "h1")).toMatchObject({
+        place: { hostId: "h2", path: "/srv" },
+        effective: expectedRemote,
+      });
+      await save({ kind: "global" }, { hostId: "missing" });
+      expect(await read(null, "h2")).toMatchObject({
+        place: { hostId: "h2", path: "/srv" },
+        effective: expectedRemote,
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("does not use a pinned machine's defaults if the section has no copy there", async () => {
+    const { h, rpc, read, save } = await setupDefaults();
+    try {
+      const id = await section(h, "Review");
+      await save({ kind: "project", projectId: "p1" }, { hostId: "h2" });
+      expect(await read(id)).toMatchObject({
+        place: { hostId: "h1", path: "/work/Review" },
+        effective: expectedHome,
+      });
+      await rpc("section_path_set", {
+        folderId: id,
+        hostId: "h2",
+        path: "/srv/Review",
+      });
+      expect(await read(id)).toMatchObject({
+        place: { hostId: "h2", path: "/srv/Review" },
+        effective: expectedRemote,
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("resolves group defaults against its anchor copy while keeping group and ancestor pins", async () => {
+    const { h, rpc, read, save } = await setupDefaults();
+    try {
+      const anchor = await section(h, "Review");
+      const { id: group } = (await rpc("group_create", {
+        projectId: "p1",
+        folderId: anchor,
+        name: "Group",
+      })) as { id: string };
+      const { id: rootGroup } = (await rpc("group_create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Root group",
+      })) as { id: string };
+      await rpc("section_path_set", {
+        folderId: anchor,
+        hostId: "h2",
+        path: "/srv/Review",
+      });
+      await save(
+        { kind: "folder", projectId: "p1", folderId: anchor },
+        { environmentMode: "folder" },
+      );
+      await save(
+        { kind: "folder", projectId: "p1", folderId: group },
+        { hostId: "h2", permissionMode: "auto" },
+      );
+      expect(await read(group, "h1")).toMatchObject({
+        place: { hostId: "h2", path: "/srv/Review" },
+        effective: {
+          model: expectedRemote.model,
+          permissionMode: {
+            value: "auto",
+            origin: { scope: "folder", folderId: group },
+          },
+          environment: {
+            value: "folder",
+            origin: { scope: "folder", folderId: anchor },
+          },
+        },
+      });
+      expect(await read(rootGroup, "h2")).toMatchObject({
+        place: { hostId: "h2", path: "/srv" },
+        effective: expectedRemote,
+      });
+
+      // The submitted composer selection remains authoritative after seeding.
+      stubSpawn(h);
+      const request = spawnRequest();
+      await rpc("spawn", {
+        projectId: "p1",
+        folderId: group,
+        hostId: "h2",
+        request: {
+          ...request,
+          environment: {
+            type: "provider",
+            environmentProviderId: "project-checkout",
+            machine: { type: "existing", hostId: "h2" },
+          },
+        },
+      });
+      expect(
+        h.harness.inspection.sdk.callsTo("threads.spawn")[0]?.[0],
+      ).toMatchObject({
+        model: request.model,
+        permissionMode: request.permissionMode,
+        environment: {
+          type: "provider",
+          machine: { type: "existing", hostId: "h2" },
+          inputs: { path: "/srv/Review" },
+        },
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+});
+
 describe("pinned machine", () => {
   it("lists only machines where the place has a folder, and all hosts globally", async () => {
     const h = await twoHosts();
@@ -781,6 +959,7 @@ describe("pinned machine", () => {
       await call(h)("spawn", {
         projectId: "p1",
         folderId: id,
+        hostId: "h2",
         request: {
           ...spawnRequest(),
           environment: {

@@ -28,7 +28,6 @@ import {
 import { direction, t, useLanguage } from "./i18n";
 import {
   managedWorktreeEnvironment,
-  placeOnHost,
   selectionFromExecution,
 } from "./execution";
 import {
@@ -259,33 +258,23 @@ export function SectionComposerAction() {
       : options.length === 0
         ? t("У проекта нет разделов")
         : "";
-  const choose = async (folder: Folder) => {
+  const choose = async (folder: Folder, selectedHostId: string) => {
     if (!projectId) return;
     setBusy(true);
     setError("");
     try {
-      let hostId = folder.hostId;
+      let hostId = selectedHostId;
       let worktree = false;
       let execution: ReturnType<typeof selectionFromExecution> = {};
       try {
-        const read = await rpc.call("execution_read", {
-          scope: {
-            kind: "folder" as const,
-            projectId,
-            folderId: folder.id,
-          },
+        const read = await rpc.call("execution_launch_read", {
+          projectId,
+          folderId: folder.id,
+          hostId: selectedHostId,
         });
+        hostId = read.place.hostId;
         worktree = read.effective.environment?.value === "worktree";
         execution = selectionFromExecution(read.effective);
-        const copies =
-          folder.paths && folder.paths.length > 0
-            ? folder.paths
-            : [{ hostId: folder.hostId, path: folder.path }];
-        hostId = placeOnHost(
-          read.effective.machine?.hostId,
-          { hostId: folder.hostId, path: folder.path },
-          copies,
-        ).hostId;
       } catch {
         worktree = false;
         execution = {};
@@ -352,11 +341,11 @@ export function SectionComposerAction() {
         collisionPadding={8}
         className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
       >
-        {options.map(({ folder, depth, many }) => (
+        {options.map(({ folder, depth, hostId, many }) => (
           <DropdownMenuItem
-            key={folder.id}
+            key={`${folder.id}:${hostId}`}
             style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
-            onSelect={() => void choose(folder)}
+            onSelect={() => void choose(folder, hostId)}
           >
             <Icon name="Folder" />
             {folder.name}

@@ -8,6 +8,11 @@ import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import {
+  machineExecutionHandlers,
+  machineExecutionRpc,
+  makeMachineExecution,
+} from "./src/modules/machine-execution/server";
+import {
   GIT_WORKTREE_PROVIDER_ID,
   worktreeMatchesFolder,
 } from "./src/modules/section-spawn";
@@ -113,7 +118,6 @@ import {
   resolveExecution,
   type AgentCatalog,
   type Execution,
-  type ExecutionLayer,
 } from "./execution";
 import {
   bbDefaultsSchema,
@@ -239,6 +243,7 @@ export const sectionsContract = defineRpcContract({
 });
 export const rpcContract = defineRpcContract({
   ...workingFolderRpc,
+  ...machineExecutionRpc,
   thread_move: {
     input: targetSchema.extend({ threadId: z.string().min(1) }),
     output: z.object({
@@ -1356,48 +1361,15 @@ export default async function plugin(bb: BbPluginApi) {
         "INSERT INTO execution_defaults (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
       ).run(key, JSON.stringify(clean));
   };
-  /**
-   * The places a new chat here inherits from, nearest first: the section, its
-   * ancestors, the project, then the plugin-wide default. `skipOwn` leaves the
-   * section itself out, which is what shows a place what it would inherit.
-   */
-  const executionLayers = (
-    f: Folder | null,
-    projectId: string,
-    skipOwn = false,
-    hostId?: string | null,
-  ): ExecutionLayer[] => {
-    const layers: ExecutionLayer[] = [];
-    let cur: Folder | undefined = f ?? undefined;
-    const visited = new Set<string>();
-    while (cur && !visited.has(cur.id)) {
-      visited.add(cur.id);
-      if (!(skipOwn && cur === f))
-        layers.push({
-          origin: { scope: "folder", folderId: cur.id },
-          value: executionAt(`f:${cur.id}`),
-        });
-      cur = cur.parentId
-        ? (folders().find((x) => x.id === cur!.parentId) as Folder | undefined)
-        : undefined;
-    }
-    if (!(skipOwn && f === null))
-      layers.push({
-        origin: { scope: "project", folderId: null },
-        value: executionAt(`p:${projectId}`),
-      });
-    const effectiveHost = hostId ?? f?.hostId ?? null;
-    if (effectiveHost)
-      layers.push({
-        origin: { scope: "machine", folderId: null },
-        value: executionAt(`m:${effectiveHost}`),
-      });
-    layers.push({
-      origin: { scope: "global", folderId: null },
-      value: executionAt("g"),
-    });
-    return layers;
-  };
+  const machineExecution = makeMachineExecution<Folder>({
+    executionAt,
+    folders,
+    roots,
+    target,
+    folderAnchor,
+    bindFolder,
+  });
+  const { executionLayers } = machineExecution;
   const effectiveExecution = (
     f: Folder | null,
     projectId: string,
@@ -2487,6 +2459,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
+    ...machineExecutionHandlers(machineExecution),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
     }),
@@ -3788,21 +3761,8 @@ export default async function plugin(bb: BbPluginApi) {
       }
       return { updated, unchanged, failed, error };
     },
-    spawn: async (input) => {
-      // A chat filed under a group runs where it would without the group:
-      // the nearest section above it, else the project root.
-      const node = await target(input, { allowGroup: true });
-      const grouped = isGroup(node);
-      const anchor = grouped ? folderAnchor(node) : null;
-      const sectionId = grouped ? (anchor?.id ?? null) : input.folderId;
-      let f = grouped
-        ? (anchor ?? (await target({ ...input, folderId: null })))
-        : node;
-      if (input.request.projectId !== f.projectId)
-        throw userError("srv_composer_project_mismatch");
-      const req = input.request as NewThreadRequest;
-      // The composer may point at another device. A project root exists on
-      // every copy, so follow the choice instead of refusing it.
+    spawn: async ({ request, ...input }) => {
+      const req = request as NewThreadRequest;
       const picked =
         req.environment.type === "provider" &&
         req.environment.machine?.type === "existing"
@@ -3810,21 +3770,8 @@ export default async function plugin(bb: BbPluginApi) {
           : req.environment.type === "host"
             ? req.environment.hostId
             : undefined;
-      const pinnedHost = effectiveExecution(
-        sectionId ? f : null,
-        f.projectId,
-      ).machine?.hostId;
-      if (sectionId && picked && picked !== f.hostId) {
-        const bound = bindFolder(f, picked);
-        if (bound) f = bound;
-        else if (picked !== pinnedHost)
-          throw userError("srv_section_no_folder_selected", { section: f.name });
-      } else if (!sectionId && picked && picked !== f.hostId) {
-        const copy = (await roots()).find(
-          (r) => r.projectId === f.projectId && r.hostId === picked,
-        );
-        if (copy) f = copy;
-      }
+      const { folder: f, grouped, sectionId, pinnedHost } =
+        await machineExecution.spawnPlace(input, req.projectId, picked);
       const managedWorktree =
         req.environment.type === "host" &&
         req.environment.workspace.type === "managed-worktree"

@@ -121,11 +121,21 @@ export const hasEnvironmentPin = (value: Execution) =>
 /** True when this place pins the machine a new chat starts on. */
 export const hasMachinePin = (value: Execution) => !!value.hostId;
 
+/** Resolve the host pin independently from the defaults that depend on it. */
+export function resolveMachinePin(
+  layers: readonly ExecutionLayer[],
+): ResolvedExecution["machine"] {
+  for (const { origin, value: { hostId } } of layers)
+    if (hostId) return { hostId, origin };
+  return null;
+}
+
 /**
  * Nearest place wins, one group at a time. The groups travel apart, so a
  * section can pin the agent alone and still take the model from its
  * project. Layers arrive nearest first: the section, its ancestors, the
- * project, then the plugin-wide default.
+ * project, the launch machine, then the plugin-wide default. The caller
+ * selects a real destination before adding its machine layer.
  */
 export function resolveExecution(
   layers: readonly ExecutionLayer[],
@@ -134,7 +144,7 @@ export function resolveExecution(
     model: null,
     permissionMode: null,
     environment: null,
-    machine: null,
+    machine: resolveMachinePin(layers),
     agent: null,
   };
   for (const { origin, value } of layers) {
@@ -150,8 +160,6 @@ export function resolveExecution(
       resolved.permissionMode = { value: value.permissionMode, origin };
     if (!resolved.environment && hasEnvironmentPin(value))
       resolved.environment = { value: value.environmentMode!, origin };
-    if (!resolved.machine && hasMachinePin(value))
-      resolved.machine = { hostId: value.hostId!, origin };
     if (!resolved.agent && hasAgentPin(value))
       resolved.agent = {
         mode: value.agentMode!,
