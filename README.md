@@ -10,6 +10,8 @@ bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
 
 In BB, choose Projects & Sections as the sidebar thread list if it is not selected automatically. Open the management page to create a project.
 
+To see each project copy under its device, turn on **Chat list → Tree view → Group projects by machine**. The **Machines** section lets you link project copies and set each device’s appearance, chat sorting and limits, starting folder, and launch defaults. New chats inherit device defaults from the machine that will run them.
+
 Chats started from a project or section preserve the session options and service tier selected in BB’s native composer. Session-option controls depend on the BB version and provider; older BB versions can continue creating chats without them.
 
 When a section starts a chat in a new Git worktree, BB uses an isolated copy of the project and the chat still appears in the section. In folder mode, the chat works in the section folder.

@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "type": "module",
   "engines": {
     "bb": ">=0.43.0",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB chats into sections, start in folders or Git worktrees, link repositories, and manage per-section rules and archives.",
+    "description": "Group BB projects by device, organize chats into sections, and manage launch defaults, worktrees, rules, and archives.",
     "branding": {
       "icon": "Folder"
     },

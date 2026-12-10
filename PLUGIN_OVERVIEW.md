@@ -24,7 +24,7 @@ Archive a section with nested sections, files and chats into a hidden folder ins
 
 ## Devices and moves
 
-Keep one project on several connected machines and switch between them with device tabs. A section can have its own folder on each device, and several sections may share one path. Move a project or section folder, or re-link a section renamed outside BB; the old path stays as a link so existing chats keep working. Moves work within one device and disk volume. A chat moved into a section on its own device switches its working folder itself in one turn.
+Group project copies by device in the sidebar. Set each device’s look, chat sorting and limits, starting folder, and launch defaults. A section can have its own folder on each device. Move or re-link folders on the same device and volume with a link at the old path. A chat moved into a section on its own device changes its working folder in one turn.
 
 ## Settings
 

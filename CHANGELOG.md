@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- Optionally group the sidebar by device and set per-device appearance, chat sorting and limits, starting folders, and launch defaults. New chats use the settings of the device that will run them. New groups stay on the selected project copy. Thanks to @metallalhemist ([#31](https://github.com/VKirill/bb-plugin-project-folders/pull/31)).
+
 ## 0.12.1
 
 - Fix new chats from a section when a Git worktree is selected. BB creates a project worktree on the section’s device and files the chat under the section. An existing worktree must match the section’s folder, and worktree chats cannot start during a pending section archive. Thanks to @tikhomirov ([#30](https://github.com/VKirill/bb-plugin-project-folders/pull/30)).
