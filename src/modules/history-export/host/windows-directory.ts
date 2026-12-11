@@ -92,10 +92,12 @@ public static class ArchiveAt {
         var dir = CreateFileW(root,DirAccess,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
         try {
             if (dir.IsInvalid || Id(dir,true) != rootId) throw new IOException("invalid");
-            foreach (string part in parts) {
-                var child = Child(dir,part,true,op == "pin" ? 3u : 1u,DirAccess,7u);
-                dir.Dispose(); dir=child;
-                Id(dir,true);
+            if (parts != null) {
+                foreach (string part in parts) {
+                    var child = Child(dir,part,true,op == "pin" ? 3u : 1u,DirAccess,7u);
+                    dir.Dispose(); dir=child;
+                    Id(dir,true);
+                }
             }
             if (op == "pin") return Id(dir,true);
             if (Id(dir,true) != dirId) throw new IOException("invalid");
@@ -128,13 +130,15 @@ public static class ArchiveAt {
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     if ($line -eq '') { continue }
+    $id = ''
     try {
         $r = $line | ConvertFrom-Json
+        $id = [string]$r.id
         $out = [ArchiveAt]::Run([string]$r.op,[string]$r.root,[string]$r.rootId,[string[]]$r.parts,[string]$r.dirId,[string]$r.temp,[string]$r.tempId,[string]$r.target,[string]$r.b64,[bool]$r.final,[bool]$r.replace)
-        [Console]::Out.WriteLine("OK:$out")
+        [Console]::Out.WriteLine('OK:' + $id + ':' + $out)
     } catch {
-        if ($_.Exception.GetBaseException().Message -eq 'occupied') { [Console]::Out.WriteLine("ERR:12") }
-        else { [Console]::Out.WriteLine("ERR:11") }
+        if ($_.Exception.GetBaseException().Message -eq 'occupied') { [Console]::Out.WriteLine('ERR:' + $id + ':12') }
+        else { [Console]::Out.WriteLine('ERR:' + $id + ':11') }
     }
     [Console]::Out.Flush()
 }
@@ -161,61 +165,92 @@ export type WindowsChunkOp =
     };
 
 const WORKER_IDLE_MS = 30_000;
-const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 45_000;
+
+// Supervise the OS child process with real wall-clock timers even if callers
+// or tests virtualize global timers for application-level queues.
+const realSetTimeout = globalThis.setTimeout.bind(globalThis);
+const realClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
 interface PendingRequest {
+  id: number;
   resolve: (value: { dev: bigint; ino: bigint }) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   final?: boolean;
 }
 
-let worker: ChildProcessByStdio<Writable, Readable, null> | null = null;
-let stdoutBuffer = "";
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
-let inflight: PendingRequest | null = null;
+interface WorkerState {
+  child: ChildProcessByStdio<Writable, Readable, null>;
+  stdoutBuffer: string;
+  inflight: PendingRequest | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  stopped: boolean;
+}
+
+let activeWorker: WorkerState | null = null;
+let nextRequestId = 0;
 let queue: Promise<void> = Promise.resolve();
 
-function stopWorker(): void {
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
-  const child = worker;
-  worker = null;
-  stdoutBuffer = "";
-  if (child) {
-    try {
-      child.stdin.end();
-    } catch {}
-    try {
-      child.kill();
-    } catch {}
-  }
+function setWorkerReferenced(
+  child: ChildProcessByStdio<Writable, Readable, null>,
+  referenced: boolean,
+): void {
+  const method = referenced ? "ref" : "unref";
+  child[method]();
+  (child.stdout as unknown as { ref?: () => void; unref?: () => void })[method]?.();
+  (child.stdin as unknown as { ref?: () => void; unref?: () => void })[method]?.();
 }
 
-function scheduleIdleStop(): void {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    if (!inflight) stopWorker();
+function stopWorker(target?: WorkerState | null): void {
+  const state = target ?? activeWorker;
+  if (!state || state.stopped) return;
+  state.stopped = true;
+  if (activeWorker === state) {
+    activeWorker = null;
+  }
+  if (state.idleTimer) {
+    realClearTimeout(state.idleTimer);
+    state.idleTimer = null;
+  }
+  state.stdoutBuffer = "";
+  try {
+    state.child.stdin.end();
+  } catch {}
+  try {
+    state.child.kill();
+  } catch {}
+}
+
+function scheduleIdleStop(state: WorkerState): void {
+  if (state.stopped) return;
+  if (state.idleTimer) realClearTimeout(state.idleTimer);
+  setWorkerReferenced(state.child, false);
+  state.idleTimer = realSetTimeout(() => {
+    state.idleTimer = null;
+    if (!state.inflight) stopWorker(state);
   }, WORKER_IDLE_MS);
-  idleTimer.unref?.();
+  state.idleTimer.unref?.();
 }
 
-function failInflight(error: Error): void {
-  const current = inflight;
+function failInflight(state: WorkerState, error: Error): void {
+  const current = state.inflight;
   if (!current) return;
-  inflight = null;
-  clearTimeout(current.timer);
+  state.inflight = null;
+  realClearTimeout(current.timer);
   current.reject(error);
 }
 
-function ensureWorker(): ChildProcessByStdio<Writable, Readable, null> {
-  if (worker && !worker.killed && worker.exitCode === null) {
-    return worker;
+function ensureWorker(): WorkerState {
+  if (
+    activeWorker &&
+    !activeWorker.stopped &&
+    !activeWorker.child.killed &&
+    activeWorker.child.exitCode === null
+  ) {
+    return activeWorker;
   }
-  stopWorker();
+  stopWorker(activeWorker);
   const shell = path.join(
     process.env.SystemRoot ?? "C:\\Windows",
     "System32/WindowsPowerShell/v1.0/powershell.exe",
@@ -231,68 +266,88 @@ function ensureWorker(): ChildProcessByStdio<Writable, Readable, null> {
     ],
     { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] },
   );
-  // Unref worker handles so an idle helper never blocks process shutdown.
-  child.unref();
-  (child.stdout as unknown as { unref?: () => void }).unref?.();
-  (child.stdin as unknown as { unref?: () => void }).unref?.();
+
+  const state: WorkerState = {
+    child,
+    stdoutBuffer: "",
+    inflight: null,
+    idleTimer: null,
+    stopped: false,
+  };
+  setWorkerReferenced(child, false);
 
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-    stdoutBuffer += chunk;
-    let newline = stdoutBuffer.indexOf("\n");
+    if (state.stopped) return;
+    state.stdoutBuffer += chunk;
+    let newline = state.stdoutBuffer.indexOf("\n");
     while (newline !== -1) {
-      const line = stdoutBuffer.slice(0, newline).replace(/\r$/, "").trim();
-      stdoutBuffer = stdoutBuffer.slice(newline + 1);
-      newline = stdoutBuffer.indexOf("\n");
+      const line = state.stdoutBuffer.slice(0, newline).replace(/\r$/, "").trim();
+      state.stdoutBuffer = state.stdoutBuffer.slice(newline + 1);
+      newline = state.stdoutBuffer.indexOf("\n");
       if (!line) continue;
-      const current = inflight;
+      const current = state.inflight;
       if (!current) continue;
-      inflight = null;
-      clearTimeout(current.timer);
+      state.inflight = null;
+      realClearTimeout(current.timer);
       if (process.env.LOG_LEVEL === "debug") {
         console.debug("history-export:windows-at", {
           final: current.final,
           line: line.startsWith("OK:") ? "OK" : line,
         });
       }
-      const okMatch = /^OK:(\d+):(\d+)$/.exec(line);
-      if (okMatch) {
+      const okMatch = /^OK:(\d+):(\d+):(\d+)$/.exec(line);
+      if (okMatch && Number(okMatch[1]) === current.id) {
+        scheduleIdleStop(state);
         current.resolve({
-          dev: BigInt(okMatch[1]!),
-          ino: BigInt(okMatch[2]!),
+          dev: BigInt(okMatch[2]!),
+          ino: BigInt(okMatch[3]!),
         });
-      } else if (line === "ERR:12") {
-        current.reject(userError("srv_export_target_occupied"));
-      } else {
-        current.reject(userError("srv_export_file_invalid"));
+        continue;
       }
-      scheduleIdleStop();
+      const errMatch = /^ERR:(\d+):(\d+)$/.exec(line);
+      if (errMatch && Number(errMatch[1]) === current.id) {
+        scheduleIdleStop(state);
+        current.reject(
+          userError(
+            errMatch[2] === "12"
+              ? "srv_export_target_occupied"
+              : "srv_export_file_invalid",
+          ),
+        );
+        continue;
+      }
+      // Out-of-sync or malformed protocol line: tear down this worker instance.
+      stopWorker(state);
+      current.reject(userError("srv_export_chunk_failed"));
     }
   });
 
   child.stdin.on("error", () => {
-    if (worker === child) stopWorker();
-    failInflight(userError("srv_export_chunk_failed"));
+    stopWorker(state);
+    failInflight(state, userError("srv_export_chunk_failed"));
   });
   child.on("error", () => {
-    if (worker === child) stopWorker();
-    failInflight(userError("srv_export_chunk_failed"));
+    stopWorker(state);
+    failInflight(state, userError("srv_export_chunk_failed"));
   });
   child.on("close", () => {
-    if (worker === child) stopWorker();
-    failInflight(userError("srv_export_file_invalid"));
+    stopWorker(state);
+    failInflight(state, userError("srv_export_file_invalid"));
   });
 
-  worker = child;
-  return child;
+  activeWorker = state;
+  return state;
 }
 
 export async function windowsAt(
   root: WindowsRoot,
   chunk?: WindowsChunkOp,
 ): Promise<{ dev: bigint; ino: bigint }> {
+  const id = ++nextRequestId;
   const payload = chunk
     ? chunk.op === "discard"
       ? {
+          id,
           op: "discard",
           ...root,
           dirId: chunk.dirId,
@@ -304,6 +359,7 @@ export async function windowsAt(
           replace: false,
         }
       : {
+          id,
           op: "write",
           ...root,
           dirId: chunk.dirId,
@@ -315,6 +371,7 @@ export async function windowsAt(
           replace: chunk.replace,
         }
     : {
+        id,
         op: "pin",
         ...root,
         dirId: "",
@@ -327,29 +384,30 @@ export async function windowsAt(
       };
 
   const run = async (): Promise<{ dev: bigint; ino: bigint }> => {
-    if (idleTimer) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
+    const state = ensureWorker();
+    if (state.idleTimer) {
+      realClearTimeout(state.idleTimer);
+      state.idleTimer = null;
     }
-    const child = ensureWorker();
+    setWorkerReferenced(state.child, true);
     return await new Promise<{ dev: bigint; ino: bigint }>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (inflight?.timer === timer) {
-          stopWorker();
-          failInflight(userError("srv_export_chunk_failed"));
+      const timer = realSetTimeout(() => {
+        if (state.inflight?.timer === timer) {
+          stopWorker(state);
+          failInflight(state, userError("srv_export_chunk_failed"));
         }
       }, REQUEST_TIMEOUT_MS);
-      timer.unref?.();
-      inflight = {
+      state.inflight = {
+        id,
         resolve,
         reject,
         timer,
         final: payload.final,
       };
-      child.stdin.write(`${JSON.stringify(payload)}\n`, (err) => {
-        if (err && inflight?.timer === timer) {
-          stopWorker();
-          failInflight(userError("srv_export_chunk_failed"));
+      state.child.stdin.write(`${JSON.stringify(payload)}\n`, (err) => {
+        if (err && state.inflight?.timer === timer) {
+          stopWorker(state);
+          failInflight(state, userError("srv_export_chunk_failed"));
         }
       });
     });

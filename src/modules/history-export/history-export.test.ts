@@ -210,7 +210,7 @@ describe("writeFileChunk path & symlink safety", () => {
       chunkIndex: 0, dataBase64: "", final: true,
     })).rejects.toThrow();
     expect(await readFile(temp, "utf8")).toBe("retain");
-  });
+  }, 30_000);
 
   it("publishes only one of two uploads competing for a new name", async () => {
     const directory = await makeTempDir("pf-export-publish-");
@@ -234,7 +234,7 @@ describe("writeFileChunk path & symlink safety", () => {
   it.each(["expiry", "abort"])("leaves a replacement file intact on %s", async (reason) => {
     const directory = await makeTempDir("pf-export-expiry-");
     const input = {
-      rootDirectory: directory, directory, fileName: "chat.bb-thread", uploadId: "upload_expiry",
+      rootDirectory: directory, directory, fileName: "chat.bb-thread", uploadId: `upload_expiry_${reason}`,
       chunkIndex: 0, dataBase64: "", final: false,
     };
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
