@@ -84,6 +84,7 @@ export type ChatThread = {
   updatedAt?: number;
   lastReadAt?: number | null;
   latestAttentionAt?: number;
+  experimental_statusChangedAt?: number;
   indicator?: string;
   hasPendingInteraction?: boolean;
   isUnread?: boolean;
@@ -187,6 +188,7 @@ export function visibleChats<T extends ChatThread>(
 export function getThreadActivity(thread: {
   updatedAt?: number;
   latestAttentionAt?: number;
+  experimental_statusChangedAt?: number;
   createdAt?: number;
   lastReadAt?: number | null;
 }): number {
@@ -202,6 +204,7 @@ export function getThreadActivity(thread: {
   return Math.max(
     effectiveUpdatedAt,
     thread.latestAttentionAt ?? 0,
+    thread.experimental_statusChangedAt ?? 0,
     thread.createdAt ?? 0,
   );
 }

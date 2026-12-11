@@ -55,6 +55,63 @@ describe("isStale", () => {
   it("keeps a chat with recent activity", () => {
     expect(isStale(thread({ updatedAt: NOW - 2 * DAY }), on, NOW)).toBe(false);
     expect(isStale(thread({ latestAttentionAt: NOW - DAY }), on, NOW)).toBe(false);
+    expect(isStale(thread({ statusChangedAt: NOW - DAY }), on, NOW)).toBe(false);
+  });
+  it("ignores updatedAt bumped merely by opening or marking a chat read", () => {
+    // BB bumps updatedAt = lastReadAt = Date.now() on open / Mark all read.
+    expect(
+      isStale(
+        thread({
+          createdAt: NOW - 40 * DAY,
+          latestAttentionAt: NOW - 25 * DAY,
+          statusChangedAt: NOW - 25 * DAY,
+          updatedAt: NOW - 60_000,
+          lastReadAt: NOW - 60_000,
+        }),
+        on,
+        NOW,
+      ),
+    ).toBe(true);
+    // Within the 2-second read-recency window still counts as read-only.
+    expect(
+      isStale(
+        thread({
+          createdAt: NOW - 40 * DAY,
+          latestAttentionAt: NOW - 25 * DAY,
+          updatedAt: NOW - 60_000,
+          lastReadAt: NOW - 61_500,
+        }),
+        on,
+        NOW,
+      ),
+    ).toBe(true);
+    // Genuine new activity after an older read keeps the chat active.
+    expect(
+      isStale(
+        thread({
+          createdAt: NOW - 40 * DAY,
+          latestAttentionAt: NOW - 25 * DAY,
+          updatedAt: NOW - DAY,
+          lastReadAt: NOW - 10 * DAY,
+        }),
+        on,
+        NOW,
+      ),
+    ).toBe(false);
+    // A brand-new turn that bumped both updatedAt/lastReadAt and statusChangedAt stays active.
+    expect(
+      isStale(
+        thread({
+          createdAt: NOW - 40 * DAY,
+          latestAttentionAt: NOW - 25 * DAY,
+          statusChangedAt: NOW - 60_000,
+          updatedAt: NOW - 60_000,
+          lastReadAt: NOW - 60_000,
+        }),
+        on,
+        NOW,
+      ),
+    ).toBe(false);
   });
   it("never touches pinned, nested, busy or waiting chats", () => {
     expect(isStale(thread({ pinnedAt: 1 }), on, NOW)).toBe(false);

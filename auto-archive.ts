@@ -39,7 +39,9 @@ export interface AutoArchiveThread {
   status: string;
   createdAt?: number;
   updatedAt: number;
+  lastReadAt?: number | null;
   latestAttentionAt?: number;
+  statusChangedAt?: number;
   hasPendingInteraction?: boolean;
   queuedWork?: string;
   activity?: Record<string, number>;
@@ -75,11 +77,23 @@ const PAGE = 200;
 const SWEEP_MS = 60 * 60 * 1000;
 const QUIET = new Set(["idle", "error"]);
 
-/** Last moment anything happened in the chat. */
+/**
+ * Last moment anything real happened in the chat.
+ *
+ * BB sets `updatedAt = lastReadAt = Date.now()` whenever a chat is opened or
+ * marked read («Mark all read»). Ignore `updatedAt` when it only reflects a
+ * read timestamp (within 2 s of `lastReadAt`), matching `chat-list.ts`.
+ */
 export function lastActivityAt(thread: AutoArchiveThread): number {
+  const isOnlyRead =
+    Boolean(thread.updatedAt) &&
+    Boolean(thread.lastReadAt) &&
+    Math.abs(thread.updatedAt - thread.lastReadAt!) < 2000;
+  const effectiveUpdatedAt = isOnlyRead ? 0 : thread.updatedAt || 0;
   return Math.max(
-    thread.updatedAt || 0,
+    effectiveUpdatedAt,
     thread.latestAttentionAt || 0,
+    thread.statusChangedAt || 0,
     thread.createdAt || 0,
   );
 }

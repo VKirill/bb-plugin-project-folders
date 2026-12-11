@@ -2897,3 +2897,244 @@
   > [role="menu"]:has([data-radix-popper-content-wrapper]) {
   overflow: visible !important;
 }
+
+/* Opt-in sidebar view switcher (Tree / Machines / Chats). */
+.pf-view-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  margin-bottom: 8px;
+  border-radius: var(--pk-radius-control, 8px);
+  border: 1px solid var(--pk-border, var(--border));
+  background: color-mix(in srgb, var(--muted-foreground) 8%, transparent);
+}
+.pf-tree .pf-view-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 0;
+  min-block-size: 28px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: calc(var(--pk-radius-control, 8px) - 2px);
+  background: transparent;
+  color: var(--pk-muted, var(--muted-foreground));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+}
+.pf-tree .pf-view-switcher-btn:hover {
+  color: var(--pk-text, var(--foreground));
+  background: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.pf-tree .pf-view-switcher-btn.pf-view-switcher-active {
+  background: var(--pk-surface, var(--background));
+  color: var(--pk-text, var(--foreground));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+.pf-tree .pf-view-switcher-btn:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: -2px;
+}
+.pf-view-switcher-btn svg,
+.pf-view-switcher-btn [data-icon-root] {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.pf-view-switcher-label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-recent-chats {
+  min-width: 0;
+}
+.pf-recent-empty {
+  margin: 12px 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.pf-show-more-sections {
+  margin-bottom: 4px;
+}
+@media (pointer: coarse) {
+  .pf-tree .pf-view-switcher-btn {
+    min-block-size: 36px;
+  }
+}
+
+/* Native «Needs attention» navPanel (with BB host-rendered numeric badge). */
+.pf-attention-panel {
+  max-width: 820px;
+}
+.pf-attention-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.pf-attention-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.pf-attention-title-wrap h1 {
+  margin: 0;
+}
+.pf-attention-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pf-attention-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pf-attention-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-block-size: 52px;
+  padding: 10px 14px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: var(--pk-radius-control, 10px);
+  background: var(--pk-surface, var(--card, var(--background)));
+  color: var(--pk-text, var(--foreground));
+  text-decoration: none;
+  text-align: start;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.pf-attention-row:hover {
+  background: var(--accent);
+}
+.pf-attention-row:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+.pf-attention-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: oklch(0.62 0.16 145);
+}
+.pf-attention-row[data-kind="ask"] .pf-attention-dot {
+  background: oklch(0.75 0.16 70);
+}
+.pf-attention-row[data-kind="error"] .pf-attention-dot {
+  background: var(--destructive, oklch(0.62 0.2 27));
+}
+.pf-attention-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.pf-attention-row-title {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-attention-row-meta {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pf-attention-status-pill {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: color-mix(in oklch, oklch(0.62 0.16 145) 14%, transparent);
+  color: oklch(0.48 0.15 145);
+}
+.pf-attention-status-pill[data-kind="ask"] {
+  background: color-mix(in oklch, oklch(0.75 0.16 70) 18%, transparent);
+  color: oklch(0.55 0.15 65);
+}
+.pf-attention-status-pill[data-kind="error"] {
+  background: color-mix(in srgb, var(--destructive, #dc2626) 14%, transparent);
+  color: var(--destructive, #dc2626);
+}
+.dark .pf-attention-status-pill {
+  color: oklch(0.76 0.15 145);
+}
+.dark .pf-attention-status-pill[data-kind="ask"] {
+  color: oklch(0.84 0.14 75);
+}
+.pf-attention-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 40px 20px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--muted-foreground);
+}
+.pf-attention-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--muted);
+  margin-bottom: 4px;
+}
+.pf-attention-empty-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.pf-attention-empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.pf-attention-empty-hint {
+  margin: 0;
+  font-size: 12px;
+  max-width: 360px;
+}
+@media (max-width: 560px) {
+  .pf-attention-status-pill {
+    display: none;
+  }
+}

@@ -263,11 +263,65 @@ export function ChatSettings() {
             </select>
           </span>
         </SettingRow>
+        <SettingRow
+          label={t("Скрывать разделы без активности, дней")}
+          hint={t(
+            "Разделы без новых событий в чатах дольше этого срока прячутся под кнопку «Показать разделы». Ноль — не скрывать по сроку. Разделы с открытым, закреплённым, непрочитанным или работающим чатом остаются.",
+          )}
+          htmlFor="pf-set-hide-inactive-sections"
+        >
+          <NumberInput
+            id="pf-set-hide-inactive-sections"
+            value={settings.hideInactiveSectionDays}
+            min={0}
+            max={365}
+            step={1}
+            onCommit={(hideInactiveSectionDays) =>
+              update({ hideInactiveSectionDays })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label={t("Разделов на виду в проекте")}
+          hint={t(
+            "Сколько разделов показывать на каждом уровне до кнопки «Показать разделы». Ноль — показывать все.",
+          )}
+          htmlFor="pf-set-section-limit"
+        >
+          <NumberInput
+            id="pf-set-section-limit"
+            value={settings.sectionLimit}
+            min={0}
+            max={100}
+            step={1}
+            onCommit={(sectionLimit) => update({ sectionLimit })}
+          />
+        </SettingRow>
       </SettingsGroup>
       <SettingsGroup
         title={t("Вид дерева")}
         hint={t("Настройки общие для всех устройств.")}
       >
+        <SettingRow
+          label={t("Показывать переключатель вида в панели")}
+          hint={t(
+            "Добавляет вверху боковой панели быстрые кнопки переключения между деревом проектов, устройствами и списком последних чатов.",
+          )}
+          htmlFor="pf-set-view-switcher"
+        >
+          <Switch
+            id="pf-set-view-switcher"
+            label={t("Показывать переключатель вида в панели")}
+            checked={prefs.view.showViewSwitcher}
+            onChange={(showViewSwitcher) =>
+              view(
+                showViewSwitcher
+                  ? { showViewSwitcher }
+                  : { showViewSwitcher: false, sidebarMode: "tree" },
+              )
+            }
+          />
+        </SettingRow>
         <SettingRow
           label={t("Группировать проекты по машинам")}
           hint={t(

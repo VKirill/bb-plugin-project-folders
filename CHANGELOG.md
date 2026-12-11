@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- Add a native **Needs attention** navigation panel (`BellDot`) with BB's host-drawn numeric badge (`experimental_useBadge`, colored by urgency: critical for errors, warning for waiting on input, neutral for finished unread chats), showing each chat's project and section path, relative timestamp, and a **Mark all as read** button.
+- Add **inactive section hiding** under **Chat list** settings: automatically fold sections with no recent chat activity after `N` days (`hideInactiveSectionDays`) and/or beyond a per-level visible count limit (`sectionLimit`) behind an inline **Show sections (N)** / **Hide sections** toggle, while always keeping sections with open, unread, pinned, waiting, or working chats visible.
+- Add an opt-in **sidebar view switcher** (**Show view switcher in sidebar**, off by default) for switching between **Tree**, **Machines**, and a flat **Chats** list (30 newest active chats with nested sub-chats and **Show all**, respecting manually hidden projects and sections while keeping all appearance and interaction features). Thanks to @a-slvn ([#22](https://github.com/VKirill/bb-plugin-project-folders/pull/22)).
+- Fix **chat auto-archive** so merely opening a chat or clicking **Mark all as read** (which bumps `updatedAt` within 2 s of `lastReadAt`) no longer resets the inactivity timer; real conversation transitions (`latestAttentionAt`, `statusChangedAt`, and non-read `updatedAt`) still keep active chats out of the archive.
+- Localize all new controls, panel copy, and hints across all 11 supported languages.
+
 ## 0.15.1
 
 - Pin the sidebar branch chevron (`.pf-branch-toggle`) and trailing controls (`.pf-thread-trailing`) to the vertical center of the chat's first line (`--pf-thread-first-line`) so they stay aligned with the provider icon and chat title even when PR badges or extra metadata lines appear underneath.

@@ -784,4 +784,26 @@ export const english = {
     "Applies to all chats and sections below; manual settings are kept.",
   "Уведомления отключены": "Notifications muted",
   "Уведомления отключены (унаследовано)": "Notifications muted (inherited)",
+  "Вид списка": "List view",
+  "Дерево": "Tree",
+  "Нет активных чатов": "No active chats",
+  "Показать разделы": "Show sections",
+  "Свернуть разделы": "Hide sections",
+  "Скрывать разделы без активности, дней": "Hide inactive sections after, days",
+  "Разделы без новых событий в чатах дольше этого срока прячутся под кнопку «Показать разделы». Ноль — не скрывать по сроку. Разделы с открытым, закреплённым, непрочитанным или работающим чатом остаются.":
+    "Sections with no new chat activity for longer than this fold under «Show sections». Zero disables hiding by age. Sections with an open, pinned, unread, or active chat always stay visible.",
+  "Разделов на виду в проекте": "Visible sections per level",
+  "Сколько разделов показывать на каждом уровне до кнопки «Показать разделы». Ноль — показывать все.":
+    "How many sections to show at each level before «Show sections». Zero shows all.",
+  "Показывать переключатель вида в панели": "Show view switcher in sidebar",
+  "Добавляет вверху боковой панели быстрые кнопки переключения между деревом проектов, устройствами и списком последних чатов.":
+    "Adds quick buttons at the top of the sidebar to switch between the project tree, machines, and the recent chats list.",
+  "Требуют внимания": "Needs attention",
+  "Требуют внимания: {n}": "Needs attention: {n}",
+  "Ждёт ответа": "Needs input",
+  "Ошибка": "Error",
+  "Без названия": "Untitled",
+  "Сейчас ничего не требует внимания.": "Nothing needs your attention right now.",
+  "Здесь появятся чаты с вопросом агента, ошибкой или новым ответом.":
+    "Chats waiting for your reply, failed runs, or new unread answers will appear here.",
 } as const;

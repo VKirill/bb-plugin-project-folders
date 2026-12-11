@@ -27,9 +27,12 @@ export type ChatNode<T extends TreeChat> = {
  * with the rest of the cycle and every chat hanging from it below. The build
  * is iterative, so depth does not limit it.
  */
+export type ChatTreePriority = "pinned-first" | "recent-first";
+
 export function buildChatTree<T extends TreeChat>(
   sorted: readonly T[],
   sort: ChatSort = "activity",
+  priorityMode: ChatTreePriority = "pinned-first",
 ): ChatNode<T>[] {
   const nodes = new Map<string, ChatNode<T>>();
   const order: string[] = [];
@@ -62,8 +65,10 @@ export function buildChatTree<T extends TreeChat>(
   }
   const placed = new Set<string>();
   const priority = (a: ChatNode<T>, b: ChatNode<T>) =>
-    Number(b.pinned) - Number(a.pinned) ||
-    (sort === "activity" ? b.activity - a.activity : 0);
+    priorityMode === "recent-first"
+      ? b.activity - a.activity
+      : Number(b.pinned) - Number(a.pinned) ||
+        (sort === "activity" ? b.activity - a.activity : 0);
   // Pre-order walk from `start`. A chat is claimed on first sight, so a cycle
   // ends where it comes back to a chat that is already placed.
   const grow = (start: string) => {

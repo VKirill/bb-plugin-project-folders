@@ -118,6 +118,10 @@ export const prefsSchema = z.object({
     inactiveHours: z.number().min(0.25).max(720),
     inactiveUnit: z.enum(["hours", "days"]),
     hideIdleHours: z.number().min(0).max(720),
+    /** Max visible sibling sections before folding behind «Show sections» (0 = all). */
+    sectionLimit: z.number().int().min(0).max(100).default(0),
+    /** Fold sections with no chat activity for more than N days (0 = off). */
+    hideInactiveSectionDays: z.number().int().min(0).max(365).default(0),
     boldUnread: z.boolean(),
     threadDisplay: z.enum(["classic", "provider-status", "provider-status-icon"]),
     showRowMetadata: z.boolean().default(true),
@@ -135,6 +139,10 @@ export const prefsSchema = z.object({
     showHidden: z.boolean(),
     /** Group sidebar projects under collapsible device (machine) headers. */
     groupByMachine: z.boolean().default(false),
+    /** Show a quick view switcher (Tree / Machines / Chats) below New project. */
+    showViewSwitcher: z.boolean().default(false),
+    /** Active sidebar view when the switcher is enabled ("tree" | "chats"). */
+    sidebarMode: z.enum(["tree", "chats"]).default("tree"),
     /** Manual ordering of machine groups in the sidebar and management list. */
     machineOrder: z.array(z.string().max(200)).default([]),
   }),
@@ -165,6 +173,8 @@ export const defaultPrefs: Prefs = {
     inactiveHours: 2,
     inactiveUnit: "hours",
     hideIdleHours: 48,
+    sectionLimit: 0,
+    hideInactiveSectionDays: 0,
     boldUnread: true,
     threadDisplay: "classic",
     showRowMetadata: true,
@@ -175,6 +185,8 @@ export const defaultPrefs: Prefs = {
     treeGeometry: TREE_GEOMETRY,
     showHidden: false,
     groupByMachine: false,
+    showViewSwitcher: false,
+    sidebarMode: "tree",
     machineOrder: [],
   },
   appearance: {
