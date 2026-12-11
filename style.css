@@ -2847,3 +2847,12 @@
 .pf-machine-connect-group > .pf-machine-connect-list {
   padding: 0 10px 10px;
 }
+
+/* Host-owned Radix menus (e.g. bulk thread context menu) mount SubContent
+   without a Portal inside an overflow-hidden [role="menu"]. When a theme adds
+   backdrop-filter to [role="menu"], it becomes a fixed-positioning containing
+   block and clips the submenu to a sliver unless overflow opens up. */
+[data-radix-popper-content-wrapper]
+  > [role="menu"]:has([data-radix-popper-content-wrapper]) {
+  overflow: visible !important;
+}

@@ -83,8 +83,8 @@ export function LanguagePicker() {
   const lang = useLanguage();
   return (
     <select
-      aria-label="Language"
-      title="Language"
+      aria-label={t("Язык")}
+      title={t("Язык")}
       className="bg-background border rounded-md px-2 py-1 text-sm max-w-40"
       value={lang}
       onChange={(e) => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- Fix nested submenus in chat context and ellipsis menus (**Notifications**, **Notify parent**, **Move to section**) being clipped under themes that apply `backdrop-filter` to menus (such as Pokecut): portal `ContextMenuSubContent` and `DropdownMenuSubContent` to `document.body` at `z-[70]` and allow overflow on host-owned bulk menus while a submenu is open.
+- Localize all native BB core and built-in plugin chat menu items, submenu choices, details, hints, and bulk selection actions across all 11 supported languages (`ru`, `en`, `es`, `fr`, `de`, `pt`, `zh`, `ja`, `ko`, `hi`, `ar`), leaving third-party plugin items and user section names untouched, and re-render chat row menus immediately when switching language.
+
 ## 0.14.0
 
 - Require **BB 0.51.0+** (`engines.bb >= 0.51.0`, `engines.bbPluginSdk >= 0.6.216`) and upgrade `@get-bb/plugin-sdk` to `0.6.255` with soft runtime feature detection for BB 0.52 capabilities.

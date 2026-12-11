@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ThreadTitle,
   experimental_THREAD_ACTION_GROUPS,
-  experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
-  experimental_ThreadActionsMenu as ThreadActionsMenu,
   experimental_ThreadRowMetadata as ThreadRowMetadata,
   experimental_ProviderIcon as ProviderIcon,
   experimental_useSidebarThreadSplit,
@@ -20,12 +18,16 @@ import { useIsCompactViewport } from "../../../../components/ui/hooks/use-compac
 import { Icon } from "../../../../components/ui/icon";
 import { Input } from "../../../../components/ui/input";
 import { errorText } from "../../../../error-text";
-import { t } from "../../../../i18n";
+import { t, useLanguage } from "../../../../i18n";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import { statusLabels, threadStatus } from "../../../../thread-status";
 import { useThreadCommands } from "../../sidebar-actions";
 import { SplitMiniMap } from "./split-mini-map";
+import {
+  LocalizedThreadActionsContextMenu,
+  LocalizedThreadActionsMenu,
+} from "./thread-action-menu";
 import { ThreadStatusIcon } from "./thread-status-icon";
 
 export interface ThreadRowProps {
@@ -93,6 +95,7 @@ export function ThreadRow({
   nested,
   reserveBranchToggle,
 }: ThreadRowProps) {
+  const lang = useLanguage();
   const commands = useThreadCommands();
   const compact = useIsCompactViewport();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -185,7 +188,7 @@ export function ThreadRow({
       });
     }
     return items;
-  }, [onMove, onUnplace, thread]);
+  }, [lang, onMove, onUnplace, thread]);
 
   const contextInline = useMemo<PluginThreadActionsInlineItem[]>(() => {
     if (!isBulk || !bulkTargets) return singleInline;
@@ -227,7 +230,7 @@ export function ThreadRow({
       });
     }
     return items;
-  }, [isBulk, bulkTargets, singleInline, onMove, onBulkUnplace, onClearSelection]);
+  }, [lang, isBulk, bulkTargets, singleInline, onMove, onBulkUnplace, onClearSelection]);
 
   const bulkThreadRefs = useMemo(
     () => (isBulk && bulkTargets ? bulkTargets.map((item) => ({ id: item.id })) : undefined),
@@ -245,7 +248,7 @@ export function ThreadRow({
   const statusIconMode = threadDisplay === "provider-status-icon";
 
   return (
-    <ThreadActionsContextMenu
+    <LocalizedThreadActionsContextMenu
       thread={{ id: thread.id }}
       experimental_bulkThreads={bulkThreadRefs}
       inline={contextInline}
@@ -543,7 +546,7 @@ export function ThreadRow({
             />
           )}
           {(!compact || active === thread.id) && (
-            <ThreadActionsMenu
+            <LocalizedThreadActionsMenu
               thread={{ id: thread.id }}
               inline={singleInline}
               requestRename={beginRename}
@@ -560,6 +563,7 @@ export function ThreadRow({
               onCloseAutoFocus={handleCloseAutoFocus}
               trigger={(triggerProps) => (
                 <button
+                  type="button"
                   {...triggerProps}
                   className={
                     triggerProps.className
@@ -575,6 +579,6 @@ export function ThreadRow({
           )}
         </div>
       </div>
-    </ThreadActionsContextMenu>
+    </LocalizedThreadActionsContextMenu>
   );
 }
