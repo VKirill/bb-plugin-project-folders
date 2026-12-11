@@ -105,6 +105,7 @@ import {
   useThreadActions,
   type ThreadMenuEntry,
 } from "./thread-actions-compat";
+import { threadActionLabel } from "./thread-action-labels";
 import { createPortal } from "react-dom";
 import type { Folder, ComposerRequest, rpcContract } from "./server";
 import type { Archive } from "./archive";
@@ -2243,7 +2244,7 @@ function ThreadMenuItems({
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
                   <Icon name={row.action.icon} />
-                  {row.action.label}
+                  {threadActionLabel(row.action.label)}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   <DropdownMenuRadioGroup
@@ -2261,7 +2262,7 @@ function ThreadMenuItems({
                         value={item.id}
                         disabled={item.disabled}
                       >
-                        {item.label}
+                        {threadActionLabel(item.label)}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -2274,9 +2275,11 @@ function ThreadMenuItems({
                 onSelect={() => void row.action.run()}
               >
                 <Icon name={row.action.icon} />
-                {row.action.label}
+                {threadActionLabel(row.action.label)}
                 {row.action.detail !== undefined && (
-                  <span className="pf-menu-detail">{row.action.detail}</span>
+                  <span className="pf-menu-detail">
+                    {threadActionLabel(row.action.detail)}
+                  </span>
                 )}
               </DropdownMenuItem>
             )}

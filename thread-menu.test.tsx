@@ -105,7 +105,7 @@ async function openNativeMenu(options: Parameters<typeof mount>[0] = {}) {
   installHostThreadActions();
   const view = mount(options);
   fireEvent.contextMenu(await view.findByText("Example chat"));
-  await waitFor(() => view.getByRole("menuitem", { name: "Copy link" }));
+  await waitFor(() => view.getAllByRole("menuitem").length > 0);
   return view;
 }
 
@@ -138,6 +138,29 @@ it("separates bb's groups and keeps this plugin's row in organize", async () => 
   const rename = rows.findIndex((row) => row.textContent === "Rename");
   const move = rows.findIndex((row) => row.textContent === "Move to section…");
   expect(move).toBe(rename + 2);
+  view.lifecycle.unmount();
+});
+
+it("translates the labels bb hands over in English", async () => {
+  // bb hardcodes its action labels in English and the action has no locale
+  // field, so the plugin translates the ones it knows in its own language.
+  localStorage.setItem("project-folders:language", "ru");
+  const view = await openNativeMenu();
+  expect(rowLabels(view)).toEqual([
+    "Скопировать ссылку",
+    "Закрепить",
+    "Отметить непрочитанным",
+    "Уведомления",
+    "Переименовать",
+    "Обновить название",
+    "Переместить в подраздел…",
+    "В архив",
+    "Удалить",
+  ]);
+  fireEvent.click(view.getByRole("menuitem", { name: "Уведомления" }));
+  expect(
+    view.getAllByRole("menuitemradio").map((row) => row.textContent),
+  ).toEqual(["Все сообщения", "Только когда нужен ввод", "Без уведомлений"]);
   view.lifecycle.unmount();
 });
 

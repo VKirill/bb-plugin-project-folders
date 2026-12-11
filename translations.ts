@@ -726,4 +726,18 @@ export const english = {
   "пропущено": "skipped",
   "Стиль": "Style",
   "Индивидуальная иконка, цвет и заливка этого проекта или раздела. Включите каскад, чтобы все вложенные разделы унаследовали цвет.": "Custom icon, color, and fill for this project or section. Enable cascading so nested sections inherit the color.",
+
+  // bb's own thread actions ship English labels; the chat menu translates the
+  // rows it shows. A label bb localizes itself no longer matches and shows as is.
+  "Открыть в разделении": "Open in split",
+  "Переключиться на разделение": "Focus split",
+  "Скопировать ссылку": "Copy link",
+  "Обновить название": "Regenerate title",
+  "Переместить в раздел": "Move to section",
+  "Переместить в проект": "Move to project",
+  "Из архива": "Unarchive",
+  "Уведомления": "Notifications",
+  "Все сообщения": "All messages",
+  "Только когда нужен ввод": "Only when input is needed",
+  "Без уведомлений": "Muted",
 } as const;
