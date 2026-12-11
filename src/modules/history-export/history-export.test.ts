@@ -1,0 +1,501 @@
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakePluginHost,
+  makeThreadResponse,
+} from "@get-bb/plugin-sdk/testing";
+import plugin from "../../../server";
+import {
+  DELETE_FINALIZE_MAX_WAIT_MS,
+  decideDeleteFinalize,
+} from "./models/finalize-policy";
+import { writeFileChunk } from "./host/write-file-chunk";
+import { createDeleteFinalizeHandler } from "./server/handlers/delete-finalize";
+import { createDeleteFinalizeStore } from "./server/repositories/finalize-store";
+import { exportNativeThreadFile } from "./server/services/thread-file-export";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("finalize-policy & delete-finalize handler", () => {
+  it("keeps returning wait after 24h timeout when doneAt is null and logs a warning", async () => {
+    const now = 2_000_000_000;
+    const firstAskedAt = now - DELETE_FINALIZE_MAX_WAIT_MS - 1_000;
+    const decision = decideDeleteFinalize({
+      exportEnabled: true,
+      exportable: true,
+      record: {
+        threadId: "t1",
+        firstAskedAt,
+        doneAt: null,
+        lastError: "offline",
+      },
+      now,
+    });
+    expect(decision).toEqual({
+      action: "wait",
+      reason: "timeout",
+      isFirstAsk: false,
+      lastError: "offline",
+    });
+
+    const host = createFakePluginHost({ pluginId: "project-folders" });
+    const db = host.bb.storage.database();
+    host.bb.storage.migrate(db, [
+      "CREATE TABLE delete_finalize_state (threadId TEXT PRIMARY KEY, firstAskedAt INTEGER NOT NULL, doneAt INTEGER, lastError TEXT, deletedAt INTEGER, exportedUpdatedAt INTEGER)",
+      "CREATE TABLE pending_native_exports (threadId TEXT PRIMARY KEY)",
+    ]);
+    const store = createDeleteFinalizeStore(db);
+    store.recordFirstAsk("t1", firstAskedAt);
+    store.recordError("t1", "offline");
+    const enqueueFinalExport = vi.fn();
+    const handler = createDeleteFinalizeHandler({
+      bb: host.bb,
+      store,
+      isExportEnabled: () => true,
+      isExportable: () => true,
+      enqueueFinalExport,
+      now: () => now,
+    });
+
+    const result = await handler({ threadId: "t1", projectId: "p1" });
+    expect(result).toEqual({ action: "wait" });
+    expect(enqueueFinalExport).not.toHaveBeenCalled();
+    expect(
+      host.harness.inspection.logEntries.some(
+        (entry) =>
+          entry.level === "warn" &&
+          entry.message.includes("timeout") &&
+          entry.message.includes("offline"),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("exportNativeThreadFile", () => {
+  it("throws instead of reporting exported:false when host handler is missing or final chunk is unconfirmed", async () => {
+    const host = createFakePluginHost({
+      pluginId: "project-folders",
+      experimental_hostEntry: true,
+      experimental_callHostRpc: async () => {
+        throw new Error("No host handler registered");
+      },
+      sdk: {
+        threads: {
+          experimental_export: async () => new Uint8Array([1, 2, 3]),
+        } as never,
+      },
+    });
+
+    await expect(
+      exportNativeThreadFile({
+        bb: host.bb,
+        threadId: "t1",
+        hostId: "h1",
+        directory: "/work/.bb/chats/t1",
+        rootDirectory: "/work",
+      }),
+    ).rejects.toThrow(/No host handler/);
+
+    const unconfirmedHost = createFakePluginHost({
+      pluginId: "project-folders",
+      experimental_hostEntry: true,
+      experimental_callHostRpc: async () => ({
+        path: "/work/.bb/chats/t1/t1.bb-thread",
+        bytesWritten: 3,
+        completed: false,
+      }),
+      sdk: {
+        threads: {
+          experimental_export: async () => new Uint8Array([1, 2, 3]),
+        } as never,
+      },
+    });
+
+    await expect(
+      exportNativeThreadFile({
+        bb: unconfirmedHost.bb,
+        threadId: "t1",
+        hostId: "h1",
+        directory: "/work/.bb/chats/t1",
+        rootDirectory: "/work",
+      }),
+    ).rejects.toThrow(/not confirmed/i);
+  });
+});
+
+describe("writeFileChunk path & symlink safety", () => {
+  it("writes multi-chunk files inside trusted rootDirectory and rejects escapes and symlinks", async () => {
+    const root = await makeTempDir("pf-export-root-");
+    const outside = await makeTempDir("pf-export-outside-");
+    const chatsDir = path.join(root, ".bb", "chats", "t1");
+
+    // Traversal outside trusted rootDirectory is rejected.
+    await expect(
+      writeFileChunk({
+        rootDirectory: root,
+        directory: path.join(root, "..", path.basename(outside)),
+        fileName: "t1.bb-thread",
+        uploadId: "upload_escape_1",
+        chunkIndex: 0,
+        dataBase64: Buffer.from("abc").toString("base64"),
+        final: true,
+      }),
+    ).rejects.toThrow(/srv_export_file_invalid/);
+
+    // Symlink component inside rootDirectory pointing outside is rejected before writing.
+    await mkdir(path.join(root, ".bb"), { recursive: true });
+    await symlink(outside, path.join(root, ".bb", "escape-link"));
+    await expect(
+      writeFileChunk({
+        rootDirectory: root,
+        directory: path.join(root, ".bb", "escape-link", "t1"),
+        fileName: "t1.bb-thread",
+        uploadId: "upload_symdir_1",
+        chunkIndex: 0,
+        dataBase64: Buffer.from("secret").toString("base64"),
+        final: true,
+      }),
+    ).rejects.toThrow(/srv_export_file_invalid/);
+    await expect(lstat(path.join(outside, "t1"))).rejects.toThrow();
+
+    // Symlink at temp file path is rejected without writing to the link target.
+    await mkdir(chatsDir, { recursive: true });
+    const outsideTarget = path.join(outside, "pwned.txt");
+    await writeFile(outsideTarget, "original");
+    await symlink(outsideTarget, path.join(chatsDir, ".bb-export-upload_tmp_link.tmp"));
+    await expect(
+      writeFileChunk({
+        rootDirectory: root,
+        directory: chatsDir,
+        fileName: "t1.bb-thread",
+        uploadId: "upload_tmp_link",
+        chunkIndex: 0,
+        dataBase64: Buffer.from("overwritten").toString("base64"),
+        final: true,
+      }),
+    ).rejects.toThrow();
+    expect(await readFile(outsideTarget, "utf8")).toBe("original");
+
+    // Symlink at final target path is rejected BEFORE writing chunk 0.
+    await symlink(outsideTarget, path.join(chatsDir, "symtarget.bb-thread"));
+    await expect(
+      writeFileChunk({
+        rootDirectory: root,
+        directory: chatsDir,
+        fileName: "symtarget.bb-thread",
+        uploadId: "upload_sym_target",
+        chunkIndex: 0,
+        dataBase64: Buffer.from("chunk0").toString("base64"),
+        final: false,
+        overwriteSameName: true,
+      }),
+    ).rejects.toThrow(/srv_export_target_occupied/);
+    await expect(
+      lstat(path.join(chatsDir, ".bb-export-upload_sym_target.tmp")),
+    ).rejects.toThrow();
+
+    // Normal multi-chunk upload succeeds.
+    const uploadId = "upload_valid_01";
+    const chunk0 = await writeFileChunk({
+      rootDirectory: root,
+      directory: chatsDir,
+      fileName: "t1.bb-thread",
+      uploadId,
+      chunkIndex: 0,
+      dataBase64: Buffer.from("hello ").toString("base64"),
+      final: false,
+      overwriteSameName: true,
+    });
+    expect(chunk0.completed).toBe(false);
+    const chunk1 = await writeFileChunk({
+      rootDirectory: root,
+      directory: chatsDir,
+      fileName: "t1.bb-thread",
+      uploadId,
+      chunkIndex: 1,
+      dataBase64: Buffer.from("world").toString("base64"),
+      final: true,
+      overwriteSameName: true,
+    });
+    expect(chunk1.completed).toBe(true);
+    expect(await readFile(chunk1.path, "utf8")).toBe("hello world");
+  });
+});
+
+describe("server delete_finalize and archive queue durability", () => {
+  async function setupExportServer() {
+    const rootDir = await makeTempDir("pf-srv-export-");
+    const writes: unknown[] = [];
+    let threadDeletedAt: number | null = 1_000;
+    let threadUpdatedAt = 500;
+    let timelineSeq = 10;
+    let failEnvLookup = false;
+    let failNativeHost = false;
+    let nativePayload: Uint8Array = new Uint8Array([7, 8, 9]);
+
+    const h = createFakePluginHost({
+      pluginId: "project-folders",
+      agentSkillIds: ["project-folders"],
+      experimental_hostEntry: true,
+      experimental_callHostRpc: async (call) => {
+        if (call.method === "write_file_chunk") {
+          if (failNativeHost) {
+            throw new Error("No host handler registered");
+          }
+          return await writeFileChunk(call.input as never);
+        }
+        return {};
+      },
+      sdk: {
+        projects: {
+          list: async () =>
+            [
+              {
+                id: "p1",
+                name: "Test",
+                sources: [
+                  {
+                    type: "local_path",
+                    hostId: "h1",
+                    path: rootDir,
+                    isDefault: true,
+                  },
+                ],
+              },
+            ] as never,
+        },
+        hosts: {
+          list: async () =>
+            [{ id: "h1", name: "Mac", status: "connected" }] as never,
+        },
+        environments: {
+          list: async () => [],
+          get: async () => {
+            if (failEnvLookup) {
+              throw new Error("environment offline");
+            }
+            return {
+              id: "e1",
+              projectId: "p1",
+              hostId: "h1",
+              path: rootDir,
+            } as never;
+          },
+        },
+        threads: {
+          get: async ({ threadId }: { threadId: string }) => ({
+            ...makeThreadResponse({
+              id: threadId,
+              projectId: "p1",
+              environmentId: "e1",
+            }),
+            deletedAt: threadDeletedAt,
+            updatedAt: threadUpdatedAt,
+          }),
+          timeline: async () => ({
+            maxSeq: timelineSeq,
+            rows: [{ id: `row-${timelineSeq}` }],
+            timelinePage: { hasOlderRows: false, olderCursor: null },
+          }),
+          experimental_export: async () => nativePayload,
+        } as never,
+        files: {
+          mkdir: async () => ({}) as never,
+          read: async () => {
+            throw new Error("ENOENT");
+          },
+          write: async (args) => {
+            writes.push(args);
+            return { outcome: "written", sha256: "sha", sizeBytes: 1 };
+          },
+          remove: async () => ({}),
+        },
+      },
+    });
+    await plugin(h.bb);
+    return {
+      h,
+      rootDir,
+      writes,
+      setFailEnvLookup: (v: boolean) => {
+        failEnvLookup = v;
+      },
+      setFailNativeHost: (v: boolean) => {
+        failNativeHost = v;
+      },
+      setThreadState: (next: {
+        deletedAt: number | null;
+        updatedAt: number;
+        seq: number;
+        payload?: Uint8Array;
+      }) => {
+        threadDeletedAt = next.deletedAt;
+        threadUpdatedAt = next.updatedAt;
+        timelineSeq = next.seq;
+        if (next.payload) nativePayload = next.payload;
+      },
+    };
+  }
+
+  it("never resolves delete_finalize on transient environment/host errors and re-exports on repeated deletion after restore", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const hook =
+        ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      expect(hook).toBeTypeOf("function");
+
+      // Transient error containing "environment" must NOT allow deletion.
+      ctx.setFailEnvLookup(true);
+      expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+
+      // Transient host handler error for .bb-thread must also keep waiting.
+      ctx.setFailEnvLookup(false);
+      ctx.setFailNativeHost(true);
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+
+      // Once host recovers and writes .bb-thread, delete_finalize proceeds.
+      ctx.setFailNativeHost(false);
+      await vi.advanceTimersByTimeAsync(65_000);
+      await vi.waitFor(async () => {
+        expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+          action: "proceed",
+        });
+      });
+      const bbThreadPath = path.join(
+        ctx.rootDir,
+        ".bb",
+        "chats",
+        "t1",
+        "t1.bb-thread",
+      );
+      expect(await readFile(bbThreadPath)).toEqual(Buffer.from([7, 8, 9]));
+
+      // Simulate restore -> add message -> delete again (without emitting thread.deleted).
+      ctx.setThreadState({
+        deletedAt: 2_000,
+        updatedAt: 1_500,
+        seq: 20,
+        payload: new Uint8Array([1, 2, 3, 4]),
+      });
+      expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.waitFor(async () => {
+        expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
+          action: "proceed",
+        });
+      });
+      expect(await readFile(bbThreadPath)).toEqual(Buffer.from([1, 2, 3, 4]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("persists the native .bb-thread export requirement across plugin restart after thread.archived", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    let currentHost = ctx.h;
+    try {
+      await ctx.h.harness.behavior.emitThreadEvent("thread.archived", {
+        thread: makeThreadResponse({
+          id: "t-arch",
+          projectId: "p1",
+          environmentId: "e1",
+        }),
+      });
+
+      // Reload plugin before the 2s/immediate queue timer drains.
+      const reloaded = await ctx.h.harness.lifecycle.reload(plugin);
+      currentHost = reloaded as unknown as typeof ctx.h;
+      reloaded.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          id: "p1",
+          name: "Test",
+          sources: [
+            {
+              type: "local_path",
+              hostId: "h1",
+              path: ctx.rootDir,
+              isDefault: true,
+            },
+          ],
+        },
+      ]);
+      reloaded.harness.inspection.sdk.stub("hosts.list", async () => [
+        { id: "h1", name: "Mac", status: "connected" },
+      ]);
+      reloaded.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1",
+        projectId: "p1",
+        hostId: "h1",
+        path: ctx.rootDir,
+      }));
+      reloaded.harness.inspection.sdk.stub("threads.get", async () =>
+        makeThreadResponse({
+          id: "t-arch",
+          projectId: "p1",
+          environmentId: "e1",
+        }),
+      );
+      reloaded.harness.inspection.sdk.stub("threads.timeline", async () => ({
+        maxSeq: 5,
+        rows: [{ id: "r1" }],
+        timelinePage: { hasOlderRows: false, olderCursor: null },
+      }));
+      reloaded.harness.inspection.sdk.stub(
+        "threads.experimental_export" as never,
+        (async () => new Uint8Array([42, 43])) as never,
+      );
+
+      await vi.advanceTimersByTimeAsync(2_500);
+
+      const exportedFile = path.join(
+        ctx.rootDir,
+        ".bb",
+        "chats",
+        "t-arch",
+        "t-arch.bb-thread",
+      );
+      await vi.waitFor(async () => {
+        expect(await readFile(exportedFile)).toEqual(Buffer.from([42, 43]));
+      });
+    } finally {
+      await currentHost.harness.lifecycle.dispose();
+    }
+  });
+});

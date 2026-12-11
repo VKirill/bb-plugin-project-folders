@@ -24,6 +24,8 @@ export type DurableTable = (typeof DURABLE_TABLES)[number];
 export const TRANSIENT_TABLES = [
   "exports",
   "pending_exports",
+  "pending_native_exports",
+  "delete_finalize_state",
   "project_moves",
   "thread_moves",
   "section_moves",

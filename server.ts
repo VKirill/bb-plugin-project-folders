@@ -37,7 +37,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { makeExportQueue } from "./export-queue";
-import { userError } from "./user-error";
+import { parseUserError, userError } from "./user-error";
 import {
   makeWorkingFolderHandlers,
   workingFolderRpc,
@@ -906,6 +906,9 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE bb_section_imports (bbSectionId TEXT NOT NULL, projectId TEXT NOT NULL, folderId TEXT NOT NULL, PRIMARY KEY (bbSectionId, projectId))`,
     `CREATE TABLE bb_thread_section_imports (threadId TEXT PRIMARY KEY, bbSectionId TEXT NOT NULL)`,
     `CREATE TABLE delete_finalize_state (threadId TEXT PRIMARY KEY, firstAskedAt INTEGER NOT NULL, doneAt INTEGER, lastError TEXT)`,
+    `ALTER TABLE delete_finalize_state ADD COLUMN deletedAt INTEGER`,
+    `ALTER TABLE delete_finalize_state ADD COLUMN exportedUpdatedAt INTEGER`,
+    `CREATE TABLE pending_native_exports (threadId TEXT PRIMARY KEY)`,
   ]);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
@@ -2163,7 +2166,16 @@ export default async function plugin(bb: BbPluginApi) {
       )?.id ?? null
     );
   }
-  const syncing = new Map<string, Promise<{ path: string; hostId?: string }>>();
+  const syncing = new Map<
+    string,
+    Promise<{
+      path: string;
+      hostId?: string;
+      sectionRoot?: string;
+      deletedAt?: number | null;
+      updatedAt?: number | null;
+    }>
+  >();
   const exportedHeads = new Map<string, { digest: string; snapshot: string }>();
   async function exportChat(threadId: string, automatic = false) {
     const { t, f } = await locate(threadId);
@@ -2208,7 +2220,13 @@ export default async function plugin(bb: BbPluginApi) {
       cached?.digest === digest &&
       cached.snapshot === previous
     )
-      return { path: dir, hostId: f.hostId };
+      return {
+        path: dir,
+        hostId: f.hostId,
+        sectionRoot: f.path,
+        deletedAt: t.deletedAt ?? null,
+        updatedAt: t.updatedAt ?? null,
+      };
     await write(
       "thread.json",
       JSON.stringify(
@@ -2280,15 +2298,31 @@ export default async function plugin(bb: BbPluginApi) {
     exportedHeads.set(cacheKey, { digest, snapshot });
     if (exportedHeads.size > 256)
       exportedHeads.delete(exportedHeads.keys().next().value!);
-    return { path: dir, hostId: f.hostId };
+    return {
+      path: dir,
+      hostId: f.hostId,
+      sectionRoot: f.path,
+      deletedAt: t.deletedAt ?? null,
+      updatedAt: t.updatedAt ?? null,
+    };
   }
   /** Export outcomes that mean "nothing to export here", not a broken export. */
   const IGNORED_EXPORT_ERROR =
     /not.found|http 404|environment|not registered in the tree|srv_chat_no_workspace|srv_chat_not_in_tree/i;
+  const isNonExportableError = (error: unknown): boolean => {
+    const id = parseUserError(String(error))?.id;
+    return id === "srv_chat_no_workspace" || id === "srv_chat_not_in_tree";
+  };
   function sync(
     threadId: string,
     automatic = false,
-  ): Promise<{ path: string; hostId?: string }> {
+  ): Promise<{
+    path: string;
+    hostId?: string;
+    sectionRoot?: string;
+    deletedAt?: number | null;
+    updatedAt?: number | null;
+  }> {
     if (threadMoves.blocked(threadId) || archives.blocked(threadId))
       return Promise.resolve({ path: "" });
     const active = syncing.get(threadId);
@@ -3765,13 +3799,21 @@ export default async function plugin(bb: BbPluginApi) {
     },
     spawn: async ({ request, ...input }) => {
       const req = request as NewThreadRequest;
+      const reusedEnv =
+        req.environment.type === "reuse"
+          ? await bb.sdk.environments.get({
+              environmentId: req.environment.environmentId,
+            })
+          : null;
       const picked =
-        req.environment.type === "provider" &&
-        req.environment.machine?.type === "existing"
-          ? req.environment.machine.hostId
-          : req.environment.type === "host"
-            ? req.environment.hostId
-            : undefined;
+        reusedEnv
+          ? reusedEnv.hostId
+          : req.environment.type === "provider" &&
+              req.environment.machine?.type === "existing"
+            ? req.environment.machine.hostId
+            : req.environment.type === "host"
+              ? req.environment.hostId
+              : undefined;
       const { folder: f, grouped, sectionId, pinnedHost } =
         await machineExecution.spawnPlace(input, req.projectId, picked);
       const managedWorktree =
@@ -3787,26 +3829,33 @@ export default async function plugin(bb: BbPluginApi) {
           (req.environment.workspace.type !== "unmanaged" && !managedWorktree))
       )
         throw userError("srv_section_chat_device", { section: f.name });
-      if (req.environment.type === "reuse") {
-        const e = await bb.sdk.environments.get({
-          environmentId: req.environment.environmentId,
-        });
+      if (reusedEnv) {
         const matchesPath =
-          canonicalPath(e.hostId, e.path ?? "") === f.path ||
-          replacedAdditionalPaths(e.additionalPaths).some(
-            (replaced) => canonicalPath(e.hostId, replaced) === f.path,
+          canonicalPath(reusedEnv.hostId, reusedEnv.path ?? "") === f.path ||
+          replacedAdditionalPaths(reusedEnv.additionalPaths).some(
+            (replaced) => canonicalPath(reusedEnv.hostId, replaced) === f.path,
           );
-        const matchesWorktree =
-          (e.isWorktree ||
-            e.environmentProviderId === GIT_WORKTREE_PROVIDER_ID) &&
-          e.projectId === f.projectId &&
-          (() => {
-            const main = e.path
-              ? worktreeMains.get(worktreeCacheKey(e.hostId, e.path))?.main
-              : null;
-            return !main || canonicalPath(e.hostId, main) === f.path;
-          })();
-        if (e.hostId !== f.hostId || (!matchesPath && !matchesWorktree))
+        let matchesWorktree = false;
+        if (
+          !matchesPath &&
+          (reusedEnv.isWorktree ||
+            reusedEnv.environmentProviderId === GIT_WORKTREE_PROVIDER_ID) &&
+          reusedEnv.projectId === f.projectId &&
+          reusedEnv.path
+        ) {
+          const cacheKey = worktreeCacheKey(reusedEnv.hostId, reusedEnv.path);
+          if (!worktreeMains.get(cacheKey)?.main) {
+            await refreshWorktreeHost(reusedEnv.hostId, [reusedEnv.path]);
+          }
+          const main = worktreeMains.get(cacheKey)?.main ?? null;
+          matchesWorktree =
+            Boolean(main) && canonicalPath(reusedEnv.hostId, main!) === f.path;
+        }
+        if (
+          reusedEnv.projectId !== f.projectId ||
+          reusedEnv.hostId !== f.hostId ||
+          (!matchesPath && !matchesWorktree)
+        )
           throw userError("srv_workspace_mismatch", { section: f.name });
       }
       const worktreeProvider =
@@ -3873,33 +3922,38 @@ export default async function plugin(bb: BbPluginApi) {
               hostId: f.hostId,
               workspace: managedWorktree,
             }
-          : req.environment.type === "provider"
+          : reusedEnv
             ? {
-                ...req.environment,
-                machine: {
-                  type: "existing" as const,
-                  hostId: f.hostId,
-                },
-                inputs: worktreeProvider
-                  ? worktreeProvider.inputs
-                  : {
-                      ...(req.environment.inputs &&
-                      typeof req.environment.inputs === "object" &&
-                      !Array.isArray(req.environment.inputs)
-                        ? req.environment.inputs
-                        : {}),
-                      path: f.path,
-                    },
+                type: "reuse" as const,
+                environmentId: reusedEnv.id,
               }
-            : {
-                type: "host",
-                hostId: f.hostId,
-                workspace: {
-                  type: "unmanaged",
-                  path: f.path,
-                  ...(branch ? { branch } : {}),
+            : req.environment.type === "provider"
+              ? {
+                  ...req.environment,
+                  machine: {
+                    type: "existing" as const,
+                    hostId: f.hostId,
+                  },
+                  inputs: worktreeProvider
+                    ? worktreeProvider.inputs
+                    : {
+                        ...(req.environment.inputs &&
+                        typeof req.environment.inputs === "object" &&
+                        !Array.isArray(req.environment.inputs)
+                          ? req.environment.inputs
+                          : {}),
+                        path: f.path,
+                      },
+                }
+              : {
+                  type: "host",
+                  hostId: f.hostId,
+                  workspace: {
+                    type: "unmanaged",
+                    path: f.path,
+                    ...(branch ? { branch } : {}),
+                  },
                 },
-              },
       });
       enqueueExport(t.id);
       if (input.folderId)
@@ -3911,7 +3965,7 @@ export default async function plugin(bb: BbPluginApi) {
       changed();
       return { id: t.id };
     },
-    sync: ({ threadId }) => sync(threadId),
+    sync: async ({ threadId }) => ({ path: (await sync(threadId)).path }),
     prefs_get: () => {
       const row = db
         .prepare("SELECT data FROM preferences WHERE key='ui'")
@@ -4120,23 +4174,35 @@ export default async function plugin(bb: BbPluginApi) {
   });
   const exportQueue = makeExportQueue({
     async run(threadId) {
+      const exportStartedAt = Date.now();
       try {
         if (archives.blocked(threadId)) return;
         await threadMoves.finish(threadId);
         const result = await sync(threadId, true);
         if (!result.path)
           throw userError("srv_export_waiting");
-        if (result.hostId && historyExport.shouldExportNative(threadId)) {
-          await historyExport.exportNative({
+        if (historyExport.shouldExportNative(threadId)) {
+          if (!result.hostId || !result.sectionRoot) {
+            throw userError("srv_export_waiting");
+          }
+          const nativeResult = await historyExport.exportNative({
             threadId,
             hostId: result.hostId,
             directory: result.path,
+            rootDirectory: result.sectionRoot,
           });
+          if (!nativeResult.exported && !nativeResult.skippedUnsupportedSdk) {
+            throw userError("srv_export_waiting");
+          }
         }
-        historyExport.onExportDone(threadId);
+        historyExport.onExportDone(threadId, {
+          exportStartedAt,
+          deletedAt: result.deletedAt ?? null,
+          updatedAt: result.updatedAt ?? null,
+        });
         changed();
       } catch (error) {
-        if (IGNORED_EXPORT_ERROR.test(String(error))) {
+        if (isNonExportableError(error)) {
           historyExport.onExportDone(threadId);
           return;
         }
@@ -4156,12 +4222,17 @@ export default async function plugin(bb: BbPluginApi) {
     .prepare("SELECT threadId FROM pending_exports")
     .all() as { threadId: string }[])
     exportQueue.enqueue(row.threadId);
-  bb.events.on("thread.idle", ({ thread }) => enqueueExport(thread.id));
+  bb.events.on("thread.idle", ({ thread }) => {
+    historyExport.clearCompletedFinalize(thread.id);
+    enqueueExport(thread.id);
+  });
   bb.events.on("thread.archived", ({ thread }) => {
+    historyExport.clearCompletedFinalize(thread.id);
     historyExport.markNeedsNativeExport(thread.id);
     enqueueExport(thread.id, true);
   });
   bb.events.on("thread.created", ({ thread }) => {
+    historyExport.resetFinalize(thread.id);
     enqueueExport(thread.id);
     invalidate(["tree"]);
     if (!thread.sectionId) {
@@ -4178,13 +4249,19 @@ export default async function plugin(bb: BbPluginApi) {
         .catch(() => {});
     }
   });
-  bb.events.on("thread.active", () => invalidate(["tree"]));
+  bb.events.on("thread.active", ({ thread }) => {
+    historyExport.resetFinalize(thread.id);
+    invalidate(["tree"]);
+  });
+  bb.events.on("thread.deleted", ({ thread }) => {
+    historyExport.resetFinalize(thread.id);
+  });
   bb.events.on("experimental_environment.removed", () => invalidate(["tree"]));
   bb.events.on("experimental_host.deleted", () =>
     invalidate(["tree", "machines"]),
   );
   function enqueueExport(threadId: string, urgent = false) {
-    db.prepare("INSERT OR IGNORE INTO pending_exports VALUES (?)").run(
+    db.prepare("INSERT OR IGNORE INTO pending_exports (threadId) VALUES (?)").run(
       threadId,
     );
     exportQueue.enqueue(threadId, urgent ? { urgent: true } : undefined);

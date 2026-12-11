@@ -2,9 +2,13 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createDeleteFinalizeHandler } from "./handlers/delete-finalize";
 import {
   createDeleteFinalizeStore,
+  type DeleteFinalizeExportMeta,
   type DeleteFinalizeStore,
 } from "./repositories/finalize-store";
-import { exportNativeThreadFile } from "./services/thread-file-export";
+import {
+  exportNativeThreadFile,
+  type ExportNativeThreadFileResult,
+} from "./services/thread-file-export";
 
 type PluginDatabase = ReturnType<BbPluginApi["storage"]["database"]>;
 
@@ -16,9 +20,12 @@ export interface HistoryExportModule {
     threadId: string;
     hostId: string;
     directory: string;
-  }): Promise<void>;
-  onExportDone(threadId: string): void;
+    rootDirectory: string;
+  }): Promise<ExportNativeThreadFileResult>;
+  onExportDone(threadId: string, meta?: DeleteFinalizeExportMeta): void;
   onExportFailed(threadId: string, error: unknown): void;
+  resetFinalize(threadId: string): void;
+  clearCompletedFinalize(threadId: string): void;
 }
 
 export function createHistoryExportModule(args: {
@@ -30,7 +37,6 @@ export function createHistoryExportModule(args: {
 }): HistoryExportModule {
   const { bb, db } = args;
   const store = createDeleteFinalizeStore(db);
-  const nativePending = new Set<string>();
 
   const handler = createDeleteFinalizeHandler({
     bb,
@@ -38,7 +44,7 @@ export function createHistoryExportModule(args: {
     isExportEnabled: args.isExportEnabled,
     isExportable: args.isExportable,
     enqueueFinalExport: (threadId) => {
-      nativePending.add(threadId);
+      store.markNativePending(threadId);
       args.enqueueFinalExport(threadId);
     },
   });
@@ -50,26 +56,38 @@ export function createHistoryExportModule(args: {
   return {
     store,
     markNeedsNativeExport(threadId) {
-      nativePending.add(threadId);
+      store.markNativePending(threadId);
     },
     shouldExportNative(threadId) {
-      if (nativePending.has(threadId)) return true;
+      if (store.isNativePending(threadId)) return true;
       const record = store.get(threadId);
       return Boolean(record && record.doneAt === null);
     },
-    async exportNative({ threadId, hostId, directory }) {
-      await exportNativeThreadFile({ bb, threadId, hostId, directory });
+    async exportNative({ threadId, hostId, directory, rootDirectory }) {
+      return await exportNativeThreadFile({
+        bb,
+        threadId,
+        hostId,
+        directory,
+        rootDirectory,
+      });
     },
-    onExportDone(threadId) {
-      nativePending.delete(threadId);
+    onExportDone(threadId, meta) {
+      store.clearNativePending(threadId);
       if (store.get(threadId)) {
-        store.markDone(threadId, Date.now());
+        store.markDone(threadId, Date.now(), meta);
       }
     },
     onExportFailed(threadId, error) {
       if (store.get(threadId)) {
         store.recordError(threadId, String(error));
       }
+    },
+    resetFinalize(threadId) {
+      store.clear(threadId);
+    },
+    clearCompletedFinalize(threadId) {
+      store.clearIfDone(threadId);
     },
   };
 }

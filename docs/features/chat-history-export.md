@@ -30,7 +30,7 @@ Exports provide files for project workflows while BB retains canonical thread da
 5. Export status is stored by thread ID; deleted threads are removed, transient missing environments are not recorded, and other errors are stored for retry (`server.ts:2018-2022`, `server.ts:2044-2056`).
 6. The persistent queue coalesces bursts, serializes exports, applies a cooldown and retries failures after at least 60 seconds (`export-queue.ts:13-45`).
 7. On `thread.archived` and `thread.delete_finalize`, after writing the JSON snapshot, the server also calls `bb.sdk.threads.experimental_export({ threadId })` and streams the binary `.bb-thread` file in ≤ 1 MiB base64 chunks through the host handler `write_file_chunk` to `<dir>/<threadId>.bb-thread` (temp file + atomic rename; restorable with `bb thread import`).
-8. The `thread.delete_finalize` hook answers in milliseconds from the SQLite `delete_finalize_state` table: on first ask it records the timestamp, enqueues the final export (JSON + `.bb-thread`), and returns `{ action: "wait" }`; once export finishes, is disabled/non-exportable, or exceeds the 24-hour wait cap (logged as a warning with `lastError`), it returns `{ action: "proceed" }`.
+8. The `thread.delete_finalize` hook checks `delete_finalize_state`: on first ask it records the timestamp, enqueues the final export (JSON + `.bb-thread`), and returns `{ action: "wait" }`; while exportable, it keeps returning `{ action: "wait" }` (logging a warning with `lastError` once past the 24-hour mark) until the export is confirmed for that deletion, or until export is disabled / non-exportable, at which point it returns `{ action: "proceed" }`.
 
 ## Modes
 

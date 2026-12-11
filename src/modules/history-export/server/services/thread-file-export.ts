@@ -3,11 +3,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { moveHostContract } from "../../../../../move-contract";
 
 const CHUNK_BINARY_BYTES = 768 * 1024;
-const UNSUPPORTED_HOST_OR_FAKE =
-  /Fake sdk\.|not provided|unknown_method|Unknown method|No host handler|not registered/i;
 
 export interface ExportNativeThreadFileResult {
   readonly exported: boolean;
+  readonly skippedUnsupportedSdk?: boolean;
   readonly path: string | null;
   readonly bytes: number;
   readonly chunks: number;
@@ -18,31 +17,26 @@ export async function exportNativeThreadFile(args: {
   readonly threadId: string;
   readonly hostId: string;
   readonly directory: string;
+  readonly rootDirectory: string;
 }): Promise<ExportNativeThreadFileResult> {
-  const { bb, threadId, hostId, directory } = args;
+  const { bb, threadId, hostId, directory, rootDirectory } = args;
   const exporter = bb.sdk.threads.experimental_export;
   if (typeof exporter !== "function") {
     bb.log.debug(
       `thread-file-export skipped ${JSON.stringify({ threadId, reason: "unsupported-sdk" })}`,
     );
-    return { exported: false, path: null, bytes: 0, chunks: 0 };
+    return {
+      exported: false,
+      skippedUnsupportedSdk: true,
+      path: null,
+      bytes: 0,
+      chunks: 0,
+    };
   }
 
-  let data: Uint8Array;
-  try {
-    data = await exporter({ threadId });
-  } catch (error) {
-    if (UNSUPPORTED_HOST_OR_FAKE.test(String(error))) {
-      bb.log.debug(
-        `thread-file-export skipped ${JSON.stringify({ threadId, reason: "fake-or-unsupported" })}`,
-      );
-      return { exported: false, path: null, bytes: 0, chunks: 0 };
-    }
-    throw error;
-  }
-
+  const data = await exporter({ threadId });
   if (!(data instanceof Uint8Array) || data.byteLength === 0) {
-    return { exported: false, path: null, bytes: 0, chunks: 0 };
+    throw new Error(`Native thread export returned empty payload for ${threadId}`);
   }
 
   const client = bb.hosts.experimental_client({ contract: moveHostContract });
@@ -55,34 +49,31 @@ export async function exportNativeThreadFile(args: {
     const start = chunkIndex * CHUNK_BINARY_BYTES;
     const slice = data.subarray(start, Math.min(data.byteLength, start + CHUNK_BINARY_BYTES));
     const final = chunkIndex === totalChunks - 1;
-    try {
-      const response = await client.call(
-        "write_file_chunk",
-        {
-          directory,
-          fileName,
-          uploadId,
-          chunkIndex,
-          dataBase64: Buffer.from(
-            slice.buffer,
-            slice.byteOffset,
-            slice.byteLength,
-          ).toString("base64"),
-          final,
-          overwriteSameName: true,
-        },
-        { hostId },
-      );
-      if (response.completed) finalPath = response.path;
-    } catch (error) {
-      if (UNSUPPORTED_HOST_OR_FAKE.test(String(error))) {
-        bb.log.debug(
-          `thread-file-export skipped ${JSON.stringify({ threadId, hostId, reason: "host-missing-handler" })}`,
-        );
-        return { exported: false, path: null, bytes: 0, chunks: 0 };
-      }
-      throw error;
+    const response = await client.call(
+      "write_file_chunk",
+      {
+        rootDirectory,
+        directory,
+        fileName,
+        uploadId,
+        chunkIndex,
+        dataBase64: Buffer.from(
+          slice.buffer,
+          slice.byteOffset,
+          slice.byteLength,
+        ).toString("base64"),
+        final,
+        overwriteSameName: true,
+      },
+      { hostId },
+    );
+    if (final && response.completed && response.path) {
+      finalPath = response.path;
     }
+  }
+
+  if (!finalPath) {
+    throw new Error(`Native thread export final chunk was not confirmed for ${threadId}`);
   }
 
   bb.log.debug(

@@ -17,6 +17,7 @@ import {
 import {
   boundWorkEnvironmentId,
   collectFolderThreads,
+  displayProjectOf,
   naturalPlaceOf,
   sortChats,
   isSectionCollapsed,
@@ -39,6 +40,7 @@ import {
   Fragment,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   useRef,
@@ -449,13 +451,33 @@ function Tree(props: PluginThreadListProps) {
       .filter((item): item is PluginSidebarThread => Boolean(item));
     return resolved.length >= 2 ? resolved : undefined;
   }, [selection.ids, threadsById]);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const groupRowsRef = useRef<Map<string, string[]>>(new Map());
+  groupRowsRef.current = new Map();
   const visibleOrderRef = useRef<string[]>([]);
-  visibleOrderRef.current = [];
+  const getVisibleOrder = (): string[] => {
+    const container = treeRef.current;
+    if (!container) return visibleOrderRef.current;
+    const ordered: string[] = [];
+    const groups = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-pf-chat-group]"),
+    );
+    for (const el of groups) {
+      const key = el.dataset.pfChatGroup;
+      if (!key) continue;
+      const ids = groupRowsRef.current.get(key);
+      if (ids) ordered.push(...ids);
+    }
+    return ordered;
+  };
   const dropTargetsRef = useRef<Map<string, DropTargetEntry>>(new Map());
   dropTargetsRef.current = new Map();
+  useLayoutEffect(() => {
+    visibleOrderRef.current = getVisibleOrder();
+  });
   useEffect(() => {
     if (selectionStore.getState().ids.length === 0) return;
-    selectionStore.prune(new Set(visibleOrderRef.current));
+    selectionStore.prune(new Set(getVisibleOrder()));
   });
   const [modal, setModal] = useState<Modal | null>(null);
   const [newProject, setNewProject] = useState(false);
@@ -496,6 +518,8 @@ function Tree(props: PluginThreadListProps) {
     }
     return resolved;
   };
+  const displayProject = (chat: PluginSidebarThread) =>
+    displayProjectOf(chat, data.folders, data.bindings, data.places);
   const dropContext = useMemo(
     () => ({
       roots: data.roots,
@@ -526,7 +550,8 @@ function Tree(props: PluginThreadListProps) {
     const folder = natural
       ? data.folders.find((f) => f.id === natural)
       : data.roots.find(
-          (r) => r.projectId === chat.projectId && r.hostId === chat.host?.id,
+          (r) =>
+            r.projectId === displayProject(chat) && r.hostId === chat.host?.id,
         );
     if (!folder) return undefined;
     return {
@@ -804,6 +829,7 @@ function Tree(props: PluginThreadListProps) {
     group: string,
     sort = listSettings.sort,
     limit = listSettings.limit,
+    domGroupKey = group,
   ) => {
     const sorted = sortChats(ts, sort, language);
     const roots = buildChatTree(sorted, sort);
@@ -821,9 +847,10 @@ function Tree(props: PluginThreadListProps) {
       ...listOpts,
       expanded: !!expanded[group],
     });
-    for (const item of shown.rows) {
-      visibleOrderRef.current.push(item.node.thread.id);
-    }
+    groupRowsRef.current.set(
+      domGroupKey,
+      shown.rows.map((item) => item.node.thread.id),
+    );
     const hasHidden = !!expanded[group] || shown.hasHidden;
     const nested = roots.some((root) => root.children.length > 0);
     const bulkHasFiled = Boolean(
@@ -849,11 +876,12 @@ function Tree(props: PluginThreadListProps) {
           bulkTargets={rowSelected ? bulkTargets : undefined}
           dragging={pointerDrag.isDragging}
           onRowPointerDown={(event, rowThread) => {
+            const order = getVisibleOrder();
             const dragged =
               selectionStore.isSelected(rowThread.id) &&
               selectionStore.getState().ids.length >= 2
                 ? selectionStore
-                    .ordered(visibleOrderRef.current)
+                    .ordered(order)
                     .map((id) => threadsById.get(id))
                     .filter((item): item is PluginSidebarThread =>
                       Boolean(item),
@@ -873,7 +901,7 @@ function Tree(props: PluginThreadListProps) {
                 mod: event.metaKey || event.ctrlKey,
                 activeThreadId: props.activeThreadId,
               },
-              visibleOrderRef.current,
+              getVisibleOrder(),
             );
           }}
           onNavigate={props.onNavigate}
@@ -926,23 +954,25 @@ function Tree(props: PluginThreadListProps) {
         <Fragment key={thread.id}>{row}</Fragment>
       );
     };
-    const pinnedIndices: number[] = [];
+    const pinnedKeys: string[] = [];
     for (let i = 0; i < shown.rows.length; i++) {
       const rowId = shown.rows[i]!.node.thread.id;
       if (rowId === props.activeThreadId || selectedIdSet.has(rowId)) {
-        pinnedIndices.push(i);
+        pinnedKeys.push(rowId);
       }
     }
     return (
       <div
         className="pf-chats"
+        data-pf-chat-group={domGroupKey}
         style={{ marginInlineStart: compact || nested ? 0 : treeLayout.chatOffset }}
       >
         <WindowedRows
           group={group}
           items={shown.rows}
           scrollElement={props.experimental_scrollElement}
-          pinnedIndices={pinnedIndices}
+          getItemKey={(row) => row.node.thread.id}
+          pinnedKeys={pinnedKeys}
           renderItem={(row) => renderNode(row)}
         />
         {hasHidden && (
@@ -990,6 +1020,7 @@ function Tree(props: PluginThreadListProps) {
     const scopedFolders = scope?.folders ?? data.folders;
     const scopedThreads = scope?.threads ?? threads;
     const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
+    const chatGroupKey = hostScope && !root ? `${f.id}@${hostScope}` : nodeKey;
     const level = root ? 0 : sectionLevel(data.folders, f);
     const group = !root && isGroupFolder(f);
     const children = sortFoldersByActivity(
@@ -1011,7 +1042,8 @@ function Tree(props: PluginThreadListProps) {
     const target = { projectId: f.projectId, folderId: root ? null : f.id };
     const ts = scopedThreads.filter(
       (t) =>
-        t.projectId === f.projectId && (root ? !place(t) : place(t) === f.id),
+        displayProject(t) === f.projectId &&
+        (root ? !place(t) : place(t) === f.id),
     );
     const folderClosed = isClosed(
       f,
@@ -1036,7 +1068,7 @@ function Tree(props: PluginThreadListProps) {
         }
         const subtreeThreads = root
           ? scopedThreads.filter(
-              (item) => item.projectId === f.projectId && !item.isArchived,
+              (item) => displayProject(item) === f.projectId && !item.isArchived,
             )
           : collectFolderThreads(
               f.id,
@@ -1145,7 +1177,7 @@ function Tree(props: PluginThreadListProps) {
         {!folderClosed && (
           <div className="pf-children" style={childrenStyle}>
             {children.map((c) => node(c, false, hostScope, scope))}
-            {rows(ts, nodeKey, folderLook.sort, folderLook.limit)}
+            {rows(ts, nodeKey, folderLook.sort, folderLook.limit, chatGroupKey)}
           </div>
         )}
       </div>
@@ -1153,6 +1185,7 @@ function Tree(props: PluginThreadListProps) {
   };
   return (
     <div
+      ref={treeRef}
       className={
         "pf pf-tree" + (prefs.view.density === "compact" ? " pf-compact" : "")
       }
@@ -1212,7 +1245,7 @@ function Tree(props: PluginThreadListProps) {
         .map((p) => {
           const projectClosed = isProjectClosed(p.id);
           const projectUnread = threads.some(
-            (t) => t.projectId === p.id && !t.isArchived && !!t.isUnread,
+            (t) => displayProject(t) === p.id && !t.isArchived && !!t.isUnread,
           );
           const syntheticRoot: Folder = {
             id: p.id,
@@ -1239,12 +1272,15 @@ function Tree(props: PluginThreadListProps) {
               threads,
             },
           );
-          const rootThreads = threads.filter(
-            (t) =>
-              ((t.projectId || "") === p.id ||
-                (p.isPersonal && !(t.projectId || ""))) &&
-              !place(t),
-          );
+          const rootThreads = threads.filter((t) => {
+            const proj = displayProject(t) || "";
+            const placed = place(t);
+            const hasValidPlace =
+              Boolean(placed) && data.folders.some((f) => f.id === placed);
+            return (
+              (proj === p.id || (p.isPersonal && !proj)) && !hasValidPlace
+            );
+          });
           dropTargetsRef.current.set(p.id, {
             key: p.id,
             folder: syntheticRoot,
@@ -1300,9 +1336,11 @@ function Tree(props: PluginThreadListProps) {
           (p) => p.isPersonal && !data.roots.some((r) => r.projectId === p.id),
         );
         if (hasPersonalProject) return null;
-        const unplacedThreads = threads.filter(
-          (t) => !t.isArchived && !(t.projectId || "") && !place(t),
-        );
+        const unplacedThreads = threads.filter((t) => {
+          if (t.isArchived || (displayProject(t) || "")) return false;
+          const placed = place(t);
+          return !placed || !data.folders.some((f) => f.id === placed);
+        });
         if (unplacedThreads.length === 0) return null;
         const bucketKey = "__pf_unplaced__";
         const bucketClosed = isProjectClosed(bucketKey);

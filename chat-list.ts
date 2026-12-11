@@ -286,6 +286,26 @@ export function naturalPlaceOf(
 }
 
 /**
+ * Effective project for tree placement: `thread.projectId` when present,
+ * otherwise the project owning the resolved section (for `bb harness` chats
+ * with `projectId: null` and `experimental_workEnvironmentIds`).
+ */
+export function displayProjectOf(
+  thread: Pick<
+    ChatThread,
+    "id" | "projectId" | "environment" | "experimental_workEnvironmentIds"
+  >,
+  folders: readonly { id: string; projectId: string }[],
+  bindings: Record<string, string>,
+  places?: Record<string, string>,
+): string | null {
+  if (thread.projectId) return thread.projectId;
+  const placed = placeOf(thread, bindings, places);
+  if (!placed) return null;
+  return folders.find((f) => f.id === placed)?.projectId ?? null;
+}
+
+/**
  * Where a chat sits in the tree: the section it was filed into by hand, else
  * the section of the folder it works in. An empty place is the project root.
  */
@@ -356,7 +376,7 @@ export function collectFolderThreads<T extends ChatThread>(
   const folderIds = collectSubtreeFolderIds(folderId, projectId, folders);
   return threads.filter(
     (t) =>
-      t.projectId === projectId &&
+      displayProjectOf(t, folders, bindings, places) === projectId &&
       folderIds.has(placeOf(t, bindings, places) ?? ""),
   );
 }
@@ -512,7 +532,9 @@ export function folderActivity<T extends ChatThread>(params: {
     params;
   const sectionThreads = (
     root
-      ? threads.filter((t) => t.projectId === projectId)
+      ? threads.filter(
+          (t) => displayProjectOf(t, folders, bindings, places) === projectId,
+        )
       : collectFolderThreads(
           folderId,
           projectId,
@@ -602,7 +624,10 @@ export function hasFolderUnread<T extends ChatThread>(params: {
     params;
   if (root) {
     return threads.some(
-      (t) => t.projectId === projectId && !t.isArchived && !!t.isUnread,
+      (t) =>
+        displayProjectOf(t, folders, bindings, places) === projectId &&
+        !t.isArchived &&
+        !!t.isUnread,
     );
   }
   const sectionThreads = collectFolderThreads(
@@ -633,7 +658,9 @@ export function threadsToMarkRead<T extends ChatThread>(params: {
   const { folderId, projectId, root, folders, bindings, places, threads } =
     params;
   const sectionThreads = root
-    ? threads.filter((t) => t.projectId === projectId)
+    ? threads.filter(
+        (t) => displayProjectOf(t, folders, bindings, places) === projectId,
+      )
     : collectFolderThreads(
         folderId,
         projectId,

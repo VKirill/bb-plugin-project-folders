@@ -442,6 +442,134 @@ describe("project folder boundaries", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+  it("verifies reused worktree origin on cache miss and forwards reuse environmentId to threads.spawn", async () => {
+    const h = createFakePluginHost({
+      pluginId: "project-folders",
+      agentSkillIds: ["project-folders"],
+      experimental_hostEntry: true,
+      experimental_callHostRpc: async (call) => {
+        if (call.method === "worktree_origins") {
+          const paths = (call.input as { paths: string[] }).paths;
+          return {
+            origins: paths.map((p) => ({
+              path: p,
+              main:
+                p === "/work/nested-wt"
+                  ? "/work/nested"
+                  : p === "/work/other-wt"
+                    ? "/work/other"
+                    : null,
+            })),
+          };
+        }
+        return {};
+      },
+      sdk: {
+        projects: { list: async () => [root] as never },
+        hosts: {
+          list: async () =>
+            [{ id: "h1", name: "Mac", status: "connected" }] as never,
+        },
+        files: {
+          mkdir: async () => ({}) as never,
+          read: async () => {
+            throw new Error("ENOENT: no such file or directory");
+          },
+          write: async () => ({
+            outcome: "written",
+            sha256: "sha",
+            sizeBytes: 1,
+          }),
+        },
+        environments: { list: async () => [] },
+      },
+    });
+    await plugin(h.bb);
+    try {
+      const f = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Nested",
+        relativePath: "nested",
+      })) as { id: string };
+      await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Other",
+        relativePath: "other",
+      });
+      h.harness.inspection.sdk.stub("environments.get", async ({ environmentId }) => ({
+        id: environmentId,
+        projectId: "p1",
+        hostId: "h1",
+        path:
+          environmentId === "env-nested-wt"
+            ? "/work/nested-wt"
+            : environmentId === "env-other-wt"
+              ? "/work/other-wt"
+              : "/work/unknown-wt",
+        isWorktree: true,
+      }));
+      h.harness.inspection.sdk.stub("threads.spawn", async () =>
+        makeThreadResponse({ id: "new-chat", projectId: "p1" }),
+      );
+      h.harness.inspection.sdk.stub("threads.get", async () =>
+        makeThreadResponse({
+          id: "new-chat",
+          projectId: "p1",
+          environmentId: "env-nested-wt",
+        }),
+      );
+      const baseRequest = {
+        projectId: "p1",
+        providerId: "codex",
+        model: "selected-model",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        executionInputSources: { model: "explicit" },
+        input: [{ type: "text", text: "hello" }],
+      };
+
+      // Uncached worktree belonging to another section or unknown origin is rejected.
+      await expect(
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: f.id,
+          request: {
+            ...baseRequest,
+            environment: { type: "reuse", environmentId: "env-other-wt" },
+          },
+        }),
+      ).rejects.toThrow(/srv_workspace_mismatch/);
+      await expect(
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: f.id,
+          request: {
+            ...baseRequest,
+            environment: { type: "reuse", environmentId: "env-unknown-wt" },
+          },
+        }),
+      ).rejects.toThrow(/srv_workspace_mismatch/);
+      expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
+
+      // Verified worktree preserves { type: "reuse", environmentId } in threads.spawn.
+      await h.harness.behavior.callRpc("spawn", {
+        projectId: "p1",
+        folderId: f.id,
+        request: {
+          ...baseRequest,
+          environment: { type: "reuse", environmentId: "env-nested-wt" },
+        },
+      });
+      const [spawnCall] = h.harness.inspection.sdk.callsTo("threads.spawn");
+      expect(spawnCall?.[0]).toMatchObject({
+        environment: { type: "reuse", environmentId: "env-nested-wt" },
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("spawns a chat under a group in the nearest section folder and files it there", async () => {
     const h = await setup();
     try {

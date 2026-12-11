@@ -886,3 +886,120 @@ it("marks every unread project chat from the project root menu", async () => {
   });
   view.lifecycle.unmount();
 });
+it("keeps Shift-range selection in visual device-first order when rootless projects follow MachineSidebar", async () => {
+  const now = Date.now();
+  const chatA = {
+    ...thread,
+    id: "tA",
+    projectId: "p1",
+    title: "Chat A",
+    updatedAt: now + 40,
+    latestAttentionAt: now + 40,
+  };
+  const chatB = {
+    ...thread,
+    id: "tB",
+    projectId: "p1",
+    title: "Chat B",
+    updatedAt: now + 30,
+    latestAttentionAt: now + 30,
+  };
+  const chatC = {
+    ...thread,
+    id: "tC",
+    projectId: "p-rootless",
+    title: "Chat C",
+    environment: null,
+    updatedAt: now + 20,
+    latestAttentionAt: now + 20,
+  };
+  const chatD = {
+    ...thread,
+    id: "tD",
+    projectId: "p-rootless",
+    title: "Chat D",
+    environment: null,
+    updatedAt: now + 10,
+    latestAttentionAt: now + 10,
+  };
+  const view = renderSlot(
+    app.threadLists[0]!,
+    { activeThreadId: null, onNavigate() {} },
+    {
+      sidebarThreads: {
+        threads: [chatA, chatB, chatC, chatD],
+        projects: [{ id: "p-rootless", name: "Rootless", isPersonal: false }],
+      },
+      rpc: {
+        list: () => ({
+          folders: [],
+          roots: [root],
+          machines: [{ id: "h1", name: "Mini", connected: true }],
+          bindings: {},
+          errors: [],
+        }),
+        prefs_get: () => ({
+          prefs: {
+            view: { groupByMachine: true },
+          },
+          items: {},
+        }),
+      },
+    },
+  );
+
+  const rowB = await view.findByText("Chat B");
+  const rowC = await view.findByText("Chat C");
+  fireEvent.click(rowB, { shiftKey: true });
+  fireEvent.click(rowC, { shiftKey: true });
+
+  await waitFor(() => {
+    const selected = Array.from(
+      view.container.querySelectorAll<HTMLElement>(
+        ".pf-selected [data-sidebar-thread-id]",
+      ),
+    ).map((el) => el.dataset.sidebarThreadId);
+    expect(selected).toEqual(["tB", "tC"]);
+  });
+  view.lifecycle.unmount();
+});
+it("displays bb harness chats (projectId: null) inside their bound section in both flat and device-grouped trees", async () => {
+  const harnessChat = {
+    ...thread,
+    id: "t-harness",
+    projectId: null,
+    title: "Harness chat",
+    environment: null,
+    experimental_workEnvironmentIds: ["env-harness"],
+  };
+  for (const groupByMachine of [false, true]) {
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [harnessChat],
+          projects: [{ id: "personal", name: "Personal", isPersonal: true }],
+        },
+        rpc: {
+          list: () => ({
+            folders: [folder],
+            roots: [root],
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+            bindings: { "env-harness": "f1" },
+            errors: [],
+          }),
+          prefs_get: () => ({
+            prefs: {
+              view: { groupByMachine },
+              chatList: { autoCollapseInactive: false },
+            },
+            items: {},
+          }),
+        },
+      },
+    );
+    expect(await view.findByText("Harness chat")).toBeTruthy();
+    view.lifecycle.unmount();
+  }
+});

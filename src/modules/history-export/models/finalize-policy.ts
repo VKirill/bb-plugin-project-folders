@@ -5,18 +5,20 @@ export interface DeleteFinalizeRecord {
   readonly firstAskedAt: number;
   readonly doneAt: number | null;
   readonly lastError: string | null;
+  readonly deletedAt?: number | null;
+  readonly exportedUpdatedAt?: number | null;
 }
 
 export type DeleteFinalizeDecision =
   | {
       readonly action: "proceed";
-      readonly reason: "disabled" | "not-exportable" | "done" | "timeout";
-      readonly lastError?: string | null;
+      readonly reason: "disabled" | "not-exportable" | "done";
     }
   | {
       readonly action: "wait";
-      readonly reason: "first-ask" | "pending";
+      readonly reason: "first-ask" | "pending" | "timeout";
       readonly isFirstAsk: boolean;
+      readonly lastError?: string | null;
     };
 
 export function decideDeleteFinalize(args: {
@@ -45,8 +47,9 @@ export function decideDeleteFinalize(args: {
   }
   if (record && now - record.firstAskedAt >= maxWaitMs) {
     return {
-      action: "proceed",
+      action: "wait",
       reason: "timeout",
+      isFirstAsk: false,
       lastError: record.lastError,
     };
   }
@@ -54,5 +57,6 @@ export function decideDeleteFinalize(args: {
     action: "wait",
     reason: record ? "pending" : "first-ask",
     isFirstAsk: !record,
+    lastError: record?.lastError ?? null,
   };
 }
