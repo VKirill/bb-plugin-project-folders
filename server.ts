@@ -2105,17 +2105,16 @@ export default async function plugin(bb: BbPluginApi) {
     changed();
     return folder;
   }
-  async function locate(threadId: string) {
-    const t = await bb.sdk.threads.get({ threadId });
-    if (!t.environmentId)
-      throw userError("srv_chat_no_workspace");
+  async function exportFolder(t: Awaited<ReturnType<typeof bb.sdk.threads.get>>, confirmAbsence = false) {
+    if (t.environmentId === null) return null;
+    if (!t.environmentId) throw userError("srv_export_waiting");
     const env = await bb.sdk.environments.get({
       environmentId: t.environmentId,
     });
     const placedId = (
       db
         .prepare("SELECT folderId FROM thread_places WHERE threadId=?")
-        .get(threadId) as { folderId: string | null } | undefined
+        .get(t.id) as { folderId: string | null } | undefined
     )?.folderId;
     const placedNode = placedId
       ? folders().find((x) => x.id === placedId)
@@ -2130,8 +2129,24 @@ export default async function plugin(bb: BbPluginApi) {
     );
     const f = placed ?? (section && bindFolder(section, env.hostId)) ??
       ownRoots.find((r) => r.path === canonicalPath(env.hostId, env.path ?? ""));
-    if (!f)
-      throw userError("srv_chat_not_in_tree");
+    if (f) return f;
+    if (!env.path || !env.hostId) throw userError("srv_export_waiting");
+    // A cold sidebar cache is not proof that a linked checkout has no section.
+    if (confirmAbsence && env.isWorktree) {
+      const result = await bb.hosts.experimental_client({ contract: moveHostContract })
+        .call("worktree_origins", { paths: [env.path] }, { hostId: env.hostId });
+      const origin = result.origins.find((o) => o.path === env.path);
+      if (!origin?.main) throw userError("srv_export_waiting");
+      worktreeMains.set(worktreeCacheKey(env.hostId, env.path), { main: origin.main, at: Date.now() });
+      const resolved = sectionForEnvironment(env.hostId, env.path, t.projectId, ownRoots.map((r) => r.path), env.additionalPaths);
+      if (resolved) return bindFolder(resolved, env.hostId);
+    }
+    return null;
+  }
+  async function locate(threadId: string) {
+    const t = await bb.sdk.threads.get({ threadId });
+    const f = await exportFolder(t);
+    if (!f) throw userError(t.environmentId === null ? "srv_chat_no_workspace" : "srv_chat_not_in_tree");
     return { t, f };
   }
   /**
@@ -4168,6 +4183,10 @@ export default async function plugin(bb: BbPluginApi) {
     db,
     isExportEnabled: () => true,
     isExportable: (threadId) => !archives.blocked(threadId),
+    hasExportDestination: async (thread) => {
+      if (threadMoves.blocked(thread.id) || moves.busy(thread.projectId)) throw userError("srv_export_waiting");
+      return (await exportFolder(thread, true)) !== null;
+    },
     persistFinalExport: persistPendingExport,
     enqueueFinalExport: (threadId) =>
       exportQueue.enqueue(threadId, { urgent: true }),
@@ -4202,7 +4221,14 @@ export default async function plugin(bb: BbPluginApi) {
         }
         changed();
       } catch (error) {
-        if (isNonExportableError(error) && !historyExport.shouldExportNative(threadId)) return;
+        if (isNonExportableError(error)) {
+          if (historyExport.store.get(threadId)?.doneAt === null) {
+            historyExport.store.clearNativePending(threadId);
+            bb.log.debug(`Chat export ${threadId}: no destination; parked until delete-finalize confirms`);
+            return;
+          }
+          if (!historyExport.shouldExportNative(threadId)) return;
+        }
         historyExport.onExportFailed(threadId, error);
         throw error;
       }

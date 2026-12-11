@@ -80,6 +80,7 @@ describe("finalize-policy & delete-finalize handler", () => {
       store,
       isExportEnabled: () => true,
       isExportable: () => true,
+      hasExportDestination: async () => true,
       enqueueFinalExport,
       now: () => now,
     });
@@ -397,7 +398,7 @@ describe("server delete_finalize and archive queue durability", () => {
   // Queue timers are virtual, but the platform's archive helper and filesystem are real.
   const waitForArchive = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 10_000 });
 
-  async function setupExportServer() {
+  async function setupExportServer(worktreeMain?: () => string | null) {
     const rootDir = await makeTempDir("pf-srv-export-");
     const writes: unknown[] = [];
     let threadDeletedAt: number | null = 1_000;
@@ -415,6 +416,10 @@ describe("server delete_finalize and archive queue durability", () => {
       agentSkillIds: ["project-folders"],
       experimental_hostEntry: true,
       experimental_callHostRpc: async (call) => {
+        if (call.method === "worktree_origins" && worktreeMain) {
+          const { paths } = call.input as { paths: string[] };
+          return { origins: paths.map((p) => ({ path: p, main: worktreeMain() })) };
+        }
         if (call.method === "write_file_chunk") {
           if (failNativeHost) {
             throw new Error("No host handler registered");
@@ -536,6 +541,72 @@ describe("server delete_finalize and archive queue durability", () => {
       },
     };
   }
+
+  it.each(["no workspace", "outside tree"])("releases a deletion with %s without exporting or retrying", async (scenario) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const thread = vi.fn(async () => makeThreadResponse({
+        id: "t1", projectId: "p1", environmentId: scenario === "no workspace" ? null : "e1",
+      }));
+      ctx.h.harness.inspection.sdk.stub("threads.get", thread);
+      ctx.h.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1", projectId: "p1", hostId: "h1", path: path.join(ctx.rootDir, "..", "unregistered"),
+      }));
+      const native = vi.fn(async () => new Uint8Array([1]));
+      ctx.h.harness.inspection.sdk.stub("threads.experimental_export", native);
+      const hook = ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      const ask = () => hook({ threadId: "t1", projectId: "p1" });
+      expect(await ask()).toEqual({ action: "wait" });
+      await vi.advanceTimersByTimeAsync(1_000);
+      if (scenario === "outside tree") {
+        // A prior miss is not permission to delete if today's project lookup fails.
+        ctx.setFailProjectsLookup(true);
+        vi.setSystemTime(Date.now() + DELETE_FINALIZE_MAX_WAIT_MS + 1);
+        expect(await ask()).toEqual({ action: "wait" });
+        ctx.setFailProjectsLookup(false);
+      }
+      expect(await ask()).toEqual({ action: "proceed" });
+      expect(await ask()).toEqual({ action: "proceed" }); // Another hook may still be waiting.
+      thread.mockClear();
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(thread).not.toHaveBeenCalled();
+      expect(native).not.toHaveBeenCalled();
+      for (const table of ["pending_native_exports", "pending_exports"]) {
+        expect(ctx.h.bb.storage.database().prepare(`SELECT threadId FROM ${table} WHERE threadId='t1'`).get()).toBeFalsy();
+      }
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("waits for a linked checkout's origin before treating it as outside the tree", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    let main: string | null = null;
+    const ctx = await setupExportServer(() => main);
+    try {
+      const section = path.join(ctx.rootDir, "section");
+      await mkdir(section);
+      ctx.h.bb.storage.database().prepare(
+        "INSERT INTO folders (id,projectId,hostId,name,path,sort) VALUES ('section','p1','h1','Section',?,0)",
+      ).run(section);
+      ctx.h.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1", projectId: "p1", hostId: "h1", path: path.join(ctx.rootDir, "checkout"), isWorktree: true,
+      }));
+      const hook = ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      const ask = () => hook({ threadId: "t1", projectId: "p1" });
+      expect(await ask()).toEqual({ action: "wait" });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await ask()).toEqual({ action: "wait" });
+      main = section;
+      expect(await ask()).toEqual({ action: "wait" });
+      await waitForArchive(async () => expect(await ask()).toEqual({ action: "proceed" }));
+      expect(await readFile(path.join(section, ".bb", "chats", "t1", "t1.bb-thread")))
+        .toEqual(Buffer.from([7, 8, 9]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
 
   it("requires a confirmed archive in the replaced section, without a manual placement", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

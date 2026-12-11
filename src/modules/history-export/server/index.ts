@@ -1,5 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { createDeleteFinalizeHandler } from "./handlers/delete-finalize";
+import { createDeleteFinalizeHandler, type DeleteFinalizeHandlerDeps } from "./handlers/delete-finalize";
 import {
   createDeleteFinalizeStore,
   type DeleteFinalizeExportMeta,
@@ -33,6 +33,7 @@ export function createHistoryExportModule(args: {
   readonly db: PluginDatabase;
   readonly isExportEnabled: () => boolean;
   readonly isExportable: (threadId: string, projectId: string) => boolean;
+  readonly hasExportDestination: DeleteFinalizeHandlerDeps["hasExportDestination"];
   readonly persistFinalExport?: (threadId: string) => void;
   readonly enqueueFinalExport: (threadId: string) => void;
 }): HistoryExportModule {
@@ -44,6 +45,7 @@ export function createHistoryExportModule(args: {
     store,
     isExportEnabled: args.isExportEnabled,
     isExportable: args.isExportable,
+    hasExportDestination: args.hasExportDestination,
     transaction: (fn) => db.transaction(fn)(),
     persistFinalExport: (threadId) => {
       store.markNativePending(threadId);

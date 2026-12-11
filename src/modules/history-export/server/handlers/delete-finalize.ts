@@ -7,6 +7,7 @@ export interface DeleteFinalizeHandlerDeps {
   readonly store: DeleteFinalizeStore;
   readonly isExportEnabled: () => boolean;
   readonly isExportable: (threadId: string, projectId: string) => boolean;
+  readonly hasExportDestination: (thread: Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>) => Promise<boolean>;
   readonly persistFinalExport?: (threadId: string) => void;
   readonly enqueueFinalExport: (threadId: string) => void;
   readonly transaction?: (fn: () => void) => void;
@@ -28,12 +29,22 @@ export function createDeleteFinalizeHandler(deps: DeleteFinalizeHandlerDeps) {
     let record = deps.store.get(threadId);
     let currentDeletedAt: number | null = null;
     let lookupVerified = false;
+    let missingDestination = false;
     let lookupError: string | null = null;
     try {
       const threadSnapshot = await deps.bb.sdk.threads.get({ threadId });
       if (threadSnapshot) {
         lookupVerified = true;
         currentDeletedAt = threadSnapshot.deletedAt ?? null;
+        // The worker parks a targetless job without recording a successful export.
+        // Confirm the current placement: an environment can acquire a section while parked.
+        if (record?.doneAt === null && !deps.store.isNativePending(threadId)) {
+          missingDestination = !(await deps.hasExportDestination(threadSnapshot));
+          if (!missingDestination) {
+            deps.store.clear(threadId);
+            record = null; // A destination appeared: enqueue a fresh final export.
+          }
+        }
         if (record && record.doneAt !== null) {
           const restored =
             record.deletedAt !== null && currentDeletedAt === null;
@@ -67,7 +78,7 @@ export function createDeleteFinalizeHandler(deps: DeleteFinalizeHandlerDeps) {
 
     const decision = decideDeleteFinalize({
       exportEnabled: deps.isExportEnabled(),
-      exportable: deps.isExportable(threadId, projectId),
+      exportable: !missingDestination && deps.isExportable(threadId, projectId),
       record,
       now,
       lookupVerified,
