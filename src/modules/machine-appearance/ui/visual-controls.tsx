@@ -144,6 +144,7 @@ const PICKER_ICON_SET: ReadonlySet<string> = new Set(
 /** Legacy stored icon names that map cleanly onto a current host icon name. */
 const LEGACY_PICKER_ALIASES: Readonly<Record<string, string>> = {
   Folder01: "Folder",
+  FolderLibrary: "Layers",
   CheckList: "ListTodo",
   Phone: "Smartphone",
   AiBrain: "AiBrain01",

@@ -20,6 +20,7 @@ const ICON_NAME_SET: ReadonlySet<string> = new Set(ICON_NAMES);
 
 /** Legacy icon names mapped to BB's current host icon registry. */
 const LEGACY_ICON_ALIASES: Readonly<Record<string, BuiltinIconName>> = {
+  FolderLibrary: "Layers",
   Monitor: "Laptop",
   Pencil: "Edit",
   Refresh01: "RotateCcw",

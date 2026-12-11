@@ -39,7 +39,14 @@ export function useSelectionDismiss(
 
     const onPointerDown = (event: PointerEvent) => {
       if (store.getState().ids.length === 0) return;
-      if (event.button === 2 || event.shiftKey) return;
+      if (
+        event.button === 2 ||
+        event.shiftKey ||
+        event.metaKey ||
+        event.ctrlKey
+      ) {
+        return;
+      }
       const target = event.target;
       if (!(target instanceof Element)) return;
       if (target.closest("[data-pf-selected]")) return;

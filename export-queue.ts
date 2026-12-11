@@ -6,6 +6,7 @@ export function makeExportQueue(options: {
   cooldownMs?: number;
 }) {
   const pending = new Map<string, number>();
+  const urgentIds = new Set<string>();
   const recent = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: Promise<void> | undefined;
@@ -24,6 +25,7 @@ export function makeExportQueue(options: {
         if (!entry) return arm();
         const [id] = entry;
         pending.delete(id);
+        urgentIds.delete(id);
         active = Promise.resolve()
           .then(() => options.run(id))
           .then(() => {
@@ -38,7 +40,7 @@ export function makeExportQueue(options: {
             recent.set(id, next);
             for (const [key, at] of recent)
               if (at < Date.now()) recent.delete(key);
-            if (pending.has(id))
+            if (pending.has(id) && !urgentIds.has(id))
               pending.set(id, Math.max(pending.get(id)!, next));
             active = undefined;
             arm();
@@ -50,8 +52,19 @@ export function makeExportQueue(options: {
   }
 
   return {
-    enqueue(id: string) {
-      if (stopped || pending.has(id)) return;
+    enqueue(id: string, opts?: { urgent?: boolean }) {
+      if (stopped) return;
+      if (opts?.urgent) {
+        const now = Date.now();
+        urgentIds.add(id);
+        const existing = pending.get(id);
+        if (existing === undefined || existing > now) {
+          pending.set(id, now);
+          arm();
+        }
+        return;
+      }
+      if (pending.has(id)) return;
       pending.set(id, Math.max(Date.now() + delay, recent.get(id) ?? 0));
       arm();
     },

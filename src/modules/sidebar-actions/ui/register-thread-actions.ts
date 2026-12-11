@@ -4,6 +4,7 @@ import {
   experimental_copyToClipboard,
   experimental_useActiveComposer,
   experimental_useSidebarThreads,
+  useBbContext,
   useComposers,
   type PluginAppBuilder,
   type PluginComposerApi,
@@ -25,7 +26,34 @@ interface InsertActionData {
   byId: ReadonlyMap<string, PluginSidebarThread>;
   activeComposer: PluginComposerApi | null;
   composers: readonly PluginComposerApi[];
+  activeThreadId: string | null;
   lang: string;
+}
+
+function pickTargetComposer(
+  contextComposer: PluginComposerApi | null,
+  data: InsertActionData,
+): PluginComposerApi | null {
+  const preferred = contextComposer ?? data.activeComposer ?? null;
+  if (data.activeThreadId) {
+    if (
+      preferred &&
+      preferred.scope.kind !== "new-thread"
+    ) {
+      return preferred;
+    }
+    const matchingOpenThread = data.composers.find(
+      (item) =>
+        item.scope.kind === "thread" &&
+        item.scope.threadId === data.activeThreadId,
+    );
+    if (matchingOpenThread) return matchingOpenThread;
+    const anyThreadComposer = data.composers.find(
+      (item) => item.scope.kind === "thread",
+    );
+    if (anyThreadComposer) return anyThreadComposer;
+  }
+  return preferred ?? data.composers[0] ?? null;
 }
 
 function toRefTargets(
@@ -77,11 +105,16 @@ function insertThreadRefs(
   data: InsertActionData,
 ): void {
   if (targets.length === 0) return;
-  const composer =
-    contextComposer ?? data.activeComposer ?? data.composers[0] ?? null;
+  const composer = pickTargetComposer(contextComposer, data);
   pfDebug("thread-ref", "insert", {
     count: targets.length,
     composer: Boolean(composer),
+    composerKey: composer?.key ?? null,
+    composerScopeKind: composer?.scope.kind ?? null,
+    composerThreadId:
+      composer?.scope.kind === "thread" ? composer.scope.threadId : null,
+    activeThreadId: data.activeThreadId,
+    composersCount: data.composers.length,
   });
   if (!composer) {
     showSidebarNotice(
@@ -93,7 +126,11 @@ function insertThreadRefs(
   const refTargets = toRefTargets(targets, data.byId);
   const parts = buildThreadMentionParts(refTargets);
   try {
-    composer.insert(parts, { at: "cursor" });
+    try {
+      composer.insert(parts, { at: "cursor" });
+    } catch {
+      composer.insert(parts, { at: "end" });
+    }
     composer.focus();
   } catch (error) {
     pfDebug("thread-ref", "insert-fallback", {
@@ -159,11 +196,20 @@ export function registerSidebarThreadActions(app: PluginAppBuilder): void {
         ? experimental_useActiveComposer()
         : null;
       const composers = hasRuntimeMember("useComposers") ? useComposers() : [];
+      const bbContext = hasRuntimeMember("useBbContext")
+        ? useBbContext()
+        : null;
       const byId = useMemo(
         () => new Map(threads.map((thread) => [thread.id, thread])),
         [threads],
       );
-      return { byId, activeComposer, composers, lang };
+      return {
+        byId,
+        activeComposer,
+        composers,
+        activeThreadId: bbContext?.threadId ?? null,
+        lang,
+      };
     },
     item({ thread, composer, data }) {
       return {

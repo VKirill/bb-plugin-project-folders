@@ -4116,7 +4116,7 @@ export default async function plugin(bb: BbPluginApi) {
     db,
     isExportEnabled: () => true,
     isExportable: (threadId) => !archives.blocked(threadId),
-    enqueueFinalExport: (threadId) => enqueueExport(threadId),
+    enqueueFinalExport: (threadId) => enqueueExport(threadId, true),
   });
   const exportQueue = makeExportQueue({
     async run(threadId) {
@@ -4159,7 +4159,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("thread.idle", ({ thread }) => enqueueExport(thread.id));
   bb.events.on("thread.archived", ({ thread }) => {
     historyExport.markNeedsNativeExport(thread.id);
-    enqueueExport(thread.id);
+    enqueueExport(thread.id, true);
   });
   bb.events.on("thread.created", ({ thread }) => {
     enqueueExport(thread.id);
@@ -4183,11 +4183,11 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("experimental_host.deleted", () =>
     invalidate(["tree", "machines"]),
   );
-  function enqueueExport(threadId: string) {
+  function enqueueExport(threadId: string, urgent = false) {
     db.prepare("INSERT OR IGNORE INTO pending_exports VALUES (?)").run(
       threadId,
     );
-    exportQueue.enqueue(threadId);
+    exportQueue.enqueue(threadId, urgent ? { urgent: true } : undefined);
   }
   /**
    * A place to run, offered to BB's own New thread screen. Without it the
