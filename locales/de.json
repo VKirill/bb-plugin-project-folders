@@ -563,5 +563,10 @@
   "Подключить проекты с других машин": "Projekte von anderen Geräten verbinden",
   "Привяжите существующий проект с другого устройства: папка создастся при необходимости, и проект сразу появится в дереве этой машины.": "Verknüpfen Sie ein bestehendes Projekt von einem anderen Gerät: Der Ordner wird bei Bedarf erstellt und das Projekt erscheint sofort unter diesem Gerät.",
   "Подключить": "Verbinden",
-  "Подключаю…": "Verbinde…"
+  "Подключаю…": "Verbinde…",
+  "Скопировать ссылку": "Link kopieren",
+  "Открыть в разделении": "In geteilter Ansicht öffnen",
+  "Переключиться на разделение": "Zur geteilten Ansicht wechseln",
+  "Обновить название": "Titel neu generieren",
+  "Из архива": "Aus dem Archiv holen"
 }

@@ -12,7 +12,7 @@ import { installTestMatchMedia } from "./test-match-media";
 import type {
   ThreadActionTargetSource,
   ThreadMenuEntry,
-} from "./thread-actions-compat";
+} from "./src/modules/chat-list";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -105,7 +105,9 @@ async function openNativeMenu(options: Parameters<typeof mount>[0] = {}) {
   installHostThreadActions();
   const view = mount(options);
   fireEvent.contextMenu(await view.findByText("Example chat"));
-  await waitFor(() => view.getByRole("menuitem", { name: "Copy link" }));
+  await waitFor(() =>
+    expect(view.getAllByRole("menuitem").length).toBeGreaterThan(0),
+  );
   return view;
 }
 
@@ -124,6 +126,34 @@ it("shows every action bb and the installed plugins register, in bb's groups", a
     "Move to section…",
     "Archive",
     "Delete",
+  ]);
+  view.lifecycle.unmount();
+});
+
+it("shows bb's own rows in the plugin's language and leaves third-party rows alone", async () => {
+  localStorage.setItem("project-folders:language", "ru");
+  const view = await openNativeMenu();
+  expect(rowLabels(view)).toEqual([
+    "Скопировать ссылку",
+    "Закрепить",
+    "Отметить непрочитанным",
+    "Notifications",
+    "Переименовать",
+    "Обновить название",
+    "Переместить в подраздел…",
+    "В архив",
+    "Удалить",
+  ]);
+  fireEvent.click(view.getByRole("menuitem", { name: "Notifications" }));
+  expect(
+    view
+      .getAllByRole("menuitemradio")
+      .map((row) => row.textContent),
+  ).toEqual([
+    "Same as default",
+    "All activity",
+    "Needs input only",
+    "Muted",
   ]);
   view.lifecycle.unmount();
 });
@@ -172,6 +202,34 @@ it("runs the picked value of a choice action", async () => {
   view.lifecycle.unmount();
 });
 
+it("keeps a disabled choice action from opening or running", async () => {
+  const chosen = vi.fn();
+  const entries = (
+    target: { id: string },
+    options: { requestRename?(threadId: string): void },
+  ): ThreadMenuEntry[] =>
+    hostThreadActions(target, {
+      requestRename: options.requestRename ?? (() => undefined),
+    }).map((entry) =>
+      entry.key === "push-notifications/notifications"
+        ? {
+            ...entry,
+            action: { ...entry.action, disabled: true, run: chosen },
+          }
+        : entry,
+    );
+  removeHostThreadActions();
+  installHostThreadActions(entries);
+  const view = mount();
+  fireEvent.contextMenu(await view.findByText("Example chat"));
+  const trigger = await view.findByRole("menuitem", { name: "Notifications" });
+  expect(trigger.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(trigger);
+  expect(chosen).not.toHaveBeenCalled();
+  expect(view.queryAllByRole("menuitemradio")).toHaveLength(0);
+  view.lifecycle.unmount();
+});
+
 it("evaluates bb's actions against the thread fields they read", async () => {
   const seen: ThreadActionTargetSource[] = [];
   // BB 0.51's sidebar payload carries fields the 0.4.104 typings lack.
@@ -192,7 +250,9 @@ it("evaluates bb's actions against the thread fields they read", async () => {
   });
   const view = mount({ row: rich });
   fireEvent.contextMenu(await view.findByText("Example chat"));
-  await waitFor(() => view.getByRole("menuitem", { name: "Copy link" }));
+  await waitFor(() =>
+    expect(view.getAllByRole("menuitem").length).toBeGreaterThan(0),
+  );
   expect(seen.at(-1)).toEqual({
     id: "t1",
     projectId: "p1",

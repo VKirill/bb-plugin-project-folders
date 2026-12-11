@@ -563,5 +563,10 @@
   "Подключить проекты с других машин": "Conectar projetos de outros dispositivos",
   "Привяжите существующий проект с другого устройства: папка создастся при необходимости, и проект сразу появится в дереве этой машины.": "Vincule um projeto existente de outro dispositivo: a pasta será criada se necessário e o projeto aparecerá imediatamente neste dispositivo.",
   "Подключить": "Conectar",
-  "Подключаю…": "Conectando…"
+  "Подключаю…": "Conectando…",
+  "Скопировать ссылку": "Copiar link",
+  "Открыть в разделении": "Abrir em visualização dividida",
+  "Переключиться на разделение": "Mudar para visualização dividida",
+  "Обновить название": "Regenerar título",
+  "Из архива": "Desarquivar"
 }

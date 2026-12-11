@@ -82,7 +82,6 @@ import {
   useState,
   useRef,
   type DragEventHandler,
-  type ReactNode,
 } from "react";
 import {
   definePluginApp,
@@ -100,11 +99,6 @@ import {
   type PluginSidebarThread,
   type PluginSidebarThreadActions,
 } from "@get-bb/plugin-sdk/app";
-import {
-  threadActionGroups,
-  useThreadActions,
-  type ThreadMenuEntry,
-} from "./thread-actions-compat";
 import { createPortal } from "react-dom";
 import type { Folder, ComposerRequest, rpcContract } from "./server";
 import type { Archive } from "./archive";
@@ -135,7 +129,10 @@ import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./src/modules/repo-hosting/ui";
 import { statusLabels, threadStatus } from "./thread-status";
-import { ThreadStatusIcon } from "./src/modules/chat-list";
+import {
+  ThreadMenuItems,
+  ThreadStatusIcon,
+} from "./src/modules/chat-list";
 import {
   ProjectWorkingFoldersPane,
   useWorkingFoldersAvailable,
@@ -2160,132 +2157,6 @@ function ThreadRow({
   );
 }
 
-/**
- * The chat row's menu: every action bb and the installed plugins register for a
- * thread — copy link, pin, mark unread, notifications, rename, regenerate the
- * title, archive, delete — plus this plugin's "Move to section" and "File back
- * where it works" rows in bb's `organize` group.
- *
- * bb's list is empty until bb has loaded the thread, so the plugin's own rows
- * are always there and the menu is never blank.
- */
-function ThreadMenuItems({
-  thread,
-  onMove,
-  onUnplace,
-  requestRename,
-  fallback,
-}: {
-  thread: PluginSidebarThread;
-  onMove: (thread: PluginSidebarThread) => void;
-  onUnplace?: () => void;
-  requestRename: () => void;
-  /** The rows a host without the thread-actions API gets instead. */
-  fallback: ReactNode;
-}) {
-  const groups = threadActionGroups();
-  const entries = useThreadActions(thread, {
-    requestRename: () => requestRename(),
-  });
-  if (entries === null) return <>{fallback}</>;
-
-  const own: ThreadMenuEntry[] = [
-    {
-      key: "project-folders:move-chat",
-      group: groups.organize,
-      action: {
-        label: t("Переместить в подраздел…"),
-        icon: "Folder",
-        run: () => onMove(thread),
-      },
-    },
-    ...(onUnplace
-      ? [
-          {
-            key: "project-folders:unplace",
-            group: groups.organize,
-            action: {
-              label: t("Вернуть в рабочую папку"),
-              icon: "FolderSync",
-              run: onUnplace,
-            },
-          },
-        ]
-      : []),
-  ];
-  const order = [
-    groups.open,
-    groups.state,
-    groups.organize,
-    groups.settings,
-    groups.lifecycle,
-  ];
-  const rank = (group: string) => {
-    const index = order.indexOf(group);
-    return index === -1 ? order.length : index;
-  };
-  // bb hands the rows over in its own order, so a stable sort keeps each group
-  // in it and only lifts the groups this plugin knows above the unknown ones.
-  const rows = [...entries, ...own].sort(
-    (left, right) => rank(left.group) - rank(right.group),
-  );
-
-  return (
-    <>
-      {rows.map((row, index) => {
-        const previous = rows[index - 1];
-        return (
-          <Fragment key={row.key}>
-            {previous !== undefined && previous.group !== row.group && (
-              <DropdownMenuSeparator />
-            )}
-            {row.action.choices ? (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Icon name={row.action.icon} />
-                  {row.action.label}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  <DropdownMenuRadioGroup
-                    value={
-                      row.action.choices.items.find((item) => item.selected)
-                        ?.id ?? ""
-                    }
-                    onValueChange={(value) => {
-                      void row.action.run(value);
-                    }}
-                  >
-                    {row.action.choices.items.map((item) => (
-                      <DropdownMenuRadioItem
-                        key={item.id}
-                        value={item.id}
-                        disabled={item.disabled}
-                      >
-                        {item.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ) : (
-              <DropdownMenuItem
-                variant={row.action.variant}
-                disabled={row.action.disabled}
-                onSelect={() => void row.action.run()}
-              >
-                <Icon name={row.action.icon} />
-                {row.action.label}
-                {row.action.detail !== undefined && (
-                  <span className="pf-menu-detail">{row.action.detail}</span>
-                )}
-              </DropdownMenuItem>
-            )}
-          </Fragment>
-        );
-      })}
-    </>
-  );
-}
 
 /** The chat row's menu on a host whose sidebar actions have no menu API. */
 function OwnThreadMenu({

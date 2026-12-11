@@ -1,8 +1,11 @@
+// Imported straight from the module's compat file: this helper loads before
+// `loadPluginApp`, and the module barrel pulls in SDK imports that the test
+// harness has to install first.
 import {
   threadActionGroups,
   type ThreadActionTargetSource,
   type ThreadMenuEntry,
-} from "./thread-actions-compat";
+} from "./src/modules/chat-list/thread-actions-compat";
 
 /**
  * The thread actions bb and its bundled plugins register in a real install, in
@@ -32,7 +35,7 @@ export function hostThreadActions(
     {
       key: "bb--core/read",
       group: "1_state",
-      action: { label: "Mark as unread", icon: "Mail", run: noop },
+      action: { label: "Mark unread", icon: "Mail", run: noop },
     },
     {
       key: "push-notifications/notifications",
@@ -40,11 +43,12 @@ export function hostThreadActions(
       action: {
         label: "Notifications",
         icon: "BellDot",
-        detail: "All messages",
+        detail: "All activity",
         choices: {
           items: [
-            { id: "all", label: "All messages", selected: true },
-            { id: "input-only", label: "Only when input is needed" },
+            { id: "default", label: "Same as default" },
+            { id: "all", label: "All activity", selected: true },
+            { id: "input-only", label: "Needs input only" },
             { id: "muted", label: "Muted" },
           ],
         },
