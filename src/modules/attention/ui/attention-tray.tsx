@@ -4,11 +4,9 @@ import {
   experimental_useSidebarThreads,
   useBbNavigate,
   useSdk,
-  type PluginNavPanelProps,
+  type ExperimentalSidebarFooterDisclosureProps,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
-import { Button } from "../../../../components/ui/button";
-import { Icon } from "../../../../components/ui/icon";
 import { direction, t, useLanguage } from "../../../../i18n";
 import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import { useTreeWithThreads } from "../../tree-data";
@@ -38,7 +36,16 @@ function threadAccessibleTitle(thread: PluginSidebarThread): string {
   );
 }
 
-export default function AttentionPanel(_props: PluginNavPanelProps) {
+// On phones the sidebar is a drawer over the chat; tapping its backdrop closes it.
+function closeMobileDrawer(): void {
+  document
+    .querySelector<HTMLElement>('[data-sidebar-mobile-backdrop][data-state="open"]')
+    ?.click();
+}
+
+export default function AttentionTray({
+  dismiss,
+}: ExperimentalSidebarFooterDisclosureProps) {
   const lang = useLanguage();
   const { threads, projects } = experimental_useSidebarThreads();
   const { data } = useTreeWithThreads(threads);
@@ -95,51 +102,35 @@ export default function AttentionPanel(_props: PluginNavPanelProps) {
     }
     event.preventDefault();
     navigate.toThread(threadId);
+    dismiss();
+    closeMobileDrawer();
   };
 
   return (
     <div
-      className="pf pf-panel pf-attention-panel"
+      className="pf pf-attn-tray"
       data-bb-ru-skip=""
       data-bb-russian-skip=""
       dir={direction()}
     >
-      <header className="pf-attention-head">
-        <div className="pf-attention-title-wrap">
-          <h1>{t("Требуют внимания")}</h1>
-          {items.length > 0 && (
-            <span className="pf-attention-count" aria-hidden="true">
-              {items.length}
-            </span>
-          )}
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={marking || unread.length === 0}
-          onClick={() => void readAll()}
-        >
-          <Icon name="Check" aria-hidden="true" />
-          {t("Прочитать всё")}
-        </Button>
-      </header>
+      <div className="pf-attn-head">
+        <span className="pf-attn-heading">{t("Требуют внимания")}</span>
+        {unread.length > 0 ? (
+          <button
+            type="button"
+            className="pf-attn-readall"
+            disabled={marking}
+            onClick={() => void readAll()}
+          >
+            {t("Прочитать всё")}
+          </button>
+        ) : null}
+      </div>
 
       {items.length === 0 ? (
-        <div className="pf-attention-empty">
-          <span className="pf-attention-empty-icon" aria-hidden="true">
-            <Icon name="BellDot" />
-          </span>
-          <p className="pf-attention-empty-title">
-            {t("Сейчас ничего не требует внимания.")}
-          </p>
-          <p className="pf-attention-empty-hint">
-            {t(
-              "Здесь появятся чаты с вопросом агента, ошибкой или новым ответом.",
-            )}
-          </p>
-        </div>
+        <p className="pf-attn-empty">{t("Сейчас ничего не требует внимания.")}</p>
       ) : (
-        <ul className="pf-attention-list" role="list">
+        <ul className="pf-attn-list" role="list">
           {items.map(({ thread, kind }) => {
             const statusLabel = t(STATUS_LABEL_KEY[kind]);
             const location = threadLocationLabel(thread, {
@@ -160,9 +151,9 @@ export default function AttentionPanel(_props: PluginNavPanelProps) {
 
             const content = (
               <>
-                <span className="pf-attention-dot" aria-hidden="true" />
-                <span className="pf-attention-body">
-                  <span className="pf-attention-row-title">
+                <span className="pf-attn-dot" aria-hidden="true" />
+                <span className="pf-attn-body">
+                  <span className="pf-attn-title">
                     {typeof thread.displayTitle === "string" &&
                     hasRuntimeMember("ThreadTitle") ? (
                       <ThreadTitle threadId={thread.id} />
@@ -170,10 +161,7 @@ export default function AttentionPanel(_props: PluginNavPanelProps) {
                       threadAccessibleTitle(thread)
                     )}
                   </span>
-                  <span className="pf-attention-row-meta">{meta}</span>
-                </span>
-                <span className="pf-attention-status-pill" data-kind={kind}>
-                  {statusLabel}
+                  <span className="pf-attn-meta">{meta}</span>
                 </span>
               </>
             );
@@ -182,7 +170,7 @@ export default function AttentionPanel(_props: PluginNavPanelProps) {
               <li key={thread.id}>
                 {thread.href ? (
                   <a
-                    className="pf-attention-row"
+                    className="pf-attn-row"
                     href={thread.href}
                     data-kind={kind}
                     aria-label={accessibleName}
@@ -193,7 +181,7 @@ export default function AttentionPanel(_props: PluginNavPanelProps) {
                 ) : (
                   <button
                     type="button"
-                    className="pf-attention-row"
+                    className="pf-attn-row"
                     data-kind={kind}
                     aria-label={accessibleName}
                     onClick={(event) => openThread(event, thread.id)}

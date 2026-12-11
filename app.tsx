@@ -140,7 +140,10 @@ import {
   viewPatchForMode,
   type SidebarViewMode,
 } from "./src/modules/sidebar-view";
-import { useAttentionBadge } from "./src/modules/attention";
+import {
+  AttentionBellIcon,
+  AttentionCounter,
+} from "./src/modules/attention";
 import {
   sidebarTreeLayout,
   TREE_ROW_PADDING,
@@ -1837,8 +1840,8 @@ export default definePluginApp((app) => {
   const LazyPanel = experimental_lazy(
     () => import("./src/modules/management/ui/panel-page"),
   );
-  const LazyAttentionPanel = experimental_lazy(
-    () => import("./src/modules/attention/ui/attention-panel"),
+  const LazyAttentionTray = experimental_lazy(
+    () => import("./src/modules/attention/ui/attention-tray"),
   );
   const LazySettingsSection = experimental_lazy(
     () => import("./src/modules/management/ui/settings-page"),
@@ -1860,14 +1863,30 @@ export default definePluginApp((app) => {
     icon: "Folder",
     component: LazyPanel,
   });
-  app.slots.navPanel({
-    id: "attention",
-    path: "attention",
-    title: t("Требуют внимания"),
-    icon: "BellDot",
-    component: LazyAttentionPanel,
-    experimental_useBadge: useAttentionBadge,
-  });
+  if (typeof app.experimental_sidebarFooter?.register === "function") {
+    let bellIcon = "BellDot";
+    if (
+      typeof app.experimental_icons?.register === "function" &&
+      typeof app.slots.experimental_appOverlay === "function"
+    ) {
+      bellIcon = "project-folders/Bell";
+      app.experimental_icons.register({
+        name: bellIcon,
+        component: AttentionBellIcon,
+      });
+      app.slots.experimental_appOverlay({
+        id: "attention-counter",
+        component: AttentionCounter,
+      });
+    }
+    app.experimental_sidebarFooter.register({
+      kind: "disclosure",
+      id: "attention",
+      label: t("Требуют внимания"),
+      icon: bellIcon,
+      component: LazyAttentionTray,
+    });
+  }
   app.slots.settingsSection({
     id: "settings",
     component: LazySettingsSection,

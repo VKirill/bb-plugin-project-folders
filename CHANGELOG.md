@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- Move **Needs attention** from a full-page left-rail `navPanel` to BB's native sidebar-footer dropdown disclosure (`experimental_sidebarFooter`, `kind: "disclosure"`) with a live urgency-colored bell badge (`project-folders/Bell`), opening upward over the current chat without navigating away while showing each chat's **Project / Section** path, relative time, and **Mark all as read**.
+
 ## 0.16.0
 
 - Add a native **Needs attention** navigation panel (`BellDot`) with BB's host-drawn numeric badge (`experimental_useBadge`, colored by urgency: critical for errors, warning for waiting on input, neutral for finished unread chats), showing each chat's project and section path, relative timestamp, and a **Mark all as read** button.

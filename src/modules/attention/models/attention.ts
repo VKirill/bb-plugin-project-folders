@@ -170,3 +170,48 @@ export function threadLocationLabel(
     chain.length > 2 ? chain.slice(chain.length - 2).join(" / ") : chain.join(" / ");
   return [projectName, sectionLabel].filter(Boolean).join(" / ");
 }
+
+export type AttentionTone = "critical" | "warning" | "neutral";
+
+export interface AttentionSummary {
+  count: number;
+  tone: AttentionTone;
+}
+
+export function summarizeAttention(
+  threads: readonly AttentionThreadInput[],
+): AttentionSummary {
+  const items = attentionThreads(threads);
+  if (items.length === 0) return { count: 0, tone: "neutral" };
+  const hasError = items.some((item) => item.kind === "error");
+  const hasAsk = items.some((item) => item.kind === "ask");
+  return {
+    count: items.length,
+    tone: hasError ? "critical" : hasAsk ? "warning" : "neutral",
+  };
+}
+
+// Footer icons render outside plugin thread slots, so the lightweight overlay
+// publishes the live count and urgency tone here for the bell icon to read.
+let currentSummary: AttentionSummary = { count: 0, tone: "neutral" };
+const summaryListeners = new Set<() => void>();
+
+export function setAttentionSummary(next: AttentionSummary): void {
+  if (
+    next.count === currentSummary.count &&
+    next.tone === currentSummary.tone
+  ) {
+    return;
+  }
+  currentSummary = next;
+  for (const listener of summaryListeners) listener();
+}
+
+export function getAttentionSummary(): AttentionSummary {
+  return currentSummary;
+}
+
+export function subscribeAttentionSummary(listener: () => void): () => void {
+  summaryListeners.add(listener);
+  return () => summaryListeners.delete(listener);
+}

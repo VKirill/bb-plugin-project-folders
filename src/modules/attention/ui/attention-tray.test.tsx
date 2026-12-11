@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import { setAttentionSummary } from "../models/attention";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -10,6 +11,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   cleanup();
+  setAttentionSummary({ count: 0, tone: "neutral" });
   localStorage.clear();
   document.documentElement.lang = "";
 });
@@ -72,18 +74,26 @@ const makeThread = (
     ...over,
   }) as PluginSidebarThread;
 
-describe("attention navPanel", () => {
-  it("registers as second navPanel with BellDot icon and experimental_useBadge", () => {
-    expect(app.navPanels[0]?.id).toBe("folders");
-    const panel = app.navPanels.find((p) => p.id === "attention");
-    expect(panel).toBeTruthy();
-    expect(panel?.icon).toBe("BellDot");
-    expect(typeof panel?.experimental_useBadge).toBe("function");
+describe("attention sidebar-footer disclosure tray", () => {
+  it("registers as a sidebar footer disclosure with custom Bell icon and counter overlay (no left-rail navPanel)", () => {
+    expect(app.navPanels.map((p) => p.id)).toEqual(["folders"]);
+    const footer = app.experimentalSidebarFooterItems.find(
+      (item) => item.id === "attention",
+    );
+    expect(footer).toBeTruthy();
+    expect(footer?.kind).toBe("disclosure");
+    expect(footer?.icon).toBe("project-folders/Bell");
+    expect(app.icons.some((i) => i.name === "project-folders/Bell")).toBe(true);
+    expect(app.appOverlays.some((o) => o.id === "attention-counter")).toBe(true);
   });
 
-  it("renders attention threads with Project / Section, navigates on click, and marks all read", async () => {
+  it("renders attention rows with Project / Section, dismisses on click, and marks all read", async () => {
     localStorage.setItem("project-folders:language", "ru");
-    const panel = app.navPanels.find((p) => p.id === "attention")!;
+    const footer = app.experimentalSidebarFooterItems.find(
+      (item) => item.id === "attention",
+    )!;
+    if (footer.kind !== "disclosure") throw new Error("expected disclosure");
+    const dismiss = vi.fn();
     const markRead = vi.fn(async () => ({}) as never);
     const threads = [
       makeThread("t-ask", {
@@ -102,9 +112,10 @@ describe("attention navPanel", () => {
         isUnread: true,
       }),
     ];
+
     const view = renderSlot(
-      panel,
-      { subPath: "" },
+      footer,
+      { dismiss },
       {
         sidebarThreads: {
           threads,
@@ -164,6 +175,7 @@ describe("attention navPanel", () => {
         (call) => call.method === "toThread" && call.threadId === "t-ask",
       ),
     ).toBe(true);
+    expect(dismiss).toHaveBeenCalledTimes(1);
 
     const readAllBtn = view.getByRole("button", { name: "Прочитать всё" });
     fireEvent.click(readAllBtn);
@@ -174,12 +186,43 @@ describe("attention navPanel", () => {
     view.lifecycle.unmount();
   });
 
-  it("shows empty state and disables Mark all read when nothing needs attention", async () => {
+  it("updates bell icon badge via AttentionCounter overlay and shows empty state when quiet", async () => {
     localStorage.setItem("project-folders:language", "ru");
-    const panel = app.navPanels.find((p) => p.id === "attention")!;
-    const view = renderSlot(
-      panel,
-      { subPath: "" },
+    const overlay = app.appOverlays.find((o) => o.id === "attention-counter")!;
+    const bellIcon = app.icons.find((i) => i.name === "project-folders/Bell")!;
+    const IconComp = bellIcon.component;
+
+    const iconView = render(<IconComp />);
+    expect(iconView.container.querySelector(".pf-attn-bell-badge")).toBeNull();
+
+    const counterView = renderSlot(
+      overlay,
+      {},
+      {
+        sidebarThreads: {
+          threads: [
+            makeThread("t-err", { indicator: "unread-error", isUnread: true }),
+            makeThread("t-done", { isUnread: true }),
+          ],
+          projects: [],
+        },
+      },
+    );
+    await waitFor(() => {
+      const badge = iconView.container.querySelector(".pf-attn-bell-badge");
+      expect(badge?.textContent).toBe("2");
+      expect(badge?.getAttribute("data-tone")).toBe("critical");
+    });
+    counterView.lifecycle.unmount();
+    iconView.unmount();
+
+    const footer = app.experimentalSidebarFooterItems.find(
+      (item) => item.id === "attention",
+    )!;
+    if (footer.kind !== "disclosure") throw new Error("expected disclosure");
+    const emptyView = renderSlot(
+      footer,
+      { dismiss: vi.fn() },
       {
         sidebarThreads: { threads: [makeThread("quiet")], projects: [] },
         rpc: {
@@ -195,12 +238,9 @@ describe("attention navPanel", () => {
       },
     );
     expect(
-      await view.findByText("Сейчас ничего не требует внимания."),
+      await emptyView.findByText("Сейчас ничего не требует внимания."),
     ).toBeTruthy();
-    const readAllBtn = view.getByRole("button", {
-      name: "Прочитать всё",
-    }) as HTMLButtonElement;
-    expect(readAllBtn.disabled).toBe(true);
-    view.lifecycle.unmount();
+    expect(emptyView.queryByRole("button", { name: "Прочитать всё" })).toBeNull();
+    emptyView.lifecycle.unmount();
   });
 });
