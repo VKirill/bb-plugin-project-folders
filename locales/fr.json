@@ -615,5 +615,10 @@
   "Удалить ({n})": "Supprimer {n} discussions",
   "Переместить в раздел": "Déplacer vers une section",
   "Чаты": "Discussions",
-  "Действия для выбранных ({n})": "Actions pour {n} discussions"
+  "Действия для выбранных ({n})": "Actions pour {n} discussions",
+  "Как выше": "Comme le niveau supérieur",
+  "Как выше ({mode})": "Comme ci-dessus ({mode})",
+  "Применяется ко всем чатам и разделам ниже; ручные настройки сохраняются.": "S’applique à toutes les discussions et sections inférieures ; les réglages manuels sont conservés.",
+  "Уведомления отключены": "Notifications en sourdine",
+  "Уведомления отключены (унаследовано)": "Notifications en sourdine (hérité)"
 }

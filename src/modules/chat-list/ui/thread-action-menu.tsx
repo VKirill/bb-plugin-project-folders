@@ -155,7 +155,11 @@ function ChoiceRows({
           }}
         >
           {choice.icon !== undefined ? (
-            <Icon name={choice.icon} aria-hidden="true" />
+            <Icon
+              name={choice.icon}
+              className="size-4 shrink-0"
+              aria-hidden="true"
+            />
           ) : null}
           <span className="min-w-0 flex-1 truncate">{choice.label}</span>
           {choice.selected ? (
@@ -208,7 +212,11 @@ function ActionRow({
           void action.run();
         }}
       >
-        <Icon name={action.icon} aria-hidden="true" />
+        <Icon
+          name={action.icon}
+          className="size-4 shrink-0"
+          aria-hidden="true"
+        />
         <ActionLabel action={action} />
       </Item>
     );
@@ -222,9 +230,17 @@ function ActionRow({
           onOpenDrawerStep(entry.key);
         }}
       >
-        <Icon name={action.icon} aria-hidden="true" />
+        <Icon
+          name={action.icon}
+          className="size-4 shrink-0"
+          aria-hidden="true"
+        />
         <SubmenuLabel action={action} />
-        <Icon name="ChevronRight" className="ml-auto" aria-hidden="true" />
+        <Icon
+          name="ChevronRight"
+          className="ml-auto size-4 shrink-0"
+          aria-hidden="true"
+        />
       </DropdownMenuItem>
     );
   }
@@ -236,7 +252,11 @@ function ActionRow({
   return (
     <Sub>
       <SubTrigger disabled={action.disabled}>
-        <Icon name={action.icon} aria-hidden="true" />
+        <Icon
+          name={action.icon}
+          className="size-4 shrink-0"
+          aria-hidden="true"
+        />
         <SubmenuLabel action={action} />
       </SubTrigger>
       <SubContent

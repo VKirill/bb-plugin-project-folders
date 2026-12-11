@@ -2,7 +2,11 @@ import { ThreadSectionLabel } from "./thread-section-label";
 import { useChatSettings } from "./chat-settings";
 import { Glyph, rowDecoration, useFolderLook } from "./appearance";
 import { usePrefs } from "./prefs-store";
-import { folderKey, projectKey } from "./preferences";
+import {
+  folderKey,
+  projectKey,
+  type FolderNotificationChoice,
+} from "./preferences";
 import {
   MachineSidebar,
   type MachineProjectScope,
@@ -114,6 +118,15 @@ import { pfDebug } from "./src/shared/ui/debug-log";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
 import {
+  resolveFolderNotification,
+  type ResolvedFolderNotification,
+} from "./src/modules/notifications/models/cascade";
+import {
+  FolderMutedBadge,
+  FolderNotificationsMenu,
+  usePushNotificationsAvailable,
+} from "./src/modules/notifications/ui/folder-notifications-menu";
+import {
   PaginationSentinel,
   useThreadPages,
   WindowedRows,
@@ -220,6 +233,7 @@ function FolderHeading({
   onToggleHidden,
   onMarkAllRead,
   splitRollupPanes,
+  notifications,
 }: {
   folder: Folder;
   root: boolean;
@@ -253,6 +267,11 @@ function FolderHeading({
   onArchive: () => void;
   onMarkAllRead?: () => void;
   splitRollupPanes?: readonly PluginSidebarSplitPane[];
+  notifications?: {
+    resolved: ResolvedFolderNotification;
+    busy?: boolean;
+    onSelect: (level: FolderNotificationChoice) => void;
+  };
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // On a phone the row is too narrow: the name needs the room, so the
@@ -286,6 +305,9 @@ function FolderHeading({
         />
         <Glyph {...look} />
         <span>{folder.name}</span>
+        {notifications && (
+          <FolderMutedBadge resolved={notifications.resolved} />
+        )}
         {device && <span className="pf-host-badge">{device}</span>}
         {closed && splitRollupPanes && (
           <SplitMiniMap
@@ -355,6 +377,13 @@ function FolderHeading({
             </DropdownMenuItem>
           )}
           <RowSortMenu />
+          {notifications && (
+            <FolderNotificationsMenu
+              resolved={notifications.resolved}
+              busy={notifications.busy}
+              onSelect={notifications.onSelect}
+            />
+          )}
           {onConfigure && (
             <DropdownMenuItem onSelect={onConfigure}>
               <Icon name="SlidersHorizontal" />
@@ -412,7 +441,24 @@ function Tree(props: PluginThreadListProps) {
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
-  const { items, saveItem } = usePrefs();
+  const { items, saveItem, saveFolderNotifications } = usePrefs();
+  const pushNotificationsAvailable = usePushNotificationsAvailable();
+  const [busyNotificationKey, setBusyNotificationKey] = useState<string | null>(
+    null,
+  );
+  const updateFolderNotifications = (
+    f: Folder,
+    root: boolean,
+    level: FolderNotificationChoice,
+  ) => {
+    const key = root ? projectKey(f.projectId) : folderKey(f.id);
+    setBusyNotificationKey(key);
+    void saveFolderNotifications(f.projectId, root ? null : f.id, level)
+      .catch((e) => showPluginError(e))
+      .finally(() => {
+        setBusyNotificationKey((current) => (current === key ? null : current));
+      });
+  };
   const showHidden = prefs.view.showHidden;
   const hiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
@@ -1091,6 +1137,19 @@ function Tree(props: PluginThreadListProps) {
         }));
       })();
     const folderLook = look(f.projectId, root ? null : f, hostScope);
+    const folderNotifKey = root ? projectKey(f.projectId) : folderKey(f.id);
+    const folderNotifications = pushNotificationsAvailable
+      ? {
+          resolved: resolveFolderNotification(
+            { projectId: f.projectId, folderId: root ? null : f.id },
+            data.folders,
+            items,
+          ),
+          busy: busyNotificationKey === folderNotifKey,
+          onSelect: (level: FolderNotificationChoice) =>
+            updateFolderNotifications(f, root, level),
+        }
+      : undefined;
     dropTargetsRef.current.set(nodeKey, { key: nodeKey, folder: f, root });
     return (
       <div
@@ -1108,6 +1167,7 @@ function Tree(props: PluginThreadListProps) {
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
           splitRollupPanes={splitRollupPanes}
+          notifications={folderNotifications}
           highlighted={activeDropKey === nodeKey}
           refused={activeDropKey === nodeKey && activeDropRefused}
           look={folderLook}

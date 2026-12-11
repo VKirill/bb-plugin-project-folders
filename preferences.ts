@@ -47,6 +47,9 @@ const COLOR_VALUES: Record<ColorToken, string> = {
 };
 export const FILLS = ["none", "badge", "stripe", "row"] as const;
 export type Fill = (typeof FILLS)[number];
+export const NOTIFICATION_LEVELS = ["all", "input-only", "muted"] as const;
+export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
+export type FolderNotificationChoice = "inherit" | NotificationLevel;
 export const LEVELS = ["project", "level1", "level2", "level3"] as const;
 export const ALL_LEVELS = ["machine", "project", "level1", "level2", "level3"] as const;
 export type LevelKey = (typeof LEVELS)[number];
@@ -73,6 +76,8 @@ export const itemStyleSchema = styleSchema.extend({
   limit: z.number().int().min(1).max(100).optional(),
   /** Left out of the sidebar tree unless «Show hidden» is on; its chats and work go on. */
   hidden: z.boolean().optional(),
+  /** Push-notification level inherited by descendant sections, groups, and chats. */
+  notifications: z.enum(NOTIFICATION_LEVELS).optional(),
 });
 export type ItemStyle = z.infer<typeof itemStyleSchema>;
 /** Plain patterns also validate at the RPC's JSON Schema boundary. */

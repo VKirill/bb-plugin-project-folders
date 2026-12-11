@@ -778,4 +778,10 @@ export const english = {
   "Переместить в раздел": "Move to section",
   "Чаты": "Threads",
   "Действия для выбранных ({n})": "Actions for {n} threads",
+  "Как выше": "Same as parent",
+  "Как выше ({mode})": "Same as parent ({mode})",
+  "Применяется ко всем чатам и разделам ниже; ручные настройки сохраняются.":
+    "Applies to all chats and sections below; manual settings are kept.",
+  "Уведомления отключены": "Notifications muted",
+  "Уведомления отключены (унаследовано)": "Notifications muted (inherited)",
 } as const;

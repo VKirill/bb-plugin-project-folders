@@ -69,6 +69,7 @@ import {
   createThreadContextUsageModule,
   threadContextUsageRpc,
 } from "./src/modules/chat-list/server";
+import { createFolderNotificationsSync } from "./src/modules/notifications";
 import {
   resolvedSessionPolicySchema,
   sessionPolicySchema,
@@ -90,11 +91,14 @@ import {
   type GitignoreConfig,
 } from "./gitignore-template";
 import {
+  folderKey,
   itemStyleSchema,
+  NOTIFICATION_LEVELS,
   parseItemStyles,
   parsePrefs,
   prefsSaveSchema,
   prefsSchema,
+  projectKey,
   type ItemStyles,
 } from "./preferences";
 import {
@@ -714,6 +718,19 @@ export const rpcContract = defineRpcContract({
     }),
     output: z.object({ ok: z.literal(true) }),
   },
+  folder_notifications_set: {
+    input: z.object({
+      projectId: z.string().min(1),
+      folderId: z.string().min(1).nullable(),
+      level: z.enum(["inherit", ...NOTIFICATION_LEVELS]),
+    }),
+    output: z.object({
+      ok: z.literal(true),
+      available: z.boolean(),
+      applied: z.number().int().nonnegative(),
+      preserved: z.number().int().nonnegative(),
+    }),
+  },
   backup_export: {
     input: z.null(),
     output: backupPayloadSchema,
@@ -914,6 +931,7 @@ export default async function plugin(bb: BbPluginApi) {
     `ALTER TABLE delete_finalize_state ADD COLUMN exportedUpdatedAt INTEGER`,
     `CREATE TABLE pending_native_exports (threadId TEXT PRIMARY KEY)`,
     `CREATE TABLE thread_export_snapshots (threadId TEXT PRIMARY KEY, projectId TEXT NOT NULL, environmentId TEXT, workEnvironmentIds TEXT, deletedAt INTEGER, updatedAt INTEGER)`,
+    `CREATE TABLE managed_thread_notifications (threadId TEXT PRIMARY KEY, level TEXT NOT NULL)`,
   ]);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
@@ -2345,6 +2363,59 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return null;
   }
+  function readStoredItemStyles(): ItemStyles {
+    const raw: ItemStyles = {};
+    for (const r of db.prepare("SELECT key, data FROM item_styles").all() as {
+      key: string;
+      data: string;
+    }[]) {
+      try {
+        raw[r.key] = JSON.parse(r.data);
+      } catch {}
+    }
+    return parseItemStyles(raw);
+  }
+  function readThreadPlaces(): Record<string, string> {
+    const places: Record<string, string> = {};
+    for (const row of db
+      .prepare("SELECT threadId, folderId FROM thread_places")
+      .all() as { threadId: string; folderId: string | null }[]) {
+      places[row.threadId] = row.folderId ?? "";
+    }
+    return places;
+  }
+  async function resolveEnvironmentBindings(): Promise<Record<string, string>> {
+    const [all, projectRoots] = await Promise.all([
+      listAll((p) => bb.sdk.environments.list(p)),
+      roots(),
+    ]);
+    const bindings: Record<string, string> = {};
+    for (const e of all) {
+      const ownRoots = projectRoots.filter(
+        (r) => r.projectId === e.projectId && r.hostId === e.hostId,
+      );
+      const bound = sectionForEnvironment(
+        e.hostId,
+        e.path ?? "",
+        e.projectId,
+        ownRoots.map((r) => r.path),
+        e.additionalPaths,
+      );
+      if (bound) bindings[e.id] = bound.id;
+    }
+    return bindings;
+  }
+  const folderNotifications = createFolderNotificationsSync({
+    db,
+    sdk: bb.sdk,
+    log: bb.log,
+    folders,
+    readItemStyles: readStoredItemStyles,
+    resolvePlaces: readThreadPlaces,
+    resolveBindings: resolveEnvironmentBindings,
+    resolveNaturalFolder: naturalPlace,
+    threadEnvironmentIds,
+  });
   const syncing = new Map<
     string,
     Promise<{
@@ -2700,6 +2771,14 @@ export default async function plugin(bb: BbPluginApi) {
         folderId: input.folderId,
       });
       await sync(input.threadId);
+      const movedThread = await bb.sdk.threads
+        .get({ threadId: input.threadId })
+        .catch(() => null);
+      if (movedThread) {
+        await folderNotifications
+          .syncThread(movedThread, input.folderId)
+          .catch(() => {});
+      }
       changed();
       return result;
     },
@@ -2792,6 +2871,11 @@ export default async function plugin(bb: BbPluginApi) {
       db.prepare("DELETE FROM item_styles WHERE key=?").run(`f:${g.id}`);
       db.prepare("DELETE FROM execution_defaults WHERE key=?").run(`f:${g.id}`);
       await bbSectionSync.mirrorFoldersRemoved([g], placedThreadIds);
+      if (placedThreadIds.length > 0) {
+        await folderNotifications
+          .syncTarget({ projectId: g.projectId, folderId: g.parentId ?? null })
+          .catch(() => {});
+      }
       changed();
       return { ok: true as const };
     },
@@ -2818,6 +2902,9 @@ export default async function plugin(bb: BbPluginApi) {
         projectId,
         folderId: folderId ?? null,
       });
+      await folderNotifications
+        .syncThread(thread, folderId ?? null)
+        .catch(() => {});
       changed();
       return { ok: true as const };
     },
@@ -2831,6 +2918,9 @@ export default async function plugin(bb: BbPluginApi) {
           projectId: thread.projectId,
           folderId: fallback,
         });
+        await folderNotifications
+          .syncThread(thread, fallback)
+          .catch(() => {});
       }
       changed();
       return { ok: true as const };
@@ -2892,6 +2982,11 @@ export default async function plugin(bb: BbPluginApi) {
         f.id,
       );
       await bbSectionSync.mirrorFolderRenamed(f.id);
+      if (readStoredItemStyles()[folderKey(f.id)]?.notifications === undefined) {
+        await folderNotifications
+          .syncTarget({ projectId: f.projectId, folderId: f.id })
+          .catch(() => {});
+      }
       changed();
       return { ok: true as const };
     },
@@ -4195,7 +4290,16 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const };
     },
     item_style_save: ({ key, style }) => {
-      const clean = style ? parseItemStyles({ [key]: style })[key] : undefined;
+      const existingNotifications = readStoredItemStyles()[key]?.notifications;
+      const merged =
+        style === null
+          ? existingNotifications
+            ? { notifications: existingNotifications }
+            : null
+          : style.notifications === undefined && existingNotifications
+            ? { ...style, notifications: existingNotifications }
+            : style;
+      const clean = merged ? parseItemStyles({ [key]: merged })[key] : undefined;
       if (clean)
         db.prepare(
           "INSERT INTO item_styles (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
@@ -4203,6 +4307,34 @@ export default async function plugin(bb: BbPluginApi) {
       else db.prepare("DELETE FROM item_styles WHERE key=?").run(key);
       prefsChanged();
       return { ok: true as const };
+    },
+    folder_notifications_set: async ({ projectId, folderId, level }) => {
+      if (folderId !== null) {
+        const folder = folders().find((f) => f.id === folderId);
+        if (!folder || folder.projectId !== projectId) {
+          throw userError("srv_section_not_found");
+        }
+      }
+      const key = folderId === null ? projectKey(projectId) : folderKey(folderId);
+      const current = readStoredItemStyles()[key] ?? {};
+      const next = {
+        ...current,
+        notifications: level === "inherit" ? undefined : level,
+      };
+      const clean = parseItemStyles({ [key]: next })[key];
+      if (clean) {
+        db.prepare(
+          "INSERT INTO item_styles (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
+        ).run(key, JSON.stringify(clean));
+      } else {
+        db.prepare("DELETE FROM item_styles WHERE key=?").run(key);
+      }
+      prefsChanged();
+      const result = await folderNotifications.syncTarget({
+        projectId,
+        folderId,
+      });
+      return { ok: true as const, ...result };
     },
     backup_export: () => ({
       kind: BACKUP_KIND,
@@ -4230,6 +4362,7 @@ export default async function plugin(bb: BbPluginApi) {
         : defaultGitignoreConfig;
       changed();
       prefsChanged();
+      void folderNotifications.syncAllConfigured().catch(() => {});
       return Object.keys(parsed.settings).length > 0
         ? { ...counts, settingsNotRestored: true }
         : counts;
@@ -4531,6 +4664,7 @@ export default async function plugin(bb: BbPluginApi) {
         )
         .catch(() => {});
     }
+    void folderNotifications.syncThread(thread).catch(() => {});
   });
   bb.events.on("thread.active", ({ thread }) => {
     rememberThreadSnapshot(thread);
@@ -4540,6 +4674,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("thread.deleted", ({ thread }) => {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
+    folderNotifications.cleanupThread(thread.id);
   });
   bb.events.on("experimental_environment.removed", () => invalidate(["tree"]));
   bb.events.on("experimental_host.deleted", () =>

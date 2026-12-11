@@ -8,9 +8,12 @@ import { experimental_useRpcQuery, useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 import {
   defaultPrefs,
+  folderKey,
   isEmptyItem,
   parseItemStyles,
   parsePrefs,
+  projectKey,
+  type FolderNotificationChoice,
   type ItemStyle,
   type ItemStyles,
   type Prefs,
@@ -130,16 +133,25 @@ export function usePrefs() {
     async (key: string, style: ItemStyle | null) => {
       const prev = optimistic;
       const cur = currentRef.current;
-      const clean = style ? stripUndefined(style) : null;
-      const value = clean && !isEmptyItem(clean) ? clean : null;
+      const rawClean = style ? stripUndefined(style) : null;
+      const rawValue = rawClean && !isEmptyItem(rawClean) ? rawClean : null;
+      const existingNotifications = cur.items[key]?.notifications;
+      const optimisticStyle =
+        rawValue === null
+          ? existingNotifications
+            ? { notifications: existingNotifications }
+            : null
+          : rawValue.notifications === undefined && existingNotifications
+            ? { ...rawValue, notifications: existingNotifications }
+            : rawValue;
       const nextItems = { ...cur.items };
-      if (value) nextItems[key] = value;
+      if (optimisticStyle) nextItems[key] = optimisticStyle;
       else delete nextItems[key];
       setOptimistic({ base: cur.base, prefs: cur.prefs, items: nextItems });
       try {
         await rpc.call("item_style_save", {
           key,
-          style: value,
+          style: rawValue,
         });
       } catch (e) {
         setOptimistic(prev);
@@ -149,5 +161,37 @@ export function usePrefs() {
     [rpc],
   );
 
-  return { prefs, items, loaded, savePrefs, saveItem };
+  const saveFolderNotifications = useCallback(
+    async (
+      projectId: string,
+      folderId: string | null,
+      level: FolderNotificationChoice,
+    ) => {
+      const key =
+        folderId === null ? projectKey(projectId) : folderKey(folderId);
+      const prev = optimistic;
+      const cur = currentRef.current;
+      const nextStyle = stripUndefined({
+        ...(cur.items[key] ?? {}),
+        notifications: level === "inherit" ? undefined : level,
+      });
+      const nextItems = { ...cur.items };
+      if (!isEmptyItem(nextStyle)) nextItems[key] = nextStyle;
+      else delete nextItems[key];
+      setOptimistic({ base: cur.base, prefs: cur.prefs, items: nextItems });
+      try {
+        return await rpc.call("folder_notifications_set", {
+          projectId,
+          folderId,
+          level,
+        });
+      } catch (e) {
+        setOptimistic(prev);
+        throw e;
+      }
+    },
+    [rpc],
+  );
+
+  return { prefs, items, loaded, savePrefs, saveItem, saveFolderNotifications };
 }

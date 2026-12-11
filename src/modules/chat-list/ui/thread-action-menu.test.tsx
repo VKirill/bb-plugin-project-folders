@@ -128,7 +128,7 @@ describe("localized thread action menus & portaled submenus", () => {
             action: {
               label: "Notifications",
               detail: "All activity",
-              icon: "BellDot",
+              icon: "push-notifications/ringing",
               choices: {
                 items: [
                   { id: "inherit", label: "Same as default", selected: true },
@@ -222,8 +222,12 @@ describe("localized thread action menus & portaled submenus", () => {
     expect(view.getByRole("menuitem", { name: "В архив" })).toBeTruthy();
     expect(view.getByRole("menuitem", { name: "Удалить" })).toBeTruthy();
 
-    // Open Notifications submenu and verify it is portaled outside parentMenu.
+    // Open Notifications submenu and verify it is portaled outside parentMenu
+    // and sizes plugin asset icons (e.g. push-notifications/ringing) to 16px (size-4).
     const notifTrigger = view.getByRole("menuitem", { name: /^Уведомления/ });
+    const notifIcon = notifTrigger.querySelector('[data-icon="push-notifications/ringing"]');
+    expect(notifIcon?.className).toContain("size-4");
+    expect(notifTrigger.className).toContain("[&_[data-icon-root]]:size-4");
     fireEvent.click(notifTrigger);
 
     const mutedItem = await view.findByRole("menuitem", { name: "Без звука" });

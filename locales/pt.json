@@ -615,5 +615,10 @@
   "Удалить ({n})": "Excluir {n} chats",
   "Переместить в раздел": "Mover para seção",
   "Чаты": "Chats",
-  "Действия для выбранных ({n})": "Ações para {n} chats"
+  "Действия для выбранных ({n})": "Ações para {n} chats",
+  "Как выше": "Igual ao nível acima",
+  "Как выше ({mode})": "Igual ao acima ({mode})",
+  "Применяется ко всем чатам и разделам ниже; ручные настройки сохраняются.": "Aplica-se a todos os chats e seções abaixo; configurações manuais são mantidas.",
+  "Уведомления отключены": "Notificações silenciadas",
+  "Уведомления отключены (унаследовано)": "Notificações silenciadas (herdado)"
 }

@@ -33,7 +33,8 @@
   height: 28px;
   border-radius: 7px;
 }
-.pf-icon svg {
+.pf-icon svg,
+.pf-icon [data-icon-root] {
   width: 18px;
   height: 18px;
 }
@@ -75,7 +76,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pf-label svg {
+.pf-label svg,
+.pf-label [data-icon-root] {
   width: 16px;
   height: 16px;
   flex: none;
@@ -83,6 +85,26 @@
 .pf-label .pf-chevron {
   width: 12px;
   height: 12px;
+}
+.pf-label .pf-muted-badge,
+.pf-side-label .pf-muted-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  overflow: visible;
+  color: var(--muted-foreground);
+  opacity: 0.82;
+}
+.pf-label .pf-muted-badge[data-pf-muted-source="ancestor"],
+.pf-side-label .pf-muted-badge[data-pf-muted-source="ancestor"] {
+  opacity: 0.62;
+}
+.pf-label .pf-muted-icon,
+.pf-side-label .pf-muted-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 .pf-project {
   margin: 0 0 2px;

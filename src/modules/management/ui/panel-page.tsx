@@ -61,7 +61,17 @@ import {
   isSettingsSection,
   type SettingsSection,
 } from "../../../../plugin-settings";
-import { folderKey, projectKey } from "../../../../preferences";
+import {
+  folderKey,
+  projectKey,
+  type FolderNotificationChoice,
+} from "../../../../preferences";
+import { resolveFolderNotification } from "../../notifications/models/cascade";
+import {
+  FolderMutedBadge,
+  FolderNotificationsMenu,
+  usePushNotificationsAvailable,
+} from "../../notifications/ui/folder-notifications-menu";
 import { usePrefs } from "../../../../prefs-store";
 import { SECTION_ENVIRONMENT_ID } from "../../../../section-environment";
 import type { ComposerRequest, Folder } from "../../../../server";
@@ -164,7 +174,28 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   const [copyRoot, setCopyRoot] = useState<Folder | null>(null);
   const { prefs, look } = useFolderLook(data.folders);
   // Hide/show from the management page, the same flag the sidebar menu sets.
-  const { items: itemStyles, saveItem: saveItemStyle } = usePrefs();
+  const {
+    items: itemStyles,
+    saveItem: saveItemStyle,
+    saveFolderNotifications,
+  } = usePrefs();
+  const pushNotificationsAvailable = usePushNotificationsAvailable();
+  const [busyNotificationKey, setBusyNotificationKey] = useState<string | null>(
+    null,
+  );
+  const updatePanelNotifications = (
+    f: Folder,
+    root: boolean,
+    level: FolderNotificationChoice,
+  ) => {
+    const key = root ? projectKey(f.projectId) : folderKey(f.id);
+    setBusyNotificationKey(key);
+    void saveFolderNotifications(f.projectId, root ? null : f.id, level)
+      .catch((e) => showPluginError(e))
+      .finally(() => {
+        setBusyNotificationKey((current) => (current === key ? null : current));
+      });
+  };
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(
     null,
   );
@@ -589,6 +620,15 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           >
             <Glyph {...folderLook} />
             <span>{f.name}</span>
+            {pushNotificationsAvailable && (
+              <FolderMutedBadge
+                resolved={resolveFolderNotification(
+                  { projectId: f.projectId, folderId: root ? null : f.id },
+                  data.folders,
+                  itemStyles,
+                )}
+              />
+            )}
           </button>
           <DropdownMenu
             open={menuKey === key}
@@ -672,6 +712,20 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   ? t("Показать в дереве")
                   : t("Скрыть из дерева")}
               </DropdownMenuItem>
+              {pushNotificationsAvailable && (
+                <FolderNotificationsMenu
+                  resolved={resolveFolderNotification(
+                    { projectId: f.projectId, folderId: root ? null : f.id },
+                    data.folders,
+                    itemStyles,
+                  )}
+                  busy={
+                    busyNotificationKey ===
+                    (root ? projectKey(f.projectId) : folderKey(f.id))
+                  }
+                  onSelect={(level) => updatePanelNotifications(f, root, level)}
+                />
+              )}
               {root && (
                 <DropdownMenuItem onSelect={() => setNewProject(true)}>
                   <Icon name="FolderPlus" />

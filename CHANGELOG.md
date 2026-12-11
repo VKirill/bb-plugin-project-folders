@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+- Add **hierarchical notifications** for projects, sections, and groups: pick **Same as default / Same as parent**, **All activity**, **Only when input is needed**, or **Muted** directly from any project, section, or group menu in the sidebar and management page.
+  - Cascading updates existing and newly created chats (and chats moved, filed, or reparented) through BB's built-in `push-notifications` plugin while strictly preserving lower-level section/group overrides and manual per-chat notification settings.
+  - Display a subtle muted-bell indicator beside silenced projects, sections, and groups (both own and inherited), and automatically hide notification controls when `push-notifications` is inactive.
+  - Preserve stored notification rules when resetting folder appearance, and localize all new notification strings across all 11 supported languages.
+- Fix plugin-registered asset icons (such as `push-notifications/ringing` and `push-notifications/off`, which render as `[data-icon-root]` spans rather than `<svg>`) displaying at `24×24px` instead of `16×16px` inside context menus, dropdown menus, and buttons.
+
 ## 0.14.1
 
 - Fix nested submenus in chat context and ellipsis menus (**Notifications**, **Notify parent**, **Move to section**) being clipped under themes that apply `backdrop-filter` to menus (such as Pokecut): portal `ContextMenuSubContent` and `DropdownMenuSubContent` to `document.body` at `z-[70]` and allow overflow on host-owned bulk menus while a submenu is open.
