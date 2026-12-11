@@ -15,7 +15,9 @@ import {
   SectionEnvironmentInputs,
 } from "./section-environment";
 import {
+  boundWorkEnvironmentId,
   collectFolderThreads,
+  naturalPlaceOf,
   sortChats,
   isSectionCollapsed,
   parseCollapseState,
@@ -106,6 +108,7 @@ import {
   type DropTargetEntry,
 } from "./src/modules/sidebar-dnd";
 import { showPluginError } from "./src/shared/ui/notify";
+import { pfDebug } from "./src/shared/ui/debug-log";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
 import {
@@ -476,9 +479,23 @@ function Tree(props: PluginThreadListProps) {
     setSelectedMove(null);
     setMoveCollapsed({});
   }, [movingChatsKey]);
+  const loggedWorkEnvRef = useRef<Set<string>>(new Set());
   /** Where a chat sits in the tree: its filed place, else its working folder. */
-  const place = (chat: PluginSidebarThread) =>
-    placeOf(chat, data.bindings, data.places);
+  const place = (chat: PluginSidebarThread) => {
+    const resolved = placeOf(chat, data.bindings, data.places);
+    const workEnvId = boundWorkEnvironmentId(chat, data.bindings);
+    if (workEnvId) {
+      const logKey = `${chat.id}:${workEnvId}`;
+      if (!loggedWorkEnvRef.current.has(logKey)) {
+        loggedWorkEnvRef.current.add(logKey);
+        pfDebug("placement", "work-environment", {
+          threadId: chat.id,
+          environmentId: workEnvId,
+        });
+      }
+    }
+    return resolved;
+  };
   const dropContext = useMemo(
     () => ({
       roots: data.roots,
@@ -499,7 +516,7 @@ function Tree(props: PluginThreadListProps) {
   const worksIn = (chat: PluginSidebarThread) => {
     const placedId = data.filed[chat.id];
     if (placedId === undefined) return undefined;
-    const natural = data.bindings[chat.environment?.id ?? ""] ?? null;
+    const natural = naturalPlaceOf(chat, data.bindings);
     if (natural === (placedId || null)) return undefined;
     const placed = placedId
       ? data.folders.find((f) => f.id === placedId)
@@ -1223,7 +1240,10 @@ function Tree(props: PluginThreadListProps) {
             },
           );
           const rootThreads = threads.filter(
-            (t) => t.projectId === p.id && !place(t),
+            (t) =>
+              ((t.projectId || "") === p.id ||
+                (p.isPersonal && !(t.projectId || ""))) &&
+              !place(t),
           );
           dropTargetsRef.current.set(p.id, {
             key: p.id,
@@ -1275,6 +1295,40 @@ function Tree(props: PluginThreadListProps) {
             </div>
           );
         })}
+      {(() => {
+        const hasPersonalProject = projects.some(
+          (p) => p.isPersonal && !data.roots.some((r) => r.projectId === p.id),
+        );
+        if (hasPersonalProject) return null;
+        const unplacedThreads = threads.filter(
+          (t) => !t.isArchived && !(t.projectId || "") && !place(t),
+        );
+        if (unplacedThreads.length === 0) return null;
+        const bucketKey = "__pf_unplaced__";
+        const bucketClosed = isProjectClosed(bucketKey);
+        const bucketUnread = unplacedThreads.some((t) => !!t.isUnread);
+        return (
+          <div className="pf-project" key={bucketKey}>
+            <div className="pf-heading">
+              <button
+                className={"pf-label" + (bucketUnread ? " pf-unread" : "")}
+                onClick={() => toggle(bucketKey, bucketClosed)}
+              >
+                <Icon
+                  className="pf-chevron"
+                  name={bucketClosed ? "ChevronRight" : "ChevronDown"}
+                />
+                <span>{t("Без проекта")}</span>
+              </button>
+            </div>
+            {!bucketClosed && (
+              <div className="pf-children" style={childrenStyle}>
+                {rows(unplacedThreads, bucketKey)}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       <PaginationSentinel
         scrollElement={props.experimental_scrollElement}
         hasMorePages={hasMorePages}

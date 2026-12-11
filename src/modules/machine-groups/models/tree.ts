@@ -141,7 +141,7 @@ export function projectMachineScopes<
   for (const root of projectRoots)
     byHost.set(root.hostId, { folders: [], threads: [] });
   const projectFolders = folders.filter((f) => f.projectId === projectId);
-  const projectThreads = threads.filter((t) => t.projectId === projectId);
+  const projectThreads = threads.filter((t) => (t.projectId || "") === projectId);
   if (byHost.size === 1) {
     byHost.set(primaryHostId, {
       folders: projectFolders,

@@ -3,6 +3,7 @@ import { repoRemotes } from "./src/modules/repo-hosting/host";
 import { githubRemotes } from "./github-remote";
 import { sessionInventory } from "./session-inventory";
 import { worktreeOrigins } from "./worktree-origin";
+import { writeFileChunk } from "./src/modules/history-export";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { moveHostContract } from "./move-contract";
 import { inspectMove, moveDirectory, linkDirectory } from "./move-files";
@@ -17,5 +18,6 @@ export default experimental_defineHostEntry({
     repo_remotes: repoRemotes,
     session_inventory: sessionInventory,
     worktree_origins: worktreeOrigins,
+    write_file_chunk: writeFileChunk,
   },
 });

@@ -8,6 +8,12 @@ import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import {
+  replacedAdditionalPaths,
+  type AdditionalPathEntry,
+} from "./src/modules/section-environment";
+import { registerSectionEnvironmentProvider } from "./src/modules/section-environment/server";
+import { createHistoryExportModule } from "./src/modules/history-export/server";
+import {
   machineExecutionHandlers,
   machineExecutionRpc,
   makeMachineExecution,
@@ -899,6 +905,7 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE thread_keepalive (threadId TEXT PRIMARY KEY, idleAt INTEGER NOT NULL DEFAULT 0, wakes INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0, lastPingAt INTEGER)`,
     `CREATE TABLE bb_section_imports (bbSectionId TEXT NOT NULL, projectId TEXT NOT NULL, folderId TEXT NOT NULL, PRIMARY KEY (bbSectionId, projectId))`,
     `CREATE TABLE bb_thread_section_imports (threadId TEXT PRIMARY KEY, bbSectionId TEXT NOT NULL)`,
+    `CREATE TABLE delete_finalize_state (threadId TEXT PRIMARY KEY, firstAskedAt INTEGER NOT NULL, doneAt INTEGER, lastError TEXT)`,
   ]);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
@@ -1105,9 +1112,17 @@ export default async function plugin(bb: BbPluginApi) {
     envPath: string,
     projectId: string,
     rootPaths: readonly string[],
+    additionalPaths?: readonly AdditionalPathEntry[] | null,
   ): Folder | null => {
     const own = sectionForMatches(foldersAt(hostId, envPath, projectId));
     if (own) return own;
+    for (const replaced of replacedAdditionalPaths(additionalPaths)) {
+      if (rootPaths.includes(canonicalPath(hostId, replaced))) continue;
+      const fromAdditional = sectionForMatches(
+        foldersAt(hostId, replaced, projectId),
+      );
+      if (fromAdditional) return fromAdditional;
+    }
     const main = worktreeMains.get(worktreeCacheKey(hostId, envPath))?.main;
     if (!main) return null;
     // A worktree of the project's own checkout stays at the project root.
@@ -2128,17 +2143,27 @@ export default async function plugin(bb: BbPluginApi) {
     const root = (await roots()).find(
       (r) => r.projectId === t.projectId && r.hostId === env.hostId,
     );
-    if (root?.path === workspace) return null;
+    if (root?.path === workspace) {
+      const fromAdditional = sectionForEnvironment(
+        env.hostId,
+        "",
+        t.projectId,
+        [root.path],
+        env.additionalPaths,
+      );
+      return fromAdditional?.id ?? null;
+    }
     return (
       sectionForEnvironment(
         env.hostId,
         env.path ?? "",
         t.projectId,
         root ? [root.path] : [],
+        env.additionalPaths,
       )?.id ?? null
     );
   }
-  const syncing = new Map<string, Promise<{ path: string }>>();
+  const syncing = new Map<string, Promise<{ path: string; hostId?: string }>>();
   const exportedHeads = new Map<string, { digest: string; snapshot: string }>();
   async function exportChat(threadId: string, automatic = false) {
     const { t, f } = await locate(threadId);
@@ -2183,7 +2208,7 @@ export default async function plugin(bb: BbPluginApi) {
       cached?.digest === digest &&
       cached.snapshot === previous
     )
-      return { path: dir };
+      return { path: dir, hostId: f.hostId };
     await write(
       "thread.json",
       JSON.stringify(
@@ -2244,7 +2269,7 @@ export default async function plugin(bb: BbPluginApi) {
         .catch((e) => bb.log.debug(String(e)));
     await write(
       "README.md",
-      "# Chat history export\n\nthread.json contains chat metadata. history/index.json indexes the full history (newest pages first).\nBB remains the canonical chat store; this is an automatically updated copy.\n",
+      "# Chat history export\n\nthread.json contains chat metadata. history/index.json indexes the full history (newest pages first). When archived or deleted, <threadId>.bb-thread holds BB's native export archive (restore with `bb thread import`).\nBB remains the canonical chat store; this is an automatically updated copy.\n",
     );
     db.prepare("INSERT OR REPLACE INTO exports VALUES (?,?,NULL,?)").run(
       threadId,
@@ -2255,7 +2280,7 @@ export default async function plugin(bb: BbPluginApi) {
     exportedHeads.set(cacheKey, { digest, snapshot });
     if (exportedHeads.size > 256)
       exportedHeads.delete(exportedHeads.keys().next().value!);
-    return { path: dir };
+    return { path: dir, hostId: f.hostId };
   }
   /** Export outcomes that mean "nothing to export here", not a broken export. */
   const IGNORED_EXPORT_ERROR =
@@ -2263,7 +2288,7 @@ export default async function plugin(bb: BbPluginApi) {
   function sync(
     threadId: string,
     automatic = false,
-  ): Promise<{ path: string }> {
+  ): Promise<{ path: string; hostId?: string }> {
     if (threadMoves.blocked(threadId) || archives.blocked(threadId))
       return Promise.resolve({ path: "" });
     const active = syncing.get(threadId);
@@ -2754,12 +2779,23 @@ export default async function plugin(bb: BbPluginApi) {
         const ownRoots = projectRoots.filter(
           (r) => r.projectId === e.projectId && r.hostId === e.hostId,
         );
-        if (ownRoots.some((r) => r.path === workspace)) continue;
+        if (ownRoots.some((r) => r.path === workspace)) {
+          const fromAdditional = sectionForEnvironment(
+            e.hostId,
+            "",
+            e.projectId,
+            ownRoots.map((r) => r.path),
+            e.additionalPaths,
+          );
+          if (fromAdditional) bindings[e.id] = fromAdditional.id;
+          continue;
+        }
         const bound = sectionForEnvironment(
           e.hostId,
           e.path ?? "",
           e.projectId,
           ownRoots.map((r) => r.path),
+          e.additionalPaths,
         );
         if (bound) bindings[e.id] = bound.id;
         else if (e.isWorktree && e.path && e.lifecycle?.phase !== "destroyed")
@@ -3755,10 +3791,22 @@ export default async function plugin(bb: BbPluginApi) {
         const e = await bb.sdk.environments.get({
           environmentId: req.environment.environmentId,
         });
-        if (
-          e.hostId !== f.hostId ||
-          canonicalPath(e.hostId, e.path ?? "") !== f.path
-        )
+        const matchesPath =
+          canonicalPath(e.hostId, e.path ?? "") === f.path ||
+          replacedAdditionalPaths(e.additionalPaths).some(
+            (replaced) => canonicalPath(e.hostId, replaced) === f.path,
+          );
+        const matchesWorktree =
+          (e.isWorktree ||
+            e.environmentProviderId === GIT_WORKTREE_PROVIDER_ID) &&
+          e.projectId === f.projectId &&
+          (() => {
+            const main = e.path
+              ? worktreeMains.get(worktreeCacheKey(e.hostId, e.path))?.main
+              : null;
+            return !main || canonicalPath(e.hostId, main) === f.path;
+          })();
+        if (e.hostId !== f.hostId || (!matchesPath && !matchesWorktree))
           throw userError("srv_workspace_mismatch", { section: f.name });
       }
       const worktreeProvider =
@@ -4063,6 +4111,13 @@ export default async function plugin(bb: BbPluginApi) {
     },
   );
   bb.agents.configure((ctx) => agentConfiguration(ctx));
+  const historyExport = createHistoryExportModule({
+    bb,
+    db,
+    isExportEnabled: () => true,
+    isExportable: (threadId) => !archives.blocked(threadId),
+    enqueueFinalExport: (threadId) => enqueueExport(threadId),
+  });
   const exportQueue = makeExportQueue({
     async run(threadId) {
       try {
@@ -4071,9 +4126,21 @@ export default async function plugin(bb: BbPluginApi) {
         const result = await sync(threadId, true);
         if (!result.path)
           throw userError("srv_export_waiting");
+        if (result.hostId && historyExport.shouldExportNative(threadId)) {
+          await historyExport.exportNative({
+            threadId,
+            hostId: result.hostId,
+            directory: result.path,
+          });
+        }
+        historyExport.onExportDone(threadId);
         changed();
       } catch (error) {
-        if (IGNORED_EXPORT_ERROR.test(String(error))) return;
+        if (IGNORED_EXPORT_ERROR.test(String(error))) {
+          historyExport.onExportDone(threadId);
+          return;
+        }
+        historyExport.onExportFailed(threadId, error);
         throw error;
       }
     },
@@ -4089,8 +4156,11 @@ export default async function plugin(bb: BbPluginApi) {
     .prepare("SELECT threadId FROM pending_exports")
     .all() as { threadId: string }[])
     exportQueue.enqueue(row.threadId);
-  for (const event of ["thread.idle", "thread.archived"] as const)
-    bb.events.on(event, ({ thread }) => enqueueExport(thread.id));
+  bb.events.on("thread.idle", ({ thread }) => enqueueExport(thread.id));
+  bb.events.on("thread.archived", ({ thread }) => {
+    historyExport.markNeedsNativeExport(thread.id);
+    enqueueExport(thread.id);
+  });
   bb.events.on("thread.created", ({ thread }) => {
     enqueueExport(thread.id);
     invalidate(["tree"]);
@@ -4135,76 +4205,30 @@ export default async function plugin(bb: BbPluginApi) {
    * only switches the environment — the inputs control may never mount. That
    * pick is remembered here for the moment between the click and the send.
    */
-  const sectionEnvironmentSchema = z.object({
-    folderId: z.string().min(1).optional(),
-  });
   const pendingSection = new Map<string, { folderId: string; at: number }>();
   const pendingKey = (projectId: string, hostId: string) =>
     `${projectId}:${hostId}`;
-  const sectionEnvironmentFolder = (
-    inputs: { folderId?: string },
-    projectId: string,
-    hostId: string,
-  ): { folder: Folder } | { message: string } => {
-    const chosen =
-      inputs.folderId ??
-      pendingSection.get(pendingKey(projectId, hostId))?.folderId;
-    if (!chosen)
-      return {
-        message: "Choose a section of this project for the chat to work in.",
-      };
-    const folder = folders().find((f) => f.id === chosen);
-    if (!folder) return { message: "This section no longer exists." };
-    if (folder.projectId !== projectId)
-      return { message: "This section belongs to another project." };
-    if (isGroup(folder))
-      return {
-        message:
-          "A group has no folder of its own. Choose a section inside it.",
-      };
-    const bound = bindFolder(folder, hostId);
-    if (!bound)
-      return {
-        message:
-          "This section has no folder on this device. Set a path in the section card.",
-      };
-    if (
-      moves.busy(folder.projectId) ||
-      sectionMoves.busyProject(folder.projectId)
-    )
-      return {
-        message: "The project or section is moving. Finish that first.",
-      };
-    if (archives.moving(bound.hostId, bound.path))
-      return { message: "This section is being archived." };
-    return { folder: bound };
-  };
-  bb.experimental_environments.register({
-    apiVersion: 2,
-    id: SECTION_ENVIRONMENT_ID,
-    displayName: "Project section",
-    description: "Work in the folder of a section of this project.",
-    icon: "Folder",
-    requires: { projectCheckout: true },
-    inputs: sectionEnvironmentSchema,
-    validate: ({ project, host, inputs }) => {
-      const found = sectionEnvironmentFolder(inputs, project.id, host.id);
-      return "folder" in found
-        ? { action: "accept" as const }
-        : { action: "refuse" as const, message: found.message };
+  registerSectionEnvironmentProvider({
+    bb,
+    folders,
+    isGroup,
+    bindFolder,
+    canonicalPath,
+    projectMoving: (projectId) =>
+      moves.busy(projectId) || sectionMoves.busyProject(projectId),
+    projectArchiving: (projectId) =>
+      archives
+        .list()
+        .some(
+          (entry) =>
+            entry.folder.projectId === projectId && entry.state !== "archived",
+        ),
+    sectionArchiving: (hostId, folderPath) => archives.moving(hostId, folderPath),
+    getPendingFolderId: (projectId, hostId) =>
+      pendingSection.get(pendingKey(projectId, hostId))?.folderId,
+    clearPendingFolderId: (projectId, hostId) => {
+      pendingSection.delete(pendingKey(projectId, hostId));
     },
-    create: async ({ project, host, inputs }) => {
-      const found = sectionEnvironmentFolder(inputs, project.id, host.id);
-      if (!("folder" in found))
-        return { status: "failed" as const, message: found.message };
-      pendingSection.delete(pendingKey(project.id, host.id));
-      return {
-        status: "created" as const,
-        path: found.folder.path,
-        ownsPath: false,
-      };
-    },
-    remove: async () => ({ status: "removed" as const }),
   });
   const resolveCliPath = (file: string, cwd?: string) =>
     isAbsoluteRemote(file) ? file : resolveRemote(cwd ?? process.cwd(), file);
@@ -4433,12 +4457,23 @@ export default async function plugin(bb: BbPluginApi) {
             const ownRoots = allRoots.filter(
               (r) => r.projectId === e.projectId && r.hostId === e.hostId,
             );
-            if (ownRoots.some((r) => r.path === workspace)) continue;
+            if (ownRoots.some((r) => r.path === workspace)) {
+              const fromAdditional = sectionForEnvironment(
+                e.hostId,
+                "",
+                e.projectId,
+                ownRoots.map((r) => r.path),
+                e.additionalPaths,
+              );
+              if (fromAdditional) cliBindings[e.id] = fromAdditional.id;
+              continue;
+            }
             const bound = sectionForEnvironment(
               e.hostId,
               e.path ?? "",
               e.projectId,
               ownRoots.map((r) => r.path),
+              e.additionalPaths,
             );
             if (bound) cliBindings[e.id] = bound.id;
           }

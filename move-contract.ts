@@ -5,6 +5,10 @@ import {
   sessionInventoryInput,
   sessionInventoryOutput,
 } from "./session-inventory";
+import {
+  writeFileChunkInput,
+  writeFileChunkOutput,
+} from "./src/modules/history-export";
 export const moveInput = z
   .object({ source: z.string().min(1), destination: z.string().min(1) })
   .strict();
@@ -72,5 +76,9 @@ export const moveHostContract = defineRpcContract({
         z.object({ path: z.string(), main: z.string().nullable() }),
       ),
     }),
+  },
+  write_file_chunk: {
+    input: writeFileChunkInput,
+    output: writeFileChunkOutput,
   },
 });

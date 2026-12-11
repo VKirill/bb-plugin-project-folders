@@ -53,8 +53,20 @@ describe("the section as a place BB can run a chat in", () => {
   it("offers a project section and points it at the section folder", async () => {
     const x = await server();
     try {
+      expect(x.provider.apiVersion).toBe(2);
       expect(x.provider.displayName).toBe("Project section");
       expect(x.provider.requires.projectCheckout).toBe(true);
+      expect(await x.provider.availability!(context(x.folderId))).toEqual({
+        status: "available",
+      });
+      expect(await x.provider.availability!(context(x.folderId, "h2"))).toMatchObject({
+        status: "setup-required",
+      });
+      expect(await x.provider.locate!(context(x.folderId))).toEqual({
+        path: "/work/Website",
+        reuse: true,
+      });
+      expect(await x.provider.locate!(context("missing"))).toBeNull();
       expect(await x.provider.validate!(context(x.folderId))).toEqual({
         action: "accept",
       });
@@ -62,6 +74,16 @@ describe("the section as a place BB can run a chat in", () => {
         status: "created",
         path: "/work/Website",
         // The folder belongs to the project: retiring the chat must not touch it.
+        ownsPath: false,
+      });
+      expect(
+        await x.provider.restore!({
+          ...context(x.folderId),
+          previous: { environment: { path: "/work/Website" }, resource: null },
+        } as never),
+      ).toEqual({
+        status: "created",
+        path: "/work/Website",
         ownsPath: false,
       });
       expect(await x.provider.remove({} as never)).toEqual({

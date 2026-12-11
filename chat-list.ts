@@ -77,8 +77,9 @@ export function sortChats<T extends Chat>(
 
 export type ChatThread = {
   id: string;
-  projectId: string;
+  projectId: string | null;
   environment?: { id: string | null } | null;
+  experimental_workEnvironmentIds?: readonly string[];
   createdAt?: number;
   updatedAt?: number;
   lastReadAt?: number | null;
@@ -255,6 +256,36 @@ export function collectSubtreeFolderIds(
 }
 
 /**
+ * First environment id from `experimental_workEnvironmentIds` that resolves to
+ * a bound section when `thread.environment` is absent (server-run / harness chats).
+ */
+export function boundWorkEnvironmentId(
+  thread: Pick<ChatThread, "environment" | "experimental_workEnvironmentIds">,
+  bindings: Record<string, string>,
+): string | null {
+  if (thread.environment?.id) return null;
+  const workIds = thread.experimental_workEnvironmentIds;
+  if (!workIds || workIds.length === 0) return null;
+  for (const envId of workIds) {
+    if (envId && bindings[envId]) return envId;
+  }
+  return null;
+}
+
+/** Natural section binding from `environment.id` or `experimental_workEnvironmentIds`. */
+export function naturalPlaceOf(
+  thread: Pick<ChatThread, "environment" | "experimental_workEnvironmentIds">,
+  bindings: Record<string, string>,
+): string | null {
+  const direct = thread.environment?.id
+    ? bindings[thread.environment.id]
+    : undefined;
+  if (direct) return direct;
+  const workEnvId = boundWorkEnvironmentId(thread, bindings);
+  return workEnvId ? (bindings[workEnvId] ?? null) : null;
+}
+
+/**
  * Where a chat sits in the tree: the section it was filed into by hand, else
  * the section of the folder it works in. An empty place is the project root.
  */
@@ -265,7 +296,7 @@ export function placeOf(
 ): string | null {
   const placed = places?.[thread.id];
   if (placed !== undefined) return placed || null;
-  return bindings[thread.environment?.id ?? ""] ?? null;
+  return naturalPlaceOf(thread, bindings);
 }
 
 /**
@@ -276,7 +307,7 @@ export function placeOf(
 export function followParentPlaces(
   threads: readonly {
     id: string;
-    projectId: string;
+    projectId: string | null;
     parentThreadId?: string | null;
   }[],
   places: Record<string, string>,
