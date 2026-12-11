@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { hostThreadActions } from "./test-host-thread-actions";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { defaultPrefs } from "./preferences";
 import { installTestMatchMedia, setCompactViewport } from "./test-match-media";
@@ -98,6 +99,7 @@ function mountTree(
     { activeThreadId, onNavigate() {} },
     {
       sidebarThreads: { threads, projects: [] },
+      threadActions: hostThreadActions,
       rpc: {
         list: () => ({
           roots: [root],

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { hostThreadActions } from "./test-host-thread-actions";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
@@ -136,9 +137,10 @@ async function mount(
   const app = await loadPluginApp(() => import("./app"));
   const props = { activeThreadId: active, onNavigate() {} };
   const view = renderSlot(app.threadLists[0]!, props, {
-    sidebarThreads: { threads, projects: [] },
-    rpc: { list: () => list } as never,
-  });
+  sidebarThreads: { threads, projects: [] },
+  threadActions: hostThreadActions,
+  rpc: { list: () => list } as never,
+});
   return { view, app, props };
 }
 const titles = (view: { baseElement: HTMLElement }) =>

@@ -65,13 +65,18 @@ export const english = {
   "Показывать проекты в сайдбаре под заголовками их устройств. Проект с копиями на нескольких машинах отображается на каждой со своими чатами и разделами.": "Show projects in the sidebar under their device headers. A project with copies on several machines appears under each with its own chats and sections.",
   "Скрытые проекты и разделы": "Hidden projects and sections",
   "Ничего не скрыто": "Nothing is hidden",
-  "Переместить в подраздел…": "Move to section…",
+  "Переместить чат…": "Move chat…",
+  "Точно переместить чат в выбранное место?":
+    "Are you sure you want to move this chat to the selected location?",
   "Перенос чата…": "Moving chat…",
   "Сейчас здесь": "Currently here",
   "Вернуть в рабочую папку": "File back where it works",
   "Работает в": "Works in",
-  "Выберите подраздел этого проекта. Меняется только место в дереве: чат продолжит работать в своей папке.":
-    "Choose a section of this project. Only the place in the tree changes: the chat keeps working in its own folder.",
+  "Выберите проект и место в его дереве. В другом проекте чат сохранит свою рабочую папку.":
+    "Choose a project and a place in its tree. The chat keeps its working folder when moved to another project.",
+  "Выберите проект и место в его дереве. Рабочая папка чата не изменится.":
+    "Choose a project and a place in its tree. The chat's working folder will not change.",
+  "Это место нельзя выбрать.": "This destination cannot be selected.",
   "Чат остаётся в своём проекте.": "A chat stays in its own project.",
   "Чат остаётся на своём устройстве.": "The chat stays on its current device.",
   "У группы нет своей папки: выберите раздел внутри неё.":

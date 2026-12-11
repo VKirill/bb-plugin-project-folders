@@ -90,9 +90,14 @@ import {
   useBbNavigate,
   experimental_useSidebarThreads,
   experimental_useSidebarThreadActions,
+  experimental_useThreadActions,
+  experimental_THREAD_ACTION_GROUPS,
   experimental_useProviders,
   experimental_ProviderIcon as ProviderIcon,
   type ExperimentalProviderIconProps,
+  type PluginThreadAction,
+  type PluginBoundThreadAction,
+  type PluginThreadActionsInlineItem,
   experimental_NewThreadComposer as NewThreadComposer,
   type PluginThreadListProps,
   type PluginNavPanelProps,
@@ -2131,52 +2136,152 @@ function ThreadRow({
               }
             }}
           >
-            <DropdownMenuItem onSelect={beginRename}>
-              <Icon name="Pencil" />
-              {t("Переименовать")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setPinned(thread.id, !thread.isPinned)}
-            >
-              <Icon name="Pin" />
-              {thread.isPinned ? t("Открепить") : t("Закрепить")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setRead(thread.id, thread.isUnread)}
-            >
-              <Icon name="Check" />
-              {thread.isUnread
-                ? t("Отметить прочитанным")
-                : t("Отметить непрочитанным")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onMove(thread)}>
-              <Icon name="Folder" />
-              {t("Переместить в подраздел…")}
-            </DropdownMenuItem>
-            {onUnplace && (
-              <DropdownMenuItem onSelect={onUnplace}>
-                <Icon name="FolderSync" />
-                {t("Вернуть в рабочую папку")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => a.archive(thread.id)}>
-              <Icon name="Archive" />
-              {t("В архив")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => a.requestDelete(thread.id)}
-            >
-              <Icon name="Trash2" />
-              {t("Удалить…")}
-            </DropdownMenuItem>
+            <ThreadMenuItems
+              thread={thread}
+              onMove={onMove}
+              onUnplace={onUnplace}
+              requestRename={beginRename}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </div>
   );
 }
+const THREAD_MENU_GROUPS: readonly string[] = [
+  experimental_THREAD_ACTION_GROUPS.open,
+  experimental_THREAD_ACTION_GROUPS.state,
+  experimental_THREAD_ACTION_GROUPS.organize,
+  experimental_THREAD_ACTION_GROUPS.settings,
+  experimental_THREAD_ACTION_GROUPS.lifecycle,
+];
+
+function threadMenuGroupRank(group: string) {
+  const index = THREAD_MENU_GROUPS.indexOf(group);
+  return index === -1 ? THREAD_MENU_GROUPS.length : index;
+}
+
+/**
+ * The chat row's menu: every action bb and the installed plugins register for a
+ * thread (copy link, pin, mark unread, notifications, rename, regenerate title,
+ * archive, delete…), followed by this plugin's own "Move chat" and "File back
+ * where it works". bb's list is empty until it has loaded the thread, so the
+ * plugin's items come from `inline` and the menu is never empty.
+ */
+function ThreadMenuItems({
+  thread,
+  onMove,
+  onUnplace,
+  requestRename,
+}: {
+  thread: PluginSidebarThread;
+  onMove: (thread: PluginSidebarThread) => void;
+  onUnplace?: () => void;
+  requestRename: () => void;
+}) {
+  const request = { requestRename: () => requestRename() };
+  const entries = experimental_useThreadActions({ id: thread.id }, request);
+  const inline: PluginThreadActionsInlineItem[] = [
+    {
+      key: "project-folders:move-chat",
+      group: experimental_THREAD_ACTION_GROUPS.organize,
+      action: {
+        label: t("Переместить чат…"),
+        icon: "Folder",
+        run: () => onMove(thread),
+      },
+    },
+    ...(onUnplace
+      ? [
+          {
+            key: "project-folders:unplace",
+            group: experimental_THREAD_ACTION_GROUPS.organize,
+            action: {
+              label: t("Вернуть в рабочую папку"),
+              icon: "FolderSync",
+              run: onUnplace,
+            },
+          } satisfies PluginThreadActionsInlineItem,
+        ]
+      : []),
+  ];
+  const rows: Array<{ key: string; group: string; action: PluginThreadAction | PluginBoundThreadAction }> = [
+  ...entries.map((entry) => ({
+    key: entry.key,
+    group: entry.group,
+    action: entry.action,
+  })),
+  ...inline.map((item) => ({
+    key: item.key,
+    group: item.group,
+    action: item.action,
+  })),
+];
+rows.sort(
+  (left, right) =>
+    threadMenuGroupRank(left.group) - threadMenuGroupRank(right.group),
+);
+
+return (
+  <>
+    {rows.map((row, index) => {
+      const previous = rows[index - 1];
+      const separator =
+        previous !== undefined && previous.group !== row.group;
+      const isBound = "run" in row.action && !(row.action as PluginThreadAction).choices;
+      const choices = (row.action as PluginThreadAction).choices;
+      return (
+        <Fragment key={row.key}>
+          {separator && <DropdownMenuSeparator />}
+          {choices ? (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Icon name={row.action.icon} />
+                {row.action.label}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={
+                    choices.items.find((item) => item.selected)?.id ?? ""
+                  }
+                  onValueChange={(value) => {
+                    void (row.action as PluginBoundThreadAction).run(value);
+                  }}
+                >
+                  {choices.items.map((item) => (
+                    <DropdownMenuRadioItem
+                      key={item.id}
+                      value={item.id}
+                      disabled={item.disabled}
+                    >
+                      {item.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
+            <DropdownMenuItem
+              variant={(row.action as PluginThreadAction).variant}
+              disabled={(row.action as PluginThreadAction).disabled}
+              onSelect={() => void (row.action as PluginThreadAction).run(request)}
+            >
+              <Icon name={(row.action as PluginThreadAction).icon} />
+              {row.action.label}
+              {(row.action as PluginThreadAction).detail !== undefined && (
+                <span className="pf-menu-detail">
+                  {(row.action as PluginThreadAction).detail}
+                </span>
+              )}
+            </DropdownMenuItem>
+          )}
+        </Fragment>
+      );
+    })}
+  </>
+);
+}
+
 function markFolderThreadsRead(
   setRead: (threadId: string, read: boolean) => Promise<void>,
   params: Parameters<typeof threadsToMarkRead>[0],
@@ -2475,8 +2580,6 @@ function Tree(props: PluginThreadListProps) {
   const [dropReason, setDropReason] = useState<string | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState("");
-  /** The chat was asked to switch its own working folder; it answers in a turn. */
-  const [moveNotice, setMoveNotice] = useState("");
   const [selectedMove, setSelectedMove] = useState<{
     folder: Folder;
     root: boolean;
@@ -2580,29 +2683,25 @@ function Tree(props: PluginThreadListProps) {
     if (moveBusy || !target) return;
     setMoveBusy(true);
     setMoveError("");
-    setMoveNotice("");
     setDraggedChat(null);
     setDropTarget(null);
     setDropReason(null);
     try {
-      // Same machine: the chat's working folder follows it. BB has no plugin
-      // API for that (get-bb/bb#3904), so the server asks the chat itself —
-      // it owns `update_environment_directory`. Another device can only take
-      // the place in the tree, because a chat cannot change machine.
-      // A group has no folder: filing there changes only the tree.
-      const sameDevice =
-        chat.host?.id === folder.hostId && !isGroupFolder(folder);
-      if (sameDevice) {
-        const moved = await rpc.call("thread_move", {
-          ...target,
-          hostId: folder.hostId,
+      if (chat.projectId !== folder.projectId) {
+        await rpc.call("thread_project_move", target);
+        setMovingChat(null);
+        setCollapseRecords((old) => {
+          const next = {
+            ...old,
+            [folder.id]: { collapsed: false, at: Date.now() },
+          };
+          localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
+          return next;
         });
-        setMoveNotice(
-          moved.asked
-            ? `${t("Чат сам переключает рабочую папку:")} ${moved.path}`
-            : "",
-        );
-      } else await rpc.call("thread_place", target);
+        refresh();
+        return;
+      }
+      await rpc.call("thread_place", target);
       setMovingChat(null);
       const expandKey =
         root && prefs.view.groupByMachine
@@ -3025,11 +3124,7 @@ function Tree(props: PluginThreadListProps) {
           onDragOver={(event) => {
             // A refusing row still takes the drop: the reason is worth more
             // than a dead cursor over the row the user aimed at.
-            if (
-              moveBusy ||
-              !draggedChat ||
-              draggedChat.projectId !== f.projectId
-            )
+            if (moveBusy || !draggedChat)
               return;
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
@@ -3202,11 +3297,7 @@ function Tree(props: PluginThreadListProps) {
                   (dropTarget === p.id && dropReason ? " pf-drop-refused" : "")
                 }
                 onDragOver={(event) => {
-                  if (
-                    moveBusy ||
-                    !draggedChat ||
-                    draggedChat.projectId !== p.id
-                  )
+                  if (moveBusy || !draggedChat)
                     return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
@@ -3290,15 +3381,6 @@ function Tree(props: PluginThreadListProps) {
           </button>
         </div>
       )}
-      {moveNotice && !moveError && (
-        <div role="status" className="pf-move-notice">
-          <Icon name="FolderSync" />
-          {moveNotice}
-          <button aria-label={t("Отмена")} onClick={() => setMoveNotice("")}>
-            <Icon name="X" />
-          </button>
-        </div>
-      )}
       <Dialog
         open={!!movingChat}
         onOpenChange={(open) => {
@@ -3307,16 +3389,19 @@ function Tree(props: PluginThreadListProps) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("Переместить в подраздел…")}</DialogTitle>
+            <DialogTitle>{t("Переместить чат…")}</DialogTitle>
             <DialogDescription>
               {movingChat?.title || movingChat?.titleFallback}
             </DialogDescription>
           </DialogHeader>
           <p>
             {t(
-              "Выберите подраздел этого проекта. Меняется только место в дереве: чат продолжит работать в своей папке.",
+              "Выберите проект и место в его дереве. Рабочая папка чата не изменится.",
             )}
           </p>
+          {selectedMove && (
+            <p>{t("Точно переместить чат в выбранное место?")}</p>
+          )}
           {moveError && (
             <p role="alert" className="pf-error">
               {moveError}
@@ -3324,8 +3409,6 @@ function Tree(props: PluginThreadListProps) {
           )}
           <div className="pf-move-targets" aria-busy={moveBusy}>
             {(() => {
-              // One tree per project, exactly as the sidebar draws it: a
-              // section on another device still hangs under its tree parent.
               const current = movingChat ? place(movingChat) : null;
               const render = (
                 folder: Folder,
@@ -3383,7 +3466,10 @@ function Tree(props: PluginThreadListProps) {
                         {device && (
                           <span className="pf-host-badge">{device}</span>
                         )}
-                        {(root ? !current : current === folder.id) && (
+                        {(root
+                          ? movingChat?.projectId === folder.projectId && !current
+                          : movingChat?.projectId === folder.projectId &&
+                            current === folder.id) && (
                           <span className="pf-host-badge">
                             {t("Сейчас здесь")}
                           </span>

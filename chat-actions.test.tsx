@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, expect, it } from "vitest";
+import { hostThreadActions } from "./test-host-thread-actions";
 import { fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
@@ -65,6 +66,7 @@ function mount(failMove = false) {
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      threadActions: hostThreadActions,
       rpc: {
         list: () => ({
           folders: [folder],
@@ -168,11 +170,11 @@ it("hides a chat idle for over 48 hours under Show all", async () => {
 it("opens the chat action menu on right-click and offers native actions plus move", async () => {
   const view = mount();
   fireEvent.contextMenu(await view.findByText("Example chat"));
-  expect(await view.findByText("Move to section…")).toBeTruthy();
+  expect(await view.findByText("Move chat…")).toBeTruthy();
   expect(await view.findByText("Pin")).toBeTruthy();
   view.lifecycle.unmount();
 });
-it("drops a chat onto a section on its own device and moves its folder", async () => {
+it("moves a chat immediately when dropping it onto a section", async () => {
   const view = mount();
   const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
   const target = (await view.findByText("Section")).closest(".pf-heading")!;
@@ -187,15 +189,8 @@ it("drops a chat onto a section on its own device and moves its folder", async (
   fireEvent.dragOver(target, { dataTransfer });
   fireEvent.drop(target, { dataTransfer });
   await waitFor(() =>
-    expect(
-      view.inspection.rpcCalls.some((call) => call.method === "thread_move"),
-    ).toBe(true),
+    expect(view.inspection.rpcCalls.some((call) => call.method === "thread_place")).toBe(true),
   );
-  // The chat is switching its own directory: say so instead of staying mute.
-  expect(await view.findByRole("status")).toBeTruthy();
-  expect(
-    view.inspection.rpcCalls.some((call) => call.method === "thread_place"),
-  ).toBe(false);
   view.lifecycle.unmount();
 });
 it("offers inline rename from the context menu and supports Escape", async () => {
@@ -250,14 +245,15 @@ it("reports a rejected drop without opening the destination dialog", async () =>
 });
 it("selects a destination before explicitly moving from the menu", async () => {
   const view = mount();
-  fireEvent.contextMenu(await view.findByText("Example chat"));
-  fireEvent.click(await view.findByText("Move to section…"));
+  const chatRow = (await view.findByText("Example chat")).closest(".pf-thread")!;
+  fireEvent.contextMenu(chatRow);
+  fireEvent.click(await view.findByText("Move chat…"));
   const dialog = await view.findByRole("dialog");
   const section = Array.from(dialog.querySelectorAll("button")).find(
     (b) => b.textContent === "Section",
   )!;
   fireEvent.click(section);
-  expect(view.inspection.rpcCalls.some((c) => c.method === "thread_move")).toBe(
+  expect(view.inspection.rpcCalls.some((c) => c.method === "thread_place")).toBe(
     false,
   );
   fireEvent.click(
@@ -265,7 +261,113 @@ it("selects a destination before explicitly moving from the menu", async () => {
   );
   await waitFor(() =>
     expect(
-      view.inspection.rpcCalls.some((c) => c.method === "thread_move"),
+      view.inspection.rpcCalls.some((c) => c.method === "thread_place"),
+    ).toBe(true),
+  );
+  view.lifecycle.unmount();
+});
+it("moves a chat between groups in one project", async () => {
+  const firstGroup = {
+    ...folder,
+    id: "g1",
+    name: "First group",
+    path: "@group/g1",
+    kind: "group" as const,
+  };
+  const secondGroup = {
+    ...folder,
+    id: "g2",
+    name: "Second group",
+    path: "@group/g2",
+    kind: "group" as const,
+  };
+  const view = renderSlot(
+    app.threadLists[0]!,
+    { activeThreadId: null, onNavigate() {} },
+    {
+      sidebarThreads: { threads: [thread], projects: [] },
+      rpc: {
+        list: () => ({
+          folders: [firstGroup, secondGroup],
+          roots: [root],
+          bindings: {},
+          places: { t1: "g1" },
+          errors: [],
+        }),
+        thread_place: () => ({ ok: true }),
+      },
+    },
+  );
+  fireEvent.contextMenu(await view.findByText("Example chat"));
+  fireEvent.click(await view.findByText("Move chat…"));
+  const dialog = await view.findByRole("dialog");
+  const target = Array.from(dialog.querySelectorAll("button")).find(
+    (button) => button.textContent === "Second group",
+  )!;
+  fireEvent.click(target);
+  expect(
+    await view.findByText(
+      "Are you sure you want to move this chat to the selected location?",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Move", exact: true }),
+  );
+  await waitFor(() =>
+    expect(
+      view.inspection.rpcCalls.some(
+        (call) =>
+          call.method === "thread_place" &&
+          (call.input as { folderId?: string }).folderId === "g2",
+      ),
+    ).toBe(true),
+  );
+  view.lifecycle.unmount();
+});
+it("moves a chat to another project from the shared move dialog", async () => {
+  const otherRoot = {
+    ...root,
+    id: "p2",
+    projectId: "p2",
+    name: "Other project",
+    path: "/other",
+  };
+  const view = renderSlot(
+    app.threadLists[0]!,
+    { activeThreadId: null, onNavigate() {} },
+    {
+      sidebarThreads: { threads: [thread], projects: [] },
+      rpc: {
+        list: () => ({
+          folders: [folder],
+          roots: [root, otherRoot],
+          bindings: {},
+          places: {},
+          errors: [],
+        }),
+        thread_project_move: () => ({ ok: true }),
+      },
+    },
+  );
+  fireEvent.contextMenu(await view.findByText("Example chat"));
+  fireEvent.click(await view.findByText("Move chat…"));
+  const dialog = await view.findByRole("dialog");
+  const target = Array.from(dialog.querySelectorAll(".pf-move-target")).find(
+    (button) => button.textContent?.includes("Other project"),
+  )!;
+  fireEvent.click(target);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Move", exact: true }),
+  );
+  await waitFor(() =>
+    expect(
+      view.inspection.rpcCalls.some(
+        (call) =>
+          call.method === "thread_project_move" &&
+          (call.input as { projectId?: string; folderId?: string | null })
+            .projectId === "p2" &&
+          (call.input as { folderId?: string | null }).folderId === null,
+      ),
     ).toBe(true),
   );
   view.lifecycle.unmount();
@@ -301,7 +403,7 @@ it("only files a chat into a section that lives on another device", async () => 
     },
   );
   fireEvent.contextMenu(await view.findByText("Example chat"));
-  fireEvent.click(await view.findByText("Move to section…"));
+  fireEvent.click(await view.findByText("Move chat…"));
   const dialog = await view.findByRole("dialog");
   const remoteRow = Array.from(dialog.querySelectorAll("button")).find((b) =>
     b.textContent?.startsWith("Server"),
@@ -492,7 +594,7 @@ it("files a chat from a section on another device into any section of its projec
     },
   );
   fireEvent.contextMenu(await view.findByText("Remote chat"));
-  fireEvent.click(await view.findByText("Move to section…"));
+  fireEvent.click(await view.findByText("Move chat…"));
   const dialog = await view.findByRole("dialog");
   const row = (name: string) =>
     Array.from(dialog.querySelectorAll("button.pf-move-target")).find((b) =>
