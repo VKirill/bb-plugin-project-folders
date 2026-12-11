@@ -82,6 +82,7 @@ import {
   useState,
   useRef,
   type DragEventHandler,
+  type ReactNode,
 } from "react";
 import {
   definePluginApp,
@@ -97,7 +98,13 @@ import {
   type PluginThreadListProps,
   type PluginNavPanelProps,
   type PluginSidebarThread,
+  type PluginSidebarThreadActions,
 } from "@get-bb/plugin-sdk/app";
+import {
+  threadActionGroups,
+  useThreadActions,
+  type ThreadMenuEntry,
+} from "./thread-actions-compat";
 import { createPortal } from "react-dom";
 import type { Folder, ComposerRequest, rpcContract } from "./server";
 import type { Archive } from "./archive";
@@ -2131,50 +2138,212 @@ function ThreadRow({
               }
             }}
           >
-            <DropdownMenuItem onSelect={beginRename}>
-              <Icon name="Pencil" />
-              {t("Переименовать")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setPinned(thread.id, !thread.isPinned)}
-            >
-              <Icon name="Pin" />
-              {thread.isPinned ? t("Открепить") : t("Закрепить")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setRead(thread.id, thread.isUnread)}
-            >
-              <Icon name="Check" />
-              {thread.isUnread
-                ? t("Отметить прочитанным")
-                : t("Отметить непрочитанным")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onMove(thread)}>
-              <Icon name="Folder" />
-              {t("Переместить в подраздел…")}
-            </DropdownMenuItem>
-            {onUnplace && (
-              <DropdownMenuItem onSelect={onUnplace}>
-                <Icon name="FolderSync" />
-                {t("Вернуть в рабочую папку")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => a.archive(thread.id)}>
-              <Icon name="Archive" />
-              {t("В архив")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => a.requestDelete(thread.id)}
-            >
-              <Icon name="Trash2" />
-              {t("Удалить…")}
-            </DropdownMenuItem>
+            <ThreadMenuItems
+              thread={thread}
+              onMove={onMove}
+              onUnplace={onUnplace}
+              requestRename={beginRename}
+              fallback={
+                <OwnThreadMenu
+                  actions={a}
+                  thread={thread}
+                  onMove={onMove}
+                  onUnplace={onUnplace}
+                  onRename={beginRename}
+                />
+              }
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
     </div>
+  );
+}
+
+/**
+ * The chat row's menu: every action bb and the installed plugins register for a
+ * thread — copy link, pin, mark unread, notifications, rename, regenerate the
+ * title, archive, delete — plus this plugin's "Move to section" and "File back
+ * where it works" rows in bb's `organize` group.
+ *
+ * bb's list is empty until bb has loaded the thread, so the plugin's own rows
+ * are always there and the menu is never blank.
+ */
+function ThreadMenuItems({
+  thread,
+  onMove,
+  onUnplace,
+  requestRename,
+  fallback,
+}: {
+  thread: PluginSidebarThread;
+  onMove: (thread: PluginSidebarThread) => void;
+  onUnplace?: () => void;
+  requestRename: () => void;
+  /** The rows a host without the thread-actions API gets instead. */
+  fallback: ReactNode;
+}) {
+  const groups = threadActionGroups();
+  const entries = useThreadActions(thread, {
+    requestRename: () => requestRename(),
+  });
+  if (entries === null) return <>{fallback}</>;
+
+  const own: ThreadMenuEntry[] = [
+    {
+      key: "project-folders:move-chat",
+      group: groups.organize,
+      action: {
+        label: t("Переместить в подраздел…"),
+        icon: "Folder",
+        run: () => onMove(thread),
+      },
+    },
+    ...(onUnplace
+      ? [
+          {
+            key: "project-folders:unplace",
+            group: groups.organize,
+            action: {
+              label: t("Вернуть в рабочую папку"),
+              icon: "FolderSync",
+              run: onUnplace,
+            },
+          },
+        ]
+      : []),
+  ];
+  const order = [
+    groups.open,
+    groups.state,
+    groups.organize,
+    groups.settings,
+    groups.lifecycle,
+  ];
+  const rank = (group: string) => {
+    const index = order.indexOf(group);
+    return index === -1 ? order.length : index;
+  };
+  // bb hands the rows over in its own order, so a stable sort keeps each group
+  // in it and only lifts the groups this plugin knows above the unknown ones.
+  const rows = [...entries, ...own].sort(
+    (left, right) => rank(left.group) - rank(right.group),
+  );
+
+  return (
+    <>
+      {rows.map((row, index) => {
+        const previous = rows[index - 1];
+        return (
+          <Fragment key={row.key}>
+            {previous !== undefined && previous.group !== row.group && (
+              <DropdownMenuSeparator />
+            )}
+            {row.action.choices ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Icon name={row.action.icon} />
+                  {row.action.label}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={
+                      row.action.choices.items.find((item) => item.selected)
+                        ?.id ?? ""
+                    }
+                    onValueChange={(value) => {
+                      void row.action.run(value);
+                    }}
+                  >
+                    {row.action.choices.items.map((item) => (
+                      <DropdownMenuRadioItem
+                        key={item.id}
+                        value={item.id}
+                        disabled={item.disabled}
+                      >
+                        {item.label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : (
+              <DropdownMenuItem
+                variant={row.action.variant}
+                disabled={row.action.disabled}
+                onSelect={() => void row.action.run()}
+              >
+                <Icon name={row.action.icon} />
+                {row.action.label}
+                {row.action.detail !== undefined && (
+                  <span className="pf-menu-detail">{row.action.detail}</span>
+                )}
+              </DropdownMenuItem>
+            )}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+/** The chat row's menu on a host whose sidebar actions have no menu API. */
+function OwnThreadMenu({
+  actions,
+  thread,
+  onMove,
+  onUnplace,
+  onRename,
+}: {
+  actions: PluginSidebarThreadActions;
+  thread: PluginSidebarThread;
+  onMove: (thread: PluginSidebarThread) => void;
+  onUnplace?: () => void;
+  onRename: () => void;
+}) {
+  return (
+    <>
+      <DropdownMenuItem onSelect={onRename}>
+        <Icon name="Pencil" />
+        {t("Переименовать")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => void actions.setPinned(thread.id, !thread.isPinned)}
+      >
+        <Icon name="Pin" />
+        {thread.isPinned ? t("Открепить") : t("Закрепить")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onSelect={() => void actions.setRead(thread.id, thread.isUnread)}
+      >
+        <Icon name="Check" />
+        {thread.isUnread
+          ? t("Отметить прочитанным")
+          : t("Отметить непрочитанным")}
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onMove(thread)}>
+        <Icon name="Folder" />
+        {t("Переместить в подраздел…")}
+      </DropdownMenuItem>
+      {onUnplace && (
+        <DropdownMenuItem onSelect={onUnplace}>
+          <Icon name="FolderSync" />
+          {t("Вернуть в рабочую папку")}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => actions.archive(thread.id)}>
+        <Icon name="Archive" />
+        {t("В архив")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        variant="destructive"
+        onSelect={() => actions.requestDelete(thread.id)}
+      >
+        <Icon name="Trash2" />
+        {t("Удалить…")}
+      </DropdownMenuItem>
+    </>
   );
 }
 function markFolderThreadsRead(
