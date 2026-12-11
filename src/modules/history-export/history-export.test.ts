@@ -394,6 +394,9 @@ describe("writeFileChunk path & symlink safety", () => {
 });
 
 describe("server delete_finalize and archive queue durability", () => {
+  // Queue timers are virtual, but the platform's archive helper and filesystem are real.
+  const waitForArchive = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 10_000 });
+
   async function setupExportServer() {
     const rootDir = await makeTempDir("pf-srv-export-");
     const writes: unknown[] = [];
@@ -556,7 +559,7 @@ describe("server delete_finalize and archive queue durability", () => {
         .toMatchObject({ doneAt: null });
       replaced = section;
       await vi.advanceTimersByTimeAsync(65_000);
-      await vi.waitFor(async () => expect(await ask()).toEqual({ action: "proceed" }), { timeout: 15_000 });
+      await waitForArchive(async () => expect(await ask()).toEqual({ action: "proceed" }));
       expect(await readFile(path.join(section, ".bb", "chats", "t1", "t1.bb-thread")))
         .toEqual(Buffer.from([7, 8, 9]));
     } finally {
@@ -593,7 +596,7 @@ describe("server delete_finalize and archive queue durability", () => {
       // Once host recovers and writes .bb-thread, delete_finalize proceeds.
       ctx.setFailNativeHost(false);
       await vi.advanceTimersByTimeAsync(65_000);
-      await vi.waitFor(async () => {
+      await waitForArchive(async () => {
         expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
           action: "proceed",
         });
@@ -618,7 +621,7 @@ describe("server delete_finalize and archive queue durability", () => {
         action: "wait",
       });
       await vi.advanceTimersByTimeAsync(1_000);
-      await vi.waitFor(async () => {
+      await waitForArchive(async () => {
         expect(await hook({ threadId: "t1", projectId: "p1" })).toEqual({
           action: "proceed",
         });
@@ -694,7 +697,7 @@ describe("server delete_finalize and archive queue durability", () => {
         "t-arch",
         "t-arch.bb-thread",
       );
-      await vi.waitFor(async () => {
+      await waitForArchive(async () => {
         expect(await readFile(exportedFile)).toEqual(Buffer.from([42, 43]));
       });
     } finally {
@@ -730,7 +733,7 @@ describe("server delete_finalize and archive queue durability", () => {
 
       // 3. Once both recover, export completes and proceeds.
       await vi.advanceTimersByTimeAsync(65_000);
-      await vi.waitFor(async () => {
+      await waitForArchive(async () => {
         expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
           action: "proceed",
         });
@@ -810,7 +813,7 @@ describe("server delete_finalize and archive queue durability", () => {
 
       await vi.advanceTimersByTimeAsync(2_500);
 
-      await vi.waitFor(async () => {
+      await waitForArchive(async () => {
         expect(
           await readFile(
             path.join(ctx.rootDir, ".bb/chats/t-crash-native/t-crash-native.bb-thread"),
