@@ -120,17 +120,19 @@
   border-left: 1px solid var(--border);
 }
 .pf-thread {
+  --pf-thread-first-line: 32px;
+  align-items: flex-start;
   border-radius: 6px;
-  min-height: 32px;
+  min-height: var(--pf-thread-first-line);
 }
 .pf-thread a {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
+  gap: 0;
   flex: 1;
   min-width: 0;
-  padding: 5px 2px;
+  padding: 0 2px;
   text-decoration: none;
   color: inherit;
 }
@@ -138,6 +140,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: var(--pf-thread-first-line, 32px);
   min-width: 0;
   width: 100%;
 }
@@ -150,6 +153,8 @@
   gap: 6px;
   min-width: 0;
   overflow: hidden;
+  margin-top: -4px;
+  padding-bottom: 5px;
   font-size: 11px;
   line-height: 1.25;
   color: var(--muted-foreground);
@@ -1204,6 +1209,7 @@
   min-width: 0;
   flex: 1;
   height: 28px;
+  margin-top: max(0px, calc((var(--pf-thread-first-line, 32px) - 28px) / 2));
   padding: 2px 6px;
   font-size: inherit;
 }
@@ -1419,11 +1425,18 @@
   min-height: 28px;
 }
 .pf-compact .pf-thread {
+  --pf-thread-first-line: 26px;
   min-height: 26px;
 }
-.pf-compact .pf-label,
-.pf-compact .pf-thread a {
+.pf-compact .pf-thread .pf-icon {
+  height: 26px;
+}
+.pf-compact .pf-label {
   padding-top: 3px;
+  padding-bottom: 3px;
+}
+.pf-compact .pf-thread-meta {
+  margin-top: -2px;
   padding-bottom: 3px;
 }
 .pf-compact .pf-project > .pf-children {
@@ -2384,7 +2397,9 @@
 .pf-thread-trailing {
   display: flex;
   flex: none;
+  align-self: flex-start;
   align-items: center;
+  min-height: var(--pf-thread-first-line, 32px);
   gap: 2px;
 }
 .pf-thread-trailing:empty { display: none; }
@@ -2453,7 +2468,9 @@
   .pf-thread-trailing[data-indicator-mode]:not([data-compact]) {
     position: relative;
     width: 28px;
-    height: 28px;
+    height: min(28px, var(--pf-thread-first-line, 32px));
+    min-height: min(28px, var(--pf-thread-first-line, 32px));
+    margin-top: max(0px, calc((var(--pf-thread-first-line, 32px) - 28px) / 2));
   }
   .pf-thread-trailing[data-indicator-mode]:not([data-compact]) .pf-thread-trailing-status {
     position: absolute;
@@ -2545,11 +2562,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
-  align-self: stretch;
+  align-self: flex-start;
   box-sizing: border-box;
   width: var(--pf-tree-branch-width, 15px);
-  height: auto;
-  min-height: 28px;
+  height: var(--pf-thread-first-line, 32px);
+  min-height: var(--pf-thread-first-line, 32px);
   padding: 0;
   padding-inline-start: var(--pf-tree-content-padding, 1px);
   border-radius: var(--pk-radius-control, 8px);
@@ -2594,7 +2611,6 @@
   container: pf-branch-link / inline-size;
 }
 .pf-desktop-state-dot { display: none; }
-.pf-tree .pf-thread a.pf-nested-link { gap: 4px; }
 @container pf-branch-link (max-width: 319px) {
   .pf-nested-link .pf-desktop-state-dot { display: block; }
   .pf-nested-link .pf-thread-own-state { display: none; }
@@ -2643,6 +2659,9 @@
 /* Touch keeps a 36 px target without pushing the chat icon away: the target
    grows into the empty guide space on the left, not into the row. */
 @media (pointer: coarse) {
+  .pf-tree .pf-thread {
+    --pf-thread-first-line: 36px;
+  }
   .pf-tree .pf-branch-toggle {
     min-height: 36px;
   }

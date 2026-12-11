@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1
+
+- Pin the sidebar branch chevron (`.pf-branch-toggle`) and trailing controls (`.pf-thread-trailing`) to the vertical center of the chat's first line (`--pf-thread-first-line`) so they stay aligned with the provider icon and chat title even when PR badges or extra metadata lines appear underneath.
+
 ## 0.15.0
 
 - Add **hierarchical notifications** for projects, sections, and groups: pick **Same as default / Same as parent**, **All activity**, **Only when input is needed**, or **Muted** directly from any project, section, or group menu in the sidebar and management page.
