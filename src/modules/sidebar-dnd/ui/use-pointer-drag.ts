@@ -128,11 +128,51 @@ export function usePointerDrag({
         }
       };
 
+      const resolveAt = (x: number, y: number): ActivePointerDrag => {
+        const outside = isOutsideElement(
+          latestRef.current.scrollElement,
+          x,
+          y,
+        );
+
+        let dropKey: string | null = null;
+        let evaluation: DropEvaluation | null = null;
+        if (!outside) {
+          const hit = hitDropKey(x, y);
+          if (hit) {
+            const entry = latestRef.current.getDropTarget(hit);
+            if (entry) {
+              dropKey = hit;
+              evaluation = evaluateDrop(
+                threads,
+                entry.folder,
+                entry.root,
+                latestRef.current.context,
+              );
+            }
+          }
+        }
+
+        return {
+          threads,
+          x,
+          y,
+          dropKey,
+          evaluation,
+          outsideSidebar: outside,
+        };
+      };
+
       const tickAutoscroll = () => {
         rafId = null;
         const container = latestRef.current.scrollElement;
         if (!container || scrollDelta === 0) return;
+        const before = container.scrollTop;
         container.scrollTop += scrollDelta;
+        if (current && container.scrollTop !== before) {
+          current = resolveAt(current.x, current.y);
+          setActiveDrag(current);
+        }
         rafId = requestAnimationFrame(tickAutoscroll);
       };
 
@@ -197,39 +237,8 @@ export function usePointerDrag({
           pfDebug("dnd", "start", { count: threads.length, target: null });
         }
 
-        const outside = isOutsideElement(
-          latestRef.current.scrollElement,
-          x,
-          y,
-        );
-        updateAutoscroll(y, outside);
-
-        let dropKey: string | null = null;
-        let evaluation: DropEvaluation | null = null;
-        if (!outside) {
-          const hit = hitDropKey(x, y);
-          if (hit) {
-            const entry = latestRef.current.getDropTarget(hit);
-            if (entry) {
-              dropKey = hit;
-              evaluation = evaluateDrop(
-                threads,
-                entry.folder,
-                entry.root,
-                latestRef.current.context,
-              );
-            }
-          }
-        }
-
-        current = {
-          threads,
-          x,
-          y,
-          dropKey,
-          evaluation,
-          outsideSidebar: outside,
-        };
+        current = resolveAt(x, y);
+        updateAutoscroll(y, current.outsideSidebar);
         setActiveDrag(current);
       };
 
@@ -241,11 +250,10 @@ export function usePointerDrag({
         ) {
           return;
         }
-        const snapshot = current;
-        const wasStarted = started;
-        finish(wasStarted);
+        const snapshot = started ? resolveAt(upEvent.clientX, upEvent.clientY) : null;
+        finish(started);
 
-        if (!wasStarted || !snapshot) return;
+        if (!snapshot) return;
         if (snapshot.outsideSidebar) {
           pfDebug("dnd", "cancel", {
             count: threads.length,

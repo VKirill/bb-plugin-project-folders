@@ -59,10 +59,10 @@ const root = {
   name: "Project",
 };
 const folder = { ...root, id: "f1", path: "/work/Section", name: "Section" };
-function mount(failMove = false) {
+function mount(failMove = false, scrollElement?: HTMLElement) {
   return renderSlot(
     app.threadLists[0]!,
-    { activeThreadId: null, onNavigate() {} },
+    { activeThreadId: null, onNavigate() {}, ...(scrollElement && { experimental_scrollElement: scrollElement }) },
     {
       sidebarThreads: { threads: [thread], projects: [] },
       threadActions: (target, { requestRename }) => [
@@ -232,6 +232,49 @@ it("drops a chat onto a section on its own device and moves its folder", async (
     view.inspection.rpcCalls.some((call) => call.method === "thread_place"),
   ).toBe(false);
   view.lifecycle.unmount();
+});
+it("updates the highlighted section during autoscroll without another pointer move", async () => {
+  const scroller = document.createElement("div");
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+  const view = mount(false, scroller);
+  const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
+  const a = (await view.findByText("Project")).closest(".pf-heading")!;
+  const b = (await view.findByText("Section")).closest(".pf-heading")!;
+  const original = document.elementFromPoint;
+  document.elementFromPoint = () => scroller.scrollTop > 0 ? b : a;
+  try {
+    fireEvent.pointerDown(chat, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, clientY: 95, pointerId: 1 });
+    expect(a.classList.contains("pf-drop-target")).toBe(true);
+    await waitFor(() => expect(b.classList.contains("pf-drop-target")).toBe(true));
+    expect(a.classList.contains("pf-drop-target")).toBe(false);
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 95, pointerId: 1 });
+    expect(view.inspection.rpcCalls.find(c => c.method === "thread_move")?.input)
+      .toMatchObject({ folderId: folder.id });
+  } finally {
+    view.lifecycle.unmount();
+    document.elementFromPoint = original;
+  }
+});
+
+it("uses the release coordinates rather than the last highlighted target", async () => {
+  const view = mount();
+  const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
+  const a = (await view.findByText("Project")).closest(".pf-heading")!;
+  const b = (await view.findByText("Section")).closest(".pf-heading")!;
+  const original = document.elementFromPoint;
+  document.elementFromPoint = (x) => x < 30 ? a : b;
+  try {
+    fireEvent.pointerDown(chat, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(a.classList.contains("pf-drop-target")).toBe(true);
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 20, pointerId: 1 });
+    expect(view.inspection.rpcCalls.find(c => c.method === "thread_move")?.input)
+      .toMatchObject({ folderId: folder.id });
+  } finally {
+    view.lifecycle.unmount();
+    document.elementFromPoint = original;
+  }
 });
 it("offers inline rename from the context menu and supports Escape", async () => {
   const view = mount();
