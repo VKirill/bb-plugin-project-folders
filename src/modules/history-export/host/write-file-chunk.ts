@@ -293,20 +293,18 @@ async function resolveAndPinDirectory(
       if (!fdStat || !fdStat.isDirectory() || !sameFileId(fdStat, dirStat)) {
         throw userError("srv_export_file_invalid");
       }
-      if (!useProcFd) {
-        const resolved = await realpath(finalRealDir).catch(() => null);
-        if (resolved !== finalRealDir || !isWithinResolved(finalRealDir, realRoot)) {
-          throw userError("srv_export_file_invalid");
-        }
-        const pathStat = await lstat(finalRealDir).catch(() => null);
-        if (
-          !pathStat ||
-          pathStat.isSymbolicLink() ||
-          !pathStat.isDirectory() ||
-          !sameFileId(pathStat, dirStat)
-        ) {
-          throw userError("srv_export_file_invalid");
-        }
+      const resolved = await realpath(finalRealDir).catch(() => null);
+      if (resolved !== finalRealDir || !isWithinResolved(finalRealDir, realRoot)) {
+        throw userError("srv_export_file_invalid");
+      }
+      const pathStat = await lstat(finalRealDir).catch(() => null);
+      if (
+        !pathStat ||
+        pathStat.isSymbolicLink() ||
+        !pathStat.isDirectory() ||
+        !sameFileId(pathStat, dirStat)
+      ) {
+        throw userError("srv_export_file_invalid");
       }
     };
 
