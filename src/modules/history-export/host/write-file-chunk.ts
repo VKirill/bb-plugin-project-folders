@@ -1,5 +1,14 @@
-import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, realpath, rename, unlink } from "node:fs/promises";
+import { constants as fsConstants, type Dir } from "node:fs";
+import {
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  opendir,
+  realpath,
+  rename,
+  unlink,
+} from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { userError } from "../../../../user-error";
@@ -30,29 +39,83 @@ export type WriteFileChunkOutput = z.infer<typeof writeFileChunkOutput>;
 
 const SAFE_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 const SAFE_UPLOAD_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const UPLOAD_TTL_MS = 5 * 60 * 1000;
+
+interface PinnedDirectory {
+  readonly realRoot: string;
+  readonly realDir: string;
+  readonly resolvedRootInput: string;
+  readonly resolvedDirInput: string;
+  readonly dirDev: number | bigint;
+  readonly dirIno: number | bigint;
+  readonly posixHandle: FileHandle | null;
+  readonly winDir: Dir | null;
+  readonly useProcFd: boolean;
+  entryRef(name: string): string;
+  verify(): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface ActiveUpload {
+  readonly dir: PinnedDirectory;
+  readonly fileName: string;
+  readonly tempName: string;
+  readonly tempDev: number | bigint;
+  readonly tempIno: number | bigint;
+  expectedChunkIndex: number;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+const activeUploads = new Map<string, ActiveUpload>();
 
 function isWithinResolved(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
-async function resolveSafeDirectory(
+async function hasProcSelfFd(): Promise<boolean> {
+  if (process.platform !== "linux") return false;
+  try {
+    const stat = await lstat("/proc/self/fd");
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function sameFileId(
+  a: { dev: number | bigint; ino: number | bigint },
+  b: { dev: number | bigint; ino: number | bigint },
+): boolean {
+  if (a.ino === 0 || b.ino === 0) {
+    return a.dev === b.dev;
+  }
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+async function openPosixDirStrict(targetPath: string): Promise<FileHandle> {
+  const dirFlag = fsConstants.O_DIRECTORY ?? 0;
+  const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+  return await open(targetPath, fsConstants.O_RDONLY | dirFlag | noFollow);
+}
+
+async function resolveAndPinDirectory(
   rootDirectory: string,
   directory: string,
-): Promise<string> {
+): Promise<PinnedDirectory> {
   if (!path.isAbsolute(rootDirectory) || !path.isAbsolute(directory)) {
     throw userError("srv_export_file_invalid");
   }
 
-  const resolvedRoot = path.resolve(rootDirectory);
-  const resolvedDir = path.resolve(directory);
-  if (!isWithinResolved(resolvedDir, resolvedRoot)) {
+  const resolvedRootInput = path.resolve(rootDirectory);
+  const resolvedDirInput = path.resolve(directory);
+  if (!isWithinResolved(resolvedDirInput, resolvedRootInput)) {
     throw userError("srv_export_file_invalid");
   }
 
   let realRoot: string;
   try {
-    realRoot = await realpath(resolvedRoot);
+    realRoot = await realpath(resolvedRootInput);
     const rootStat = await lstat(realRoot);
     if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
       throw userError("srv_export_file_invalid");
@@ -61,48 +124,223 @@ async function resolveSafeDirectory(
     throw userError("srv_export_file_invalid");
   }
 
-  const rel = path.relative(resolvedRoot, resolvedDir);
+  const rel = path.relative(resolvedRootInput, resolvedDirInput);
   const segments = rel ? rel.split(/[\\/]+/).filter(Boolean) : [];
-  let current = realRoot;
-
   for (const segment of segments) {
-    if (segment === "." || segment === "..") {
-      throw userError("srv_export_file_invalid");
-    }
-    current = path.join(current, segment);
-    let stat = null;
-    try {
-      stat = await lstat(current);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        throw userError("srv_export_file_invalid");
-      }
-    }
-    if (!stat) {
-      await mkdir(current);
-      const createdStat = await lstat(current);
-      if (createdStat.isSymbolicLink() || !createdStat.isDirectory()) {
-        throw userError("srv_export_file_invalid");
-      }
-    } else if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    if (segment === "." || segment === ".." || /[\\/]/.test(segment)) {
       throw userError("srv_export_file_invalid");
     }
   }
 
-  const realDir = await realpath(current);
-  if (!isWithinResolved(realDir, realRoot)) {
-    throw userError("srv_export_file_invalid");
+  if (process.platform === "win32") {
+    let current = realRoot;
+    for (const segment of segments) {
+      current = path.join(current, segment);
+      let stat = null;
+      try {
+        stat = await lstat(current);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          throw userError("srv_export_file_invalid");
+        }
+      }
+      if (!stat) {
+        try {
+          await mkdir(current);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") {
+            throw userError("srv_export_file_invalid");
+          }
+        }
+        const createdStat = await lstat(current);
+        if (createdStat.isSymbolicLink() || !createdStat.isDirectory()) {
+          throw userError("srv_export_file_invalid");
+        }
+      } else if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw userError("srv_export_file_invalid");
+      }
+    }
+
+    const realDir = await realpath(current);
+    if (!isWithinResolved(realDir, realRoot)) {
+      throw userError("srv_export_file_invalid");
+    }
+    const dirStat = await lstat(realDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw userError("srv_export_file_invalid");
+    }
+    const winDir = await opendir(realDir);
+    const verify = async () => {
+      const currentReal = await realpath(realDir).catch(() => null);
+      if (currentReal !== realDir || !isWithinResolved(realDir, realRoot)) {
+        throw userError("srv_export_file_invalid");
+      }
+      const currentStat = await lstat(realDir).catch(() => null);
+      if (
+        !currentStat ||
+        currentStat.isSymbolicLink() ||
+        !currentStat.isDirectory() ||
+        !sameFileId(currentStat, dirStat)
+      ) {
+        throw userError("srv_export_file_invalid");
+      }
+    };
+    return {
+      realRoot,
+      realDir,
+      resolvedRootInput,
+      resolvedDirInput,
+      dirDev: dirStat.dev,
+      dirIno: dirStat.ino,
+      posixHandle: null,
+      winDir,
+      useProcFd: false,
+      entryRef: (name) => path.join(realDir, name),
+      verify,
+      close: async () => {
+        await winDir.close().catch(() => undefined);
+      },
+    };
   }
-  return realDir;
+
+  const useProcFd = await hasProcSelfFd();
+  let currentHandle = await openPosixDirStrict(realRoot).catch(() => {
+    throw userError("srv_export_file_invalid");
+  });
+
+  let currentPath = realRoot;
+  try {
+    const rootHandleStat = await currentHandle.stat();
+    const rootLstat = await lstat(realRoot);
+    if (
+      rootLstat.isSymbolicLink() ||
+      !rootHandleStat.isDirectory() ||
+      !sameFileId(rootHandleStat, rootLstat)
+    ) {
+      throw userError("srv_export_file_invalid");
+    }
+
+    for (const segment of segments) {
+      const segRef = useProcFd
+        ? `/proc/self/fd/${currentHandle.fd}/${segment}`
+        : path.join(currentPath, segment);
+      let segStat = null;
+      try {
+        segStat = await lstat(segRef);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          throw userError("srv_export_file_invalid");
+        }
+      }
+      if (!segStat) {
+        try {
+          await mkdir(segRef);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") {
+            throw userError("srv_export_file_invalid");
+          }
+        }
+      } else if (segStat.isSymbolicLink() || !segStat.isDirectory()) {
+        throw userError("srv_export_file_invalid");
+      }
+
+      const nextHandle = await openPosixDirStrict(segRef).catch(() => {
+        throw userError("srv_export_file_invalid");
+      });
+      try {
+        const nextHandleStat = await nextHandle.stat();
+        const nextLstat = await lstat(segRef);
+        if (
+          nextLstat.isSymbolicLink() ||
+          !nextHandleStat.isDirectory() ||
+          !sameFileId(nextHandleStat, nextLstat)
+        ) {
+          throw userError("srv_export_file_invalid");
+        }
+        const nextLogicalPath = path.join(currentPath, segment);
+        if (!useProcFd) {
+          const resolvedStep = await realpath(nextLogicalPath);
+          if (
+            resolvedStep !== nextLogicalPath ||
+            !isWithinResolved(resolvedStep, realRoot)
+          ) {
+            throw userError("srv_export_file_invalid");
+          }
+        }
+        await currentHandle.close().catch(() => undefined);
+        currentHandle = nextHandle;
+        currentPath = nextLogicalPath;
+      } catch (error) {
+        await nextHandle.close().catch(() => undefined);
+        throw error;
+      }
+    }
+
+    const dirStat = await currentHandle.stat();
+    const finalRealDir = useProcFd ? currentPath : await realpath(currentPath);
+    if (!useProcFd && (finalRealDir !== currentPath || !isWithinResolved(finalRealDir, realRoot))) {
+      throw userError("srv_export_file_invalid");
+    }
+
+    const pinnedHandle = currentHandle;
+    const entryRef = (name: string) =>
+      useProcFd
+        ? `/proc/self/fd/${pinnedHandle.fd}/${name}`
+        : path.join(finalRealDir, name);
+
+    const verify = async () => {
+      const fdStat = await pinnedHandle.stat().catch(() => null);
+      if (!fdStat || !fdStat.isDirectory() || !sameFileId(fdStat, dirStat)) {
+        throw userError("srv_export_file_invalid");
+      }
+      if (!useProcFd) {
+        const resolved = await realpath(finalRealDir).catch(() => null);
+        if (resolved !== finalRealDir || !isWithinResolved(finalRealDir, realRoot)) {
+          throw userError("srv_export_file_invalid");
+        }
+        const pathStat = await lstat(finalRealDir).catch(() => null);
+        if (
+          !pathStat ||
+          pathStat.isSymbolicLink() ||
+          !pathStat.isDirectory() ||
+          !sameFileId(pathStat, dirStat)
+        ) {
+          throw userError("srv_export_file_invalid");
+        }
+      }
+    };
+
+    await verify();
+
+    return {
+      realRoot,
+      realDir: finalRealDir,
+      resolvedRootInput,
+      resolvedDirInput,
+      dirDev: dirStat.dev,
+      dirIno: dirStat.ino,
+      posixHandle: pinnedHandle,
+      winDir: null,
+      useProcFd,
+      entryRef,
+      verify,
+      close: async () => {
+        await pinnedHandle.close().catch(() => undefined);
+      },
+    };
+  } catch (error) {
+    await currentHandle.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 async function assertTargetAvailable(
-  targetPath: string,
+  targetRef: string,
   overwriteSameName: boolean,
 ): Promise<void> {
   let existing = null;
   try {
-    existing = await lstat(targetPath);
+    existing = await lstat(targetRef);
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
       throw userError("srv_export_target_occupied");
@@ -120,15 +358,24 @@ async function assertTargetAvailable(
   }
 }
 
-async function unlinkRegularFile(filePath: string): Promise<void> {
+async function unlinkRegularFile(fileRef: string): Promise<void> {
   try {
-    const stat = await lstat(filePath);
+    const stat = await lstat(fileRef);
     if (!stat.isSymbolicLink() && stat.isFile()) {
-      await unlink(filePath);
+      await unlink(fileRef);
     }
   } catch {
     // Best-effort cleanup of temp file.
   }
+}
+
+async function discardActiveUpload(uploadId: string): Promise<void> {
+  const active = activeUploads.get(uploadId);
+  if (!active) return;
+  activeUploads.delete(uploadId);
+  clearTimeout(active.timer);
+  await unlinkRegularFile(active.dir.entryRef(active.tempName));
+  await active.dir.close();
 }
 
 export async function writeFileChunk(
@@ -155,18 +402,67 @@ export async function writeFileChunk(
     throw userError("srv_export_file_invalid");
   }
 
-  const realDir = await resolveSafeDirectory(rootDirectory, directory);
-  const targetPath = path.join(realDir, fileName);
-  const tempPath = path.join(realDir, `.bb-export-${uploadId}.tmp`);
+  const tempName = `.bb-export-${uploadId}.tmp`;
+  let pinnedDir: PinnedDirectory;
+  let activeUpload: ActiveUpload | null = null;
+
+  if (chunkIndex === 0) {
+    if (activeUploads.has(uploadId)) {
+      throw userError("srv_export_file_invalid");
+    }
+    pinnedDir = await resolveAndPinDirectory(rootDirectory, directory);
+  } else {
+    const existing = activeUploads.get(uploadId);
+    if (!existing) {
+      throw userError("srv_export_file_invalid");
+    }
+    if (
+      existing.expectedChunkIndex !== chunkIndex ||
+      existing.fileName !== fileName ||
+      existing.dir.resolvedRootInput !== path.resolve(rootDirectory) ||
+      existing.dir.resolvedDirInput !== path.resolve(directory)
+    ) {
+      await discardActiveUpload(uploadId);
+      throw userError("srv_export_file_invalid");
+    }
+    activeUpload = existing;
+    pinnedDir = existing.dir;
+    try {
+      await pinnedDir.verify();
+    } catch (error) {
+      await discardActiveUpload(uploadId);
+      throw error;
+    }
+  }
+
+  const targetRef = pinnedDir.entryRef(fileName);
+  const tempRef = pinnedDir.entryRef(tempName);
+  const logicalTargetPath = path.join(pinnedDir.realDir, fileName);
+  const logicalTempPath = path.join(pinnedDir.realDir, tempName);
 
   if (
-    path.dirname(targetPath) !== realDir ||
-    path.dirname(tempPath) !== realDir
+    path.dirname(logicalTargetPath) !== pinnedDir.realDir ||
+    path.dirname(logicalTempPath) !== pinnedDir.realDir
   ) {
+    if (activeUpload) {
+      await discardActiveUpload(uploadId);
+    } else {
+      await pinnedDir.close();
+    }
     throw userError("srv_export_file_invalid");
   }
 
-  await assertTargetAvailable(targetPath, overwriteSameName);
+  try {
+    await pinnedDir.verify();
+    await assertTargetAvailable(targetRef, overwriteSameName);
+  } catch (error) {
+    if (activeUpload) {
+      await discardActiveUpload(uploadId);
+    } else {
+      await pinnedDir.close();
+    }
+    throw error;
+  }
 
   const bytes = Buffer.from(dataBase64, "base64");
   const noFollow = fsConstants.O_NOFOLLOW ?? 0;
@@ -178,19 +474,31 @@ export async function writeFileChunk(
         noFollow
       : fsConstants.O_WRONLY | fsConstants.O_APPEND | noFollow;
 
-  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  let handle: FileHandle | null = null;
+  let tempDev: number | bigint = activeUpload?.tempDev ?? 0;
+  let tempIno: number | bigint = activeUpload?.tempIno ?? 0;
+
   try {
-    handle = await open(tempPath, flags, 0o600);
+    await pinnedDir.verify();
+    handle = await open(tempRef, flags, 0o600);
     const fdStat = await handle.stat();
-    const pathStat = await lstat(tempPath);
+    const pathStat = await lstat(tempRef);
     if (
       pathStat.isSymbolicLink() ||
       !fdStat.isFile() ||
-      (fdStat.ino !== 0 &&
-        (pathStat.ino !== fdStat.ino || pathStat.dev !== fdStat.dev))
+      !sameFileId(pathStat, fdStat)
     ) {
       throw userError("srv_export_file_invalid");
     }
+    if (activeUpload) {
+      if (!sameFileId(fdStat, { dev: activeUpload.tempDev, ino: activeUpload.tempIno })) {
+        throw userError("srv_export_file_invalid");
+      }
+    } else {
+      tempDev = fdStat.dev;
+      tempIno = fdStat.ino;
+    }
+
     let offset = 0;
     while (offset < bytes.byteLength) {
       const { bytesWritten } = await handle.write(
@@ -203,8 +511,15 @@ export async function writeFileChunk(
       }
       offset += bytesWritten;
     }
+    await pinnedDir.verify();
   } catch (error) {
-    await unlinkRegularFile(tempPath);
+    await handle?.close().catch(() => undefined);
+    if (activeUpload) {
+      await discardActiveUpload(uploadId);
+    } else {
+      await unlinkRegularFile(tempRef);
+      await pinnedDir.close();
+    }
     if (
       error instanceof Error &&
       error.message.includes("pf-error:")
@@ -212,32 +527,71 @@ export async function writeFileChunk(
       throw error;
     }
     throw userError("srv_export_chunk_failed");
-  } finally {
-    await handle?.close().catch(() => undefined);
   }
 
+  await handle.close().catch(() => undefined);
+
   if (!final) {
+    if (activeUpload) {
+      activeUpload.expectedChunkIndex = chunkIndex + 1;
+      activeUpload.timer.refresh?.();
+    } else {
+      const timer = setTimeout(() => {
+        void discardActiveUpload(uploadId);
+      }, UPLOAD_TTL_MS);
+      timer.unref?.();
+      activeUploads.set(uploadId, {
+        dir: pinnedDir,
+        fileName,
+        tempName,
+        tempDev,
+        tempIno,
+        expectedChunkIndex: 1,
+        timer,
+      });
+    }
     return {
-      path: tempPath,
+      path: logicalTempPath,
       bytesWritten: bytes.byteLength,
       completed: false,
     };
   }
 
+  if (activeUpload) {
+    activeUploads.delete(uploadId);
+    clearTimeout(activeUpload.timer);
+  }
+
   try {
-    await assertTargetAvailable(targetPath, overwriteSameName);
-    const tempStat = await lstat(tempPath);
-    if (tempStat.isSymbolicLink() || !tempStat.isFile()) {
+    await pinnedDir.verify();
+    await assertTargetAvailable(targetRef, overwriteSameName);
+    const tempStat = await lstat(tempRef);
+    if (
+      tempStat.isSymbolicLink() ||
+      !tempStat.isFile() ||
+      !sameFileId(tempStat, { dev: tempDev, ino: tempIno })
+    ) {
       throw userError("srv_export_file_invalid");
     }
-    await rename(tempPath, targetPath);
+    await rename(tempRef, targetRef);
+    await pinnedDir.verify();
+    const renamedStat = await lstat(targetRef);
+    if (
+      renamedStat.isSymbolicLink() ||
+      !renamedStat.isFile() ||
+      !sameFileId(renamedStat, { dev: tempDev, ino: tempIno })
+    ) {
+      throw userError("srv_export_file_invalid");
+    }
     return {
-      path: targetPath,
+      path: logicalTargetPath,
       bytesWritten: bytes.byteLength,
       completed: true,
     };
   } catch (error) {
-    await unlinkRegularFile(tempPath);
+    await unlinkRegularFile(tempRef);
     throw error;
+  } finally {
+    await pinnedDir.close();
   }
 }

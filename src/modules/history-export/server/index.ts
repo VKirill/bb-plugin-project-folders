@@ -33,6 +33,7 @@ export function createHistoryExportModule(args: {
   readonly db: PluginDatabase;
   readonly isExportEnabled: () => boolean;
   readonly isExportable: (threadId: string, projectId: string) => boolean;
+  readonly persistFinalExport?: (threadId: string) => void;
   readonly enqueueFinalExport: (threadId: string) => void;
 }): HistoryExportModule {
   const { bb, db } = args;
@@ -43,10 +44,12 @@ export function createHistoryExportModule(args: {
     store,
     isExportEnabled: args.isExportEnabled,
     isExportable: args.isExportable,
-    enqueueFinalExport: (threadId) => {
+    transaction: (fn) => db.transaction(fn)(),
+    persistFinalExport: (threadId) => {
       store.markNativePending(threadId);
-      args.enqueueFinalExport(threadId);
+      args.persistFinalExport?.(threadId);
     },
+    enqueueFinalExport: args.enqueueFinalExport,
   });
 
   if (typeof bb.experimental_hooks?.on === "function") {

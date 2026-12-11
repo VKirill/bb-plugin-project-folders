@@ -304,6 +304,7 @@ export function makeArchives(
             chat: (late.find(busyThread) ?? late[0]).title || "",
           });
         if (late.length) {
+          for (const t of late) await options.sync(t.id);
           a.threadIds.push(...late.map((t) => t.id));
           a.restoreThreadIds.push(
             ...late.filter((t) => t.archivedAt === null).map((t) => t.id),

@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -96,7 +97,38 @@ describe("finalize-policy & delete-finalize handler", () => {
 });
 
 describe("exportNativeThreadFile", () => {
-  it("throws instead of reporting exported:false when host handler is missing or final chunk is unconfirmed", async () => {
+  it("throws when threads.experimental_export is missing, host handler is missing, or final chunk is unconfirmed", async () => {
+    const noExporterHost = createFakePluginHost({
+      pluginId: "project-folders",
+      experimental_hostEntry: true,
+    });
+    const plainApiWithoutExporter = {
+      ...noExporterHost.bb,
+      sdk: {
+        ...noExporterHost.bb.sdk,
+        threads: {},
+      },
+    } as never;
+    await expect(
+      exportNativeThreadFile({
+        bb: plainApiWithoutExporter,
+        threadId: "t1",
+        hostId: "h1",
+        directory: "/work/.bb/chats/t1",
+        rootDirectory: "/work",
+      }),
+    ).rejects.toThrow(/experimental_export/);
+
+    await expect(
+      exportNativeThreadFile({
+        bb: noExporterHost.bb,
+        threadId: "t1",
+        hostId: "h1",
+        directory: "/work/.bb/chats/t1",
+        rootDirectory: "/work",
+      }),
+    ).rejects.toThrow(/experimental_export/);
+
     const host = createFakePluginHost({
       pluginId: "project-folders",
       experimental_hostEntry: true,
@@ -259,6 +291,35 @@ describe("writeFileChunk path & symlink safety", () => {
       await expect(
         lstat(path.join(chatsDir, ".bb-export-upload_sym_target.tmp")),
       ).rejects.toThrow();
+
+      // Replacing the directory with a symlink between chunks is rejected.
+      const swapDir = path.join(root, ".bb", "chats", "t-swap");
+      await writeFileChunk({
+        rootDirectory: root,
+        directory: swapDir,
+        fileName: "t-swap.bb-thread",
+        uploadId: "upload_dir_swap",
+        chunkIndex: 0,
+        dataBase64: Buffer.from("part1").toString("base64"),
+        final: false,
+      });
+      const movedSwap = path.join(root, ".bb", "chats", "t-swap-old");
+      await rename(swapDir, movedSwap);
+      await symlink(outside, swapDir, "dir");
+      await expect(
+        writeFileChunk({
+          rootDirectory: root,
+          directory: swapDir,
+          fileName: "t-swap.bb-thread",
+          uploadId: "upload_dir_swap",
+          chunkIndex: 1,
+          dataBase64: Buffer.from("part2").toString("base64"),
+          final: true,
+        }),
+      ).rejects.toThrow(/srv_export_file_invalid/);
+      await expect(
+        lstat(path.join(outside, "t-swap.bb-thread")),
+      ).rejects.toThrow();
     },
   );
 });
@@ -270,8 +331,11 @@ describe("server delete_finalize and archive queue durability", () => {
     let threadDeletedAt: number | null = 1_000;
     let threadUpdatedAt = 500;
     let timelineSeq = 10;
+    let failProjectsLookup = false;
+    let failThreadsLookup = false;
     let failEnvLookup = false;
     let failNativeHost = false;
+    let disableNativeExporter = false;
     let nativePayload: Uint8Array = new Uint8Array([7, 8, 9]);
 
     const h = createFakePluginHost({
@@ -289,8 +353,11 @@ describe("server delete_finalize and archive queue durability", () => {
       },
       sdk: {
         projects: {
-          list: async () =>
-            [
+          list: async () => {
+            if (failProjectsLookup) {
+              throw new Error("projects lookup failed");
+            }
+            return [
               {
                 id: "p1",
                 name: "Test",
@@ -303,7 +370,8 @@ describe("server delete_finalize and archive queue durability", () => {
                   },
                 ],
               },
-            ] as never,
+            ] as never;
+          },
         },
         hosts: {
           list: async () =>
@@ -324,15 +392,20 @@ describe("server delete_finalize and archive queue durability", () => {
           },
         },
         threads: {
-          get: async ({ threadId }: { threadId: string }) => ({
-            ...makeThreadResponse({
-              id: threadId,
-              projectId: "p1",
-              environmentId: "e1",
-            }),
-            deletedAt: threadDeletedAt,
-            updatedAt: threadUpdatedAt,
-          }),
+          get: async ({ threadId }: { threadId: string }) => {
+            if (failThreadsLookup) {
+              throw new Error("threads lookup failed");
+            }
+            return {
+              ...makeThreadResponse({
+                id: threadId,
+                projectId: "p1",
+                environmentId: "e1",
+              }),
+              deletedAt: threadDeletedAt,
+              updatedAt: threadUpdatedAt,
+            };
+          },
           timeline: async () => ({
             maxSeq: timelineSeq,
             rows: [{ id: `row-${timelineSeq}` }],
@@ -358,12 +431,26 @@ describe("server delete_finalize and archive queue durability", () => {
       h,
       rootDir,
       writes,
+      setFailProjectsLookup: (v: boolean) => {
+        failProjectsLookup = v;
+      },
+      setFailThreadsLookup: (v: boolean) => {
+        failThreadsLookup = v;
+      },
       setFailEnvLookup: (v: boolean) => {
         failEnvLookup = v;
       },
       setFailNativeHost: (v: boolean) => {
         failNativeHost = v;
       },
+      setDisableNativeExporter: (v: boolean) => {
+        disableNativeExporter = v;
+        h.harness.inspection.sdk.stub(
+          "threads.experimental_export" as never,
+          (v ? undefined : async () => nativePayload) as never,
+        );
+      },
+      getDisableNativeExporter: () => disableNativeExporter,
       setThreadState: (next: {
         deletedAt: number | null;
         updatedAt: number;
@@ -510,6 +597,131 @@ describe("server delete_finalize and archive queue durability", () => {
       );
       await vi.waitFor(async () => {
         expect(await readFile(exportedFile)).toEqual(Buffer.from([42, 43]));
+      });
+    } finally {
+      await currentHost.harness.lifecycle.dispose();
+    }
+  });
+
+  it("blocks delete_finalize when projects.list fails, threads.get fails with stale doneAt, or experimental_export is missing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const hook =
+        ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+
+      // 1. projects.list failure for root chat must keep waiting (never srv_chat_not_in_tree).
+      ctx.setFailProjectsLookup(true);
+      expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      ctx.setFailProjectsLookup(false);
+
+      // 2. Missing threads.experimental_export must keep waiting.
+      ctx.setDisableNativeExporter(true);
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      ctx.setDisableNativeExporter(false);
+
+      // 3. Once both recover, export completes and proceeds.
+      await vi.advanceTimersByTimeAsync(65_000);
+      await vi.waitFor(async () => {
+        expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+          action: "proceed",
+        });
+      });
+
+      // 4. Even with an existing doneAt record, if threads.get fails we MUST wait instead of trusting stale doneAt.
+      ctx.setFailThreadsLookup(true);
+      expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      ctx.setFailThreadsLookup(false);
+      expect(await hook({ threadId: "t-proj-err", projectId: "p1" })).toEqual({
+        action: "proceed",
+      });
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("recovers orphan pending_native_exports and delete_finalize_state rows when pending_exports is missing on restart", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    let currentHost = ctx.h;
+    try {
+      const db = ctx.h.bb.storage.database();
+      // Simulate crash between writing native/finalize state and pending_exports.
+      db.prepare("INSERT INTO pending_native_exports (threadId) VALUES (?)").run(
+        "t-crash-native",
+      );
+      db.prepare(
+        "INSERT INTO delete_finalize_state (threadId, firstAskedAt, doneAt, lastError, deletedAt, exportedUpdatedAt) VALUES (?, ?, NULL, NULL, ?, NULL)",
+      ).run("t-crash-finalize", Date.now(), 1_000);
+
+      const reloaded = await ctx.h.harness.lifecycle.reload(plugin);
+      currentHost = reloaded as unknown as typeof ctx.h;
+      reloaded.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          id: "p1",
+          name: "Test",
+          sources: [
+            {
+              type: "local_path",
+              hostId: "h1",
+              path: ctx.rootDir,
+              isDefault: true,
+            },
+          ],
+        },
+      ]);
+      reloaded.harness.inspection.sdk.stub("hosts.list", async () => [
+        { id: "h1", name: "Mac", status: "connected" },
+      ]);
+      reloaded.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1",
+        projectId: "p1",
+        hostId: "h1",
+        path: ctx.rootDir,
+      }));
+      reloaded.harness.inspection.sdk.stub("threads.get", async ({ threadId }: { threadId: string }) => ({
+        ...makeThreadResponse({
+          id: threadId,
+          projectId: "p1",
+          environmentId: "e1",
+        }),
+        deletedAt: 1_000,
+        updatedAt: 500,
+      }));
+      reloaded.harness.inspection.sdk.stub("threads.timeline", async () => ({
+        maxSeq: 5,
+        rows: [{ id: "r1" }],
+        timelinePage: { hasOlderRows: false, olderCursor: null },
+      }));
+      reloaded.harness.inspection.sdk.stub(
+        "threads.experimental_export" as never,
+        (async () => new Uint8Array([77, 88])) as never,
+      );
+
+      await vi.advanceTimersByTimeAsync(2_500);
+
+      await vi.waitFor(async () => {
+        expect(
+          await readFile(
+            path.join(ctx.rootDir, ".bb/chats/t-crash-native/t-crash-native.bb-thread"),
+          ),
+        ).toEqual(Buffer.from([77, 88]));
+        expect(
+          await readFile(
+            path.join(ctx.rootDir, ".bb/chats/t-crash-finalize/t-crash-finalize.bb-thread"),
+          ),
+        ).toEqual(Buffer.from([77, 88]));
       });
     } finally {
       await currentHost.harness.lifecycle.dispose();

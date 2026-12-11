@@ -7,12 +7,15 @@ export interface DeleteFinalizeHandlerDeps {
   readonly store: DeleteFinalizeStore;
   readonly isExportEnabled: () => boolean;
   readonly isExportable: (threadId: string, projectId: string) => boolean;
+  readonly persistFinalExport?: (threadId: string) => void;
   readonly enqueueFinalExport: (threadId: string) => void;
+  readonly transaction?: (fn: () => void) => void;
   readonly now?: () => number;
 }
 
 export function createDeleteFinalizeHandler(deps: DeleteFinalizeHandlerDeps) {
   const nowFn = deps.now ?? Date.now;
+  const runInTx = deps.transaction ?? ((fn: () => void) => fn());
 
   return async ({
     threadId,
@@ -24,28 +27,42 @@ export function createDeleteFinalizeHandler(deps: DeleteFinalizeHandlerDeps) {
     const now = nowFn();
     let record = deps.store.get(threadId);
     let currentDeletedAt: number | null = null;
+    let lookupVerified = false;
+    let lookupError: string | null = null;
     try {
       const threadSnapshot = await deps.bb.sdk.threads.get({ threadId });
-      currentDeletedAt = threadSnapshot?.deletedAt ?? null;
-      if (threadSnapshot && record && record.doneAt !== null) {
-        const restored =
-          record.deletedAt !== null && currentDeletedAt === null;
-        const newDeletion =
-          record.deletedAt !== null &&
-          currentDeletedAt !== null &&
-          currentDeletedAt !== record.deletedAt;
-        const modifiedAfterExport =
-          record.exportedUpdatedAt !== null &&
-          record.exportedUpdatedAt !== undefined &&
-          typeof threadSnapshot.updatedAt === "number" &&
-          threadSnapshot.updatedAt > record.exportedUpdatedAt;
-        if (restored || newDeletion || modifiedAfterExport) {
-          deps.store.clear(threadId);
-          record = null;
+      if (threadSnapshot) {
+        lookupVerified = true;
+        currentDeletedAt = threadSnapshot.deletedAt ?? null;
+        if (record && record.doneAt !== null) {
+          const restored =
+            record.deletedAt !== null && currentDeletedAt === null;
+          const newDeletion =
+            record.deletedAt !== null &&
+            currentDeletedAt !== null &&
+            currentDeletedAt !== record.deletedAt;
+          const unattributedExport =
+            record.deletedAt === null && currentDeletedAt !== null;
+          const modifiedAfterExport =
+            record.exportedUpdatedAt !== null &&
+            record.exportedUpdatedAt !== undefined &&
+            typeof threadSnapshot.updatedAt === "number" &&
+            threadSnapshot.updatedAt > record.exportedUpdatedAt;
+          if (
+            restored ||
+            newDeletion ||
+            unattributedExport ||
+            modifiedAfterExport
+          ) {
+            deps.store.clear(threadId);
+            record = null;
+          }
         }
+      } else {
+        lookupError = "threads.get returned empty response";
       }
-    } catch {
-      // Unstubbed SDK in unit tests or transient lookup failure: fall back to stored record.
+    } catch (error) {
+      lookupError = String(error);
     }
 
     const decision = decideDeleteFinalize({
@@ -53,11 +70,16 @@ export function createDeleteFinalizeHandler(deps: DeleteFinalizeHandlerDeps) {
       exportable: deps.isExportable(threadId, projectId),
       record,
       now,
+      lookupVerified,
+      lookupError,
     });
 
     if (decision.action === "wait") {
       if (decision.isFirstAsk) {
-        deps.store.recordFirstAsk(threadId, now, currentDeletedAt);
+        runInTx(() => {
+          deps.store.recordFirstAsk(threadId, now, currentDeletedAt);
+          deps.persistFinalExport?.(threadId);
+        });
         deps.enqueueFinalExport(threadId);
       }
       if (decision.reason === "timeout") {

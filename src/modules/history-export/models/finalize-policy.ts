@@ -16,7 +16,7 @@ export type DeleteFinalizeDecision =
     }
   | {
       readonly action: "wait";
-      readonly reason: "first-ask" | "pending" | "timeout";
+      readonly reason: "first-ask" | "pending" | "unverified" | "timeout";
       readonly isFirstAsk: boolean;
       readonly lastError?: string | null;
     };
@@ -27,6 +27,8 @@ export function decideDeleteFinalize(args: {
   readonly record: DeleteFinalizeRecord | null;
   readonly now: number;
   readonly maxWaitMs?: number;
+  readonly lookupVerified?: boolean;
+  readonly lookupError?: string | null;
 }): DeleteFinalizeDecision {
   const {
     exportEnabled,
@@ -34,6 +36,8 @@ export function decideDeleteFinalize(args: {
     record,
     now,
     maxWaitMs = DELETE_FINALIZE_MAX_WAIT_MS,
+    lookupVerified = true,
+    lookupError = null,
   } = args;
 
   if (!exportEnabled) {
@@ -43,6 +47,22 @@ export function decideDeleteFinalize(args: {
     return { action: "proceed", reason: "not-exportable" };
   }
   if (record?.doneAt !== null && record?.doneAt !== undefined) {
+    if (!lookupVerified) {
+      if (now - record.firstAskedAt >= maxWaitMs) {
+        return {
+          action: "wait",
+          reason: "timeout",
+          isFirstAsk: false,
+          lastError: lookupError ?? record.lastError,
+        };
+      }
+      return {
+        action: "wait",
+        reason: "unverified",
+        isFirstAsk: false,
+        lastError: lookupError ?? record.lastError,
+      };
+    }
     return { action: "proceed", reason: "done" };
   }
   if (record && now - record.firstAskedAt >= maxWaitMs) {

@@ -1792,7 +1792,11 @@ export default async function plugin(bb: BbPluginApi) {
     if (moves.busy(input.projectId))
       throw userError("srv_project_moving");
     if (!input.folderId && input.hostId) {
-      const project = (await bb.sdk.projects.list()).find(
+      const listedProjects = await bb.sdk.projects.list();
+      if (!Array.isArray(listedProjects)) {
+        throw new Error("projects.list returned an invalid response");
+      }
+      const project = listedProjects.find(
         (p) => p.id === input.projectId,
       );
       const source = project?.sources.find(
@@ -2106,11 +2110,6 @@ export default async function plugin(bb: BbPluginApi) {
     const env = await bb.sdk.environments.get({
       environmentId: t.environmentId,
     });
-    const root = await target({
-      projectId: t.projectId,
-      folderId: null,
-      hostId: env.hostId,
-    }).catch(() => null);
     const placedId = (
       db
         .prepare("SELECT folderId FROM thread_places WHERE threadId=?")
@@ -2121,6 +2120,22 @@ export default async function plugin(bb: BbPluginApi) {
       : undefined;
     // A group has no folder: a chat filed there still works where it runs.
     const placed = isGroup(placedNode) ? undefined : placedNode;
+    const root = placed
+      ? null
+      : await target({
+          projectId: t.projectId,
+          folderId: null,
+          hostId: env.hostId,
+        }).catch((err) => {
+          const id = parseUserError(String(err))?.id;
+          if (
+            id === "srv_project_no_folder_device" ||
+            id === "srv_section_or_project_missing"
+          ) {
+            return null;
+          }
+          throw err;
+        });
     const workspace = canonicalPath(env.hostId, env.path ?? "");
     const atProject = root?.path === workspace;
     const f =
@@ -2360,7 +2375,26 @@ export default async function plugin(bb: BbPluginApi) {
     projectMoving: moves.busy,
     folders,
     root: (projectId, hostId) => target({ projectId, hostId, folderId: null }),
-    sync,
+    sync: async (id) => {
+      const result = await sync(id);
+      if (!result.path || !result.hostId || !result.sectionRoot) {
+        throw userError("srv_export_waiting");
+      }
+      const nativeResult = await historyExport.exportNative({
+        threadId: id,
+        hostId: result.hostId,
+        directory: result.path,
+        rootDirectory: result.sectionRoot,
+      });
+      if (!nativeResult.exported) {
+        throw userError("srv_export_waiting");
+      }
+      historyExport.onExportDone(id, {
+        deletedAt: result.deletedAt ?? null,
+        updatedAt: result.updatedAt ?? null,
+      });
+      return result;
+    },
     pending: () => Promise.allSettled([...syncing.values()]),
     changed,
   });
@@ -4165,12 +4199,19 @@ export default async function plugin(bb: BbPluginApi) {
     },
   );
   bb.agents.configure((ctx) => agentConfiguration(ctx));
+  const persistPendingExport = (threadId: string) => {
+    db.prepare("INSERT OR IGNORE INTO pending_exports (threadId) VALUES (?)").run(
+      threadId,
+    );
+  };
   const historyExport = createHistoryExportModule({
     bb,
     db,
     isExportEnabled: () => true,
     isExportable: (threadId) => !archives.blocked(threadId),
-    enqueueFinalExport: (threadId) => enqueueExport(threadId, true),
+    persistFinalExport: persistPendingExport,
+    enqueueFinalExport: (threadId) =>
+      exportQueue.enqueue(threadId, { urgent: true }),
   });
   const exportQueue = makeExportQueue({
     async run(threadId) {
@@ -4191,7 +4232,7 @@ export default async function plugin(bb: BbPluginApi) {
             directory: result.path,
             rootDirectory: result.sectionRoot,
           });
-          if (!nativeResult.exported && !nativeResult.skippedUnsupportedSdk) {
+          if (!nativeResult.exported) {
             throw userError("srv_export_waiting");
           }
         }
@@ -4218,18 +4259,34 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
   bb.onDispose(() => exportQueue.stop());
-  for (const row of db
-    .prepare("SELECT threadId FROM pending_exports")
-    .all() as { threadId: string }[])
-    exportQueue.enqueue(row.threadId);
+  const recoveredExports = db
+    .prepare(
+      `SELECT threadId, MAX(urgent) AS urgent FROM (
+         SELECT threadId, 0 AS urgent FROM pending_exports
+         UNION ALL
+         SELECT threadId, 1 AS urgent FROM pending_native_exports
+         UNION ALL
+         SELECT threadId, 1 AS urgent FROM delete_finalize_state WHERE doneAt IS NULL
+       )
+       GROUP BY threadId`,
+    )
+    .all() as { threadId: string; urgent: number }[];
+  for (const row of recoveredExports) {
+    if (row.urgent) persistPendingExport(row.threadId);
+    exportQueue.enqueue(row.threadId, row.urgent ? { urgent: true } : undefined);
+  }
   bb.events.on("thread.idle", ({ thread }) => {
     historyExport.clearCompletedFinalize(thread.id);
     enqueueExport(thread.id);
   });
   bb.events.on("thread.archived", ({ thread }) => {
-    historyExport.clearCompletedFinalize(thread.id);
-    historyExport.markNeedsNativeExport(thread.id);
-    enqueueExport(thread.id, true);
+    if (archives.blocked(thread.id)) return;
+    db.transaction(() => {
+      historyExport.clearCompletedFinalize(thread.id);
+      historyExport.markNeedsNativeExport(thread.id);
+      persistPendingExport(thread.id);
+    })();
+    exportQueue.enqueue(thread.id, { urgent: true });
   });
   bb.events.on("thread.created", ({ thread }) => {
     historyExport.resetFinalize(thread.id);
@@ -4261,9 +4318,7 @@ export default async function plugin(bb: BbPluginApi) {
     invalidate(["tree", "machines"]),
   );
   function enqueueExport(threadId: string, urgent = false) {
-    db.prepare("INSERT OR IGNORE INTO pending_exports (threadId) VALUES (?)").run(
-      threadId,
-    );
+    persistPendingExport(threadId);
     exportQueue.enqueue(threadId, urgent ? { urgent: true } : undefined);
   }
   /**

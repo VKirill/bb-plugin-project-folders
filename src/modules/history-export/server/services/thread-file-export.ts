@@ -6,7 +6,6 @@ const CHUNK_BINARY_BYTES = 768 * 1024;
 
 export interface ExportNativeThreadFileResult {
   readonly exported: boolean;
-  readonly skippedUnsupportedSdk?: boolean;
   readonly path: string | null;
   readonly bytes: number;
   readonly chunks: number;
@@ -22,16 +21,9 @@ export async function exportNativeThreadFile(args: {
   const { bb, threadId, hostId, directory, rootDirectory } = args;
   const exporter = bb.sdk.threads.experimental_export;
   if (typeof exporter !== "function") {
-    bb.log.debug(
-      `thread-file-export skipped ${JSON.stringify({ threadId, reason: "unsupported-sdk" })}`,
+    throw new Error(
+      `Native thread export API threads.experimental_export is unavailable for ${threadId}`,
     );
-    return {
-      exported: false,
-      skippedUnsupportedSdk: true,
-      path: null,
-      bytes: 0,
-      chunks: 0,
-    };
   }
 
   const data = await exporter({ threadId });
