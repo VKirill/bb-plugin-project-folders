@@ -148,7 +148,7 @@ describe("exportNativeThreadFile", () => {
 });
 
 describe("writeFileChunk path & symlink safety", () => {
-  it("writes multi-chunk files inside trusted rootDirectory and rejects escapes and symlinks", async () => {
+  it("writes multi-chunk files inside trusted rootDirectory and rejects path escapes", async () => {
     const root = await makeTempDir("pf-export-root-");
     const outside = await makeTempDir("pf-export-outside-");
     const chatsDir = path.join(root, ".bb", "chats", "t1");
@@ -166,9 +166,13 @@ describe("writeFileChunk path & symlink safety", () => {
       }),
     ).rejects.toThrow(/srv_export_file_invalid/);
 
-    // Symlink component inside rootDirectory pointing outside is rejected before writing.
+    // Directory link inside rootDirectory pointing outside is rejected before writing.
     await mkdir(path.join(root, ".bb"), { recursive: true });
-    await symlink(outside, path.join(root, ".bb", "escape-link"));
+    await symlink(
+      outside,
+      path.join(root, ".bb", "escape-link"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
     await expect(
       writeFileChunk({
         rootDirectory: root,
@@ -181,42 +185,6 @@ describe("writeFileChunk path & symlink safety", () => {
       }),
     ).rejects.toThrow(/srv_export_file_invalid/);
     await expect(lstat(path.join(outside, "t1"))).rejects.toThrow();
-
-    // Symlink at temp file path is rejected without writing to the link target.
-    await mkdir(chatsDir, { recursive: true });
-    const outsideTarget = path.join(outside, "pwned.txt");
-    await writeFile(outsideTarget, "original");
-    await symlink(outsideTarget, path.join(chatsDir, ".bb-export-upload_tmp_link.tmp"));
-    await expect(
-      writeFileChunk({
-        rootDirectory: root,
-        directory: chatsDir,
-        fileName: "t1.bb-thread",
-        uploadId: "upload_tmp_link",
-        chunkIndex: 0,
-        dataBase64: Buffer.from("overwritten").toString("base64"),
-        final: true,
-      }),
-    ).rejects.toThrow();
-    expect(await readFile(outsideTarget, "utf8")).toBe("original");
-
-    // Symlink at final target path is rejected BEFORE writing chunk 0.
-    await symlink(outsideTarget, path.join(chatsDir, "symtarget.bb-thread"));
-    await expect(
-      writeFileChunk({
-        rootDirectory: root,
-        directory: chatsDir,
-        fileName: "symtarget.bb-thread",
-        uploadId: "upload_sym_target",
-        chunkIndex: 0,
-        dataBase64: Buffer.from("chunk0").toString("base64"),
-        final: false,
-        overwriteSameName: true,
-      }),
-    ).rejects.toThrow(/srv_export_target_occupied/);
-    await expect(
-      lstat(path.join(chatsDir, ".bb-export-upload_sym_target.tmp")),
-    ).rejects.toThrow();
 
     // Normal multi-chunk upload succeeds.
     const uploadId = "upload_valid_01";
@@ -244,6 +212,55 @@ describe("writeFileChunk path & symlink safety", () => {
     expect(chunk1.completed).toBe(true);
     expect(await readFile(chunk1.path, "utf8")).toBe("hello world");
   });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects symlinks at the temporary file and target file before writing",
+    async () => {
+      const root = await makeTempDir("pf-export-sym-root-");
+      const outside = await makeTempDir("pf-export-sym-outside-");
+      const chatsDir = path.join(root, ".bb", "chats", "t1");
+      await mkdir(chatsDir, { recursive: true });
+
+      const outsideTarget = path.join(outside, "pwned.txt");
+      await writeFile(outsideTarget, "original");
+
+      // Symlink at temp file path is rejected without writing to the link target.
+      await symlink(
+        outsideTarget,
+        path.join(chatsDir, ".bb-export-upload_tmp_link.tmp"),
+      );
+      await expect(
+        writeFileChunk({
+          rootDirectory: root,
+          directory: chatsDir,
+          fileName: "t1.bb-thread",
+          uploadId: "upload_tmp_link",
+          chunkIndex: 0,
+          dataBase64: Buffer.from("overwritten").toString("base64"),
+          final: true,
+        }),
+      ).rejects.toThrow();
+      expect(await readFile(outsideTarget, "utf8")).toBe("original");
+
+      // Symlink at final target path is rejected BEFORE writing chunk 0.
+      await symlink(outsideTarget, path.join(chatsDir, "symtarget.bb-thread"));
+      await expect(
+        writeFileChunk({
+          rootDirectory: root,
+          directory: chatsDir,
+          fileName: "symtarget.bb-thread",
+          uploadId: "upload_sym_target",
+          chunkIndex: 0,
+          dataBase64: Buffer.from("chunk0").toString("base64"),
+          final: false,
+          overwriteSameName: true,
+        }),
+      ).rejects.toThrow(/srv_export_target_occupied/);
+      await expect(
+        lstat(path.join(chatsDir, ".bb-export-upload_sym_target.tmp")),
+      ).rejects.toThrow();
+    },
+  );
 });
 
 describe("server delete_finalize and archive queue durability", () => {
