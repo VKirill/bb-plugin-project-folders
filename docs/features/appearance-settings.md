@@ -26,7 +26,7 @@ The plugin stores common preferences on the BB server so the sidebar, management
 
 ## How it works
 
-1. `usePrefs` exposes one module-level preference snapshot to sidebar, panel and settings subscribers through `useSyncExternalStore`; the first subscriber loads `prefs_get` and later `prefs` realtime events reload it (`prefs-store.tsx:17-19`, `prefs-store.tsx:58-68`).
+1. `usePrefs` loads `prefs_get` through `experimental_useRpcQuery` with server invalidation (`bb.rpc.experimental_invalidate(["prefs"])`) and a shared optimistic snapshot overlay (`prefs-store.tsx`).
 2. The store parses shared preferences and per-item styles before publishing them. If the server has no saved preferences, it reads the legacy browser chat-list key, merges valid values and attempts to save the migrated preferences (`prefs-store.tsx:32-55`, `preferences.ts:170-215`).
 3. Preference saves update the shared snapshot before calling `prefs_save`; a rejected call restores the previous snapshot and is rethrown. Item-style saves do the same with `item_style_save`, sending `null` when the style is empty (`prefs-store.tsx:69-103`).
 4. `prefs_get` returns parsed shared preferences, per-item styles and whether UI preferences have been saved (`server.ts:588-596`, `server.ts:3493-3510`).
@@ -39,12 +39,13 @@ The plugin stores common preferences on the BB server so the sidebar, management
 
 | Area | Choices |
 |---|---|
-| Preset | `standard`, `mono`, `levels`, `projects` |
-| Icon | Registered `icon:<name>` or `emoji:<text>` |
+| Preset | `standard`, `mono`, `levels`, `projects`, `machines` |
+| Icon | Native BB `experimental_Icon` (`icon:<name>`) or `emoji:<text>`; devices default to automatic OS/kind icons (`host.experimental_icon` / `experimental_machineIconName`) with user overrides |
 | Color | One of 12 named tokens or `#RRGGBB` |
 | Fill | `none`, `badge`, `stripe`, `row` |
-| Color source | `level` or `project` |
+| Color source | `level`, `project`, or `machine` |
 | Per-item options | Cascade, hidden from tree, sort mode and chat limit 1–100 |
+| Chat row metadata | `chatList.showRowMetadata` (default `true`): toggles BB's `experimental_ThreadRowMetadata` line (PR badges, branch info) under chat titles |
 | Density | `comfortable` or `compact`; indent 0–32 |
 
 Exact allowed values and defaults: `preferences.ts:8-90`, `preferences.ts:94-153`.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- Require **BB 0.51.0+** (`engines.bb >= 0.51.0`, `engines.bbPluginSdk >= 0.6.216`) and upgrade `@get-bb/plugin-sdk` to `0.6.255` with soft runtime feature detection for BB 0.52 capabilities.
+- Render all plugin icons through BB's native `experimental_Icon` and remove `@hugeicons/core-free-icons` and `@hugeicons/react` from runtime dependencies.
+- Replace deprecated composer, sidebar action, and `alert()` APIs with `useComposer()`, `useSdk().threads`, `experimental_useThreadRequests()`, and `experimental_showErrorToast()`.
+- Batch context-usage reads through `experimental_useRpcKeyedQuery` (`thread_context_usage_many`) + `threads.experimental_headState` (replacing per-row 3 s polling), migrate tree/prefs reads to `experimental_useRpcQuery` with server invalidation (`bb.rpc.experimental_invalidate`), and lazy-load the management page, settings, and dialogs via `experimental_lazy`.
+- Add BB-standard sidebar multi-select (`Shift + click` for ranges, `Shift + Cmd/Ctrl + click` to toggle, `Cmd/Ctrl + click` preserved for splits, `Escape` / outside click to clear), pointer-based drag-and-drop for 1 or N selected chats into sections with handoff to BB's split/mention drag outside the sidebar, and native `experimental_ThreadActionsContextMenu` / `experimental_ThreadActionsMenu` with bulk actions, **Copy `@thread:ID`**, and **Insert into current chat**.
+- Add native BB row indicators across all three row styles (`<ThreadTitle>`, `experimental_ThreadRowMetadata` enabled by default with a Chat list toggle, draft dot, other plugins' row status, Cmd shortcut pills, split mini-maps, and collapsed-section split rollups), automatic OS/device-type machine icons with user overrides, windowed row rendering for large lists (`experimental_scrollElement`), and feature-tested pagination (`experimental_page`).
+- Upgrade the **Project section** environment provider to contract v2 (`apiVersion: 2`, `availability`, `locate`, `restore`, warm worktrees, and `additionalPaths[].replaces`), add the `thread.delete_finalize` hook and native `.bb-thread` export (restorable via `bb thread import`) beside JSON history pages, and support server-run `bb harness` chats (`experimental_workEnvironmentIds`).
+
 ## 0.13.1
 
 - Allow filtering and `onlyHere` binding of non-required BB built-in skills (`bb-plugin-authoring`, `publish-a-plugin`, `skill-creator`, `*-provider`, `thread-list`, etc.) while keeping every built-in BB plugin, `bb-cli`, and pinned plugin skills locked in every session.

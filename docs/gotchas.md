@@ -8,7 +8,7 @@ confidence: high
 tags: [gotchas, constraints, operations]
 sources:
   - package.json
-  - composer-compat.ts
+  - plugin-version.test.ts
   - server.ts
   - thread-move.ts
   - session-policy-server.ts
@@ -49,7 +49,7 @@ TL;DR: The sharp edges are tied to the physical device behind each section, asyn
 
 **Risk:** A floor raised for one new BB API makes the whole plugin uninstallable on every older BB, even if older tags would run there.
 
-**Mitigation:** Keep `engines` at BB `>=0.43.0` / SDK `>=0.4.84`, the first BB with the environment-provider API the plugin is built on. Feature-test newer APIs instead. For example, the **Working folders** tab only appears when the running BB exposes the native project-folder API. `composer-compat.test.ts` fails if the floor changes.
+**Mitigation:** Keep `engines` at BB `>=0.51.0` / SDK `>=0.6.216` (`package.json`, guarded by `plugin-version.test.ts`), and feature-detect BB 0.52-only APIs (`experimental_page`, `host.experimental_icon`, `experimental_machineIconName`, Bulk Reply, `experimental_workEnvironmentIds`) at runtime rather than importing BB 0.52-only runtime symbols statically (which breaks `bb plugin build` on BB 0.51.0).
 
 ### Session context depends on an experimental BB extension
 

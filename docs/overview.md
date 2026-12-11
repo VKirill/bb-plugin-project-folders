@@ -36,10 +36,11 @@ The product has three main parts: the app renders the section tree and managemen
 ## Stack
 
 - TypeScript with ES modules (`package.json:2-4`).
-- BB Plugin SDK `0.4.104` for development and BB `>=0.43.0` / SDK `>=0.4.84` engine requirements (`package.json:4-7`, `package.json:26-28`).
-- React `^19.3.0` and Zod `^4.3.6` (`package.json:19-25`, `package.json:50-52`).
-- Vitest `^5.0.0` for tests and the BB CLI for builds (`package.json:80-84`).
-- BB-managed SQLite storage and host file APIs (`server.ts:703-737`, `host.ts:7-16`).
+- BB Plugin SDK `0.6.255` for development and BB `>=0.51.0` / SDK `>=0.6.216` engine requirements, with runtime feature detection for BB 0.52 APIs (`package.json:4-8`, `package.json:19-24`).
+- Native BB icons rendered through `experimental_Icon` (`components/ui/icon.tsx`) with no bundled third-party icon pack.
+- React `^19.3.0` and Zod `^4.3.6` (`package.json:19-25`, `package.json:48-51`).
+- Vitest `^5.0.0` for tests and the BB CLI for builds (`package.json:78-82`).
+- BB-managed SQLite storage and host file APIs (`server.ts`, `host.ts`).
 
 ## Quick start
 

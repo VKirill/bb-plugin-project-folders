@@ -1,6 +1,6 @@
 ## What you get
 
-A compact sidebar tree of projects, real folders and their chats. Child chats sit indented under their parent. A section chat runs in its folder by default. It can also use an isolated Git worktree of the project. Every heading has a new-chat button and a menu for sections, rules, appearance, sorting, rename, path and archive. Names turn bold over unread chats, inactive sections collapse after a set time (2 hours by default), and each list shows its newest chats up to your limit.
+A compact sidebar tree of projects, real folders and chats, with child chats indented under their parent. Select multiple chats (`Shift + click` / `Shift + Cmd/Ctrl + click`), drag 1 or N chats into sections or out to a split/composer, and use BB's native context menu with bulk actions, **Copy @thread:ID** and **Insert into current chat**. Section chats run in their folder or an isolated Git worktree. Headings include new-chat and section menus. Unread headings turn bold, idle sections collapse after 2 hours, and large lists window cleanly.
 
 ## Rules beside the work
 
@@ -16,7 +16,7 @@ The plugin puts the section tree into the New thread project chip and adds **Pro
 
 ## Your own look
 
-Choose a preset or set your own icons, colors, fills, chat sorting and limits for projects or sections. Adjust density and indent, or show chat provider logos, status and context usage. Under **Git hosting services**, link GitHub, GitLab.com, Bitbucket or your own server from the tree. Map SSH aliases and choose or upload repository icons.
+Choose a preset or set your own icons, colors, fills, chat sorting and limits for projects or sections. Devices show automatic type/OS icons by default unless customized. Adjust density, indent, chat metadata lines (PR/branch badges) and provider/status/context rows. Under **Git hosting services**, link GitHub, GitLab.com, Bitbucket or your own server from the tree. Map SSH aliases and choose or upload repository icons.
 
 ## Archive and restore
 
@@ -32,4 +32,4 @@ The management page and the plugin page in BB settings share the same settings, 
 
 ## Requirements
 
-BB 0.43.0 or later and connected macOS, Linux or Windows devices with local-path project sources. On BB 0.43.0–0.43.2 pick the section in the environment picker. An older BB stops the install with "no release … runs on this bb": update BB first. Sections accept full Windows paths even when BB runs on Linux or macOS. Removing a Windows section from the tree keeps its files; permanent deletion and moving of Windows section folders are unavailable. No account, API key or external service is needed. Chat history stays in BB; the plugin also exports it to a hidden .bb/chats folder in each section, which is not a full backup. Some BB interfaces this plugin uses are experimental.
+BB 0.51.0+ (with soft BB 0.52 support) and connected macOS, Linux or Windows devices with local-path sources. Older BB versions stop install with "no release … runs on this bb": update BB first. Sections accept full Windows paths from any server OS; removing a Windows section keeps files, and permanent delete/move on Windows folders is unavailable. No account, API key or external service is needed. BB remains the canonical chat store; `.bb/chats` exports JSON pages and (on archive/delete) a `.bb-thread` file importable via `bb thread import`. Some BB APIs used are experimental.

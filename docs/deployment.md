@@ -20,8 +20,8 @@ TL;DR: Install the plugin through the BB CLI; for repository development install
 
 ## Prerequisites
 
-- BB `>=0.43.0` and BB Plugin SDK `>=0.4.84` (`package.json:4-7`).
-- Node.js/npm compatible with the lockfile, plus the `bb` CLI for building and installing (`package.json:80-84`).
+- BB `>=0.51.0` and BB Plugin SDK `>=0.6.216` (`package.json:5-8`), with soft runtime support for BB 0.52 features.
+- Node.js/npm compatible with the lockfile, plus the `bb` CLI for building and installing (`package.json:78-82`).
 - Connected devices with local-path project sources for folder operations. The plugin’s host contract carries file operations to a selected host (`host.ts:7-16`).
 
 ## Deploy procedure

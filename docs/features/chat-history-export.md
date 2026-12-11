@@ -15,7 +15,7 @@ sources:
 ---
 # Chat history export
 
-TL;DR: The plugin exports BB chat timelines as paginated JSON snapshots beneath the section’s `.bb/chats/<threadId>` directory; BB remains the canonical chat store (`server.ts:1903-1911`, `server.ts:1947-1962`).
+TL;DR: The plugin exports BB chat timelines as paginated JSON snapshots beneath the section’s `.bb/chats/<threadId>` directory, intercepts thread deletion via `thread.delete_finalize` to finish exporting before core deletes the rows, and writes a native `<threadId>.bb-thread` archive (restorable with `bb thread import`) on archive and delete; BB remains the canonical chat store (`server.ts`, `src/modules/history-export/`).
 
 ## Purpose
 
@@ -29,6 +29,8 @@ Exports provide files for project workflows while BB retains canonical thread da
 4. It writes the snapshot index only after all pages finish, removes the previous snapshot, writes a README and creates `artifacts/`, `notes/` and `tmp/` (`server.ts:1985-2017`).
 5. Export status is stored by thread ID; deleted threads are removed, transient missing environments are not recorded, and other errors are stored for retry (`server.ts:2018-2022`, `server.ts:2044-2056`).
 6. The persistent queue coalesces bursts, serializes exports, applies a cooldown and retries failures after at least 60 seconds (`export-queue.ts:13-45`).
+7. On `thread.archived` and `thread.delete_finalize`, after writing the JSON snapshot, the server also calls `bb.sdk.threads.experimental_export({ threadId })` and streams the binary `.bb-thread` file in ≤ 1 MiB base64 chunks through the host handler `write_file_chunk` to `<dir>/<threadId>.bb-thread` (temp file + atomic rename; restorable with `bb thread import`).
+8. The `thread.delete_finalize` hook answers in milliseconds from the SQLite `delete_finalize_state` table: on first ask it records the timestamp, enqueues the final export (JSON + `.bb-thread`), and returns `{ action: "wait" }`; once export finishes, is disabled/non-exportable, or exceeds the 24-hour wait cap (logged as a warning with `lastError`), it returns `{ action: "proceed" }`.
 
 ## Modes
 

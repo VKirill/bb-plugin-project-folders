@@ -63,9 +63,9 @@ C4Container
 
 ## Building Blocks
 
-- `app.tsx` composes the sidebar thread list, management page, composer extensions and settings sections (`app.tsx:1-70`). Its capabilities are covered by [the feature pages](features/project-tree.md).
-- `server.ts` defines RPC schemas and handlers, initializes storage, integrates BB SDK lifecycle APIs and registers the CLI command (`server.ts:194-630`, `server.ts:650-771`, `server.ts:3582-3892`). See [API](api.md).
-- `host.ts` binds the host contract to filesystem, move/link, GitHub remote and session inventory handlers (`host.ts:7-16`).
+- `app.tsx` composes the sidebar thread list, lazy-loaded management page, settings sections, composer extensions, and native global thread actions (`copy-thread-ref`, `insert-thread-ref`). Feature logic lives in structured modules under `src/modules/` (`sidebar-selection`, `sidebar-actions`, `sidebar-dnd`, `sidebar-window`, `chat-list`, `tree-data`, `management`, `machine-groups`, `machine-appearance`, `repo-hosting`, `working-folders`, `section-environment`, `history-export`).
+- `server.ts` defines RPC schemas and handlers, initializes SQLite storage (including `delete_finalize_state`), invalidates RPC query tags (`bb.rpc.experimental_invalidate`), wires the v2 Project section environment provider (`src/modules/section-environment/`), the `thread.delete_finalize` / `.bb-thread` history-export coordinator (`src/modules/history-export/`), and the batched context-usage watcher (`src/modules/chat-list/server/`), and registers the CLI command. See [API](api.md).
+- `host.ts` binds the host contract (`moveHostContract`) to filesystem, move/link, GitHub/Git remote, worktree-origin, session inventory, and chunked binary file-write (`write_file_chunk`) handlers.
 - State modules divide domain behavior: `archive.ts`, `section-remove.ts`, `project-move.ts`, `section-move.ts`, `thread-move.ts`, `execution.ts`, `session-policy.ts`, `session-policy-server.ts`, `preferences.ts` and `chat-list.ts` (`server.ts:1-59`).
 - `export-queue.ts` coalesces queued history exports, runs one at a time and retries failures (`export-queue.ts:1-63`).
 - `cache-keepalive.ts` schedules opt-in pings for eligible pinned Claude-family threads and persists idle/wake state plus the last ping-attempt timestamp (`server.ts:777-795`, `cache-keepalive.ts:93-135`, `cache-keepalive.ts:365-382`). See [Prompt cache keepalive](features/cache-keepalive.md).
@@ -105,7 +105,7 @@ sequenceDiagram
   Server-->>BB: selected folder path, ownsPath=false
 ```
 
-The registered section environment checks that the selected section exists, belongs to the chosen project, is not a group, has a folder binding on the selected host, and is not moving or being archived (`server.ts:3697-3757`).
+The registered section environment provider (`apiVersion: 2`, `src/modules/section-environment/server/provider.ts`) implements `availability`, `validate`, `locate` (`{ path, reuse: true }`), `create`, `restore`, and `remove`. It keeps `ownsPath: false` and never runs `setup(path)` or `branchName()` against user section folders, while supporting warm-pool worktrees and `additionalPaths[].replaces`.
 
 ### Move a section
 

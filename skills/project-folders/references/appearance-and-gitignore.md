@@ -11,7 +11,7 @@ Keys:
 - Section or group: `f:<folder-id>`
 
 Fields (`style` object, or `null` to reset to inherited defaults):
-- `icon`: `"icon:<Name>"` (from BB's native `@hugeicons/core-free-icons` set) or `"emoji:<char>"`.
+- `icon`: `"icon:<Name>"` (from BB's native icon set rendered via `experimental_Icon`) or `"emoji:<char>"`.
 - `color`: 6-digit hex `"#rrggbb"` or palette token (`gray`, `red`, `orange`, `amber`, `green`, `teal`, `cyan`, `blue`, `indigo`, `violet`, `pink`, `rose`).
 - `fill`: **must be strictly one of**:
   - `"none"` — colored icon only
@@ -25,12 +25,11 @@ Fields (`style` object, or `null` to reset to inherited defaults):
 
 ### Popular native BB icon names (`icon:<Name>`)
 
-- **Folders:** `Folder`, `Folder01`, `Folder02`, `FolderOpen`, `FolderLibrary`, `FolderCode`, `FolderCloud`, `Layers`, `Archive`, `Inbox`
-- **Work & Products:** `Rocket`, `Briefcase`, `Building`, `Store`, `Target`, `Dashboard`, `Kanban`, `Idea`, `Award`, `Flag`
-- **Dev & Infra:** `Puzzle`, `Wrench`, `Code`, `Terminal`, `Database`, `Server`, `Cloud`, `GitBranch`, `Api`, `Cube`, `Package`, `Phone`, `Globe`, `Shield`, `Key`
-- **AI & Content:** `Sparkles`, `AiBrain`, `Bot`, `Robot`, `MagicWand`, `Camera`, `Image`, `Video`, `Pen`, `News`, `Palette`, `Book`, `Mic`
-- **Marketing & Social:** `Megaphone`, `ChartLine`, `Search`, `Telegram`, `Instagram`, `Youtube`, `Users`, `User`, `Mail`, `Chat`
-- **Finance & Games & Lab:** `Money`, `Coins`, `Dollar`, `Diamond`, `Crown`, `Game`, `Beaker`, `TestTube`, `Fire`, `Zap`, `Star`, `Heart`, `Tag`, `Pin`
+- **Folders:** `Folder`, `Folder02`, `FolderOpen`, `FolderGit`, `FolderEdit`, `FolderPlus`, `FolderSync`, `FolderExport`, `FolderSearch`, `Layers`, `Archive`
+- **Work & Products:** `Home`, `Target`, `ListTodo`, `Calendar`, `Clock`, `TimeSchedule`, `GridView`, `ListView`, `LayoutList`, `Workflow`
+- **Dev & Infra:** `Code`, `Terminal`, `Cloud`, `ComputerCloud`, `Laptop`, `Smartphone`, `GitBranch`, `GitMerge`, `GitPullRequest`, `Fork`, `Bug`, `Puzzle`, `Settings`, `SlidersHorizontal`, `Toolbox`, `Globe`, `Link`, `SecurityCheck`, `Lock`, `Browser`
+- **AI & Content:** `AiBrain01`, `Brain`, `Bot`, `AiBrowser`, `AiContentGenerator01`, `FileText`, `File`, `Edit`, `EditFile`, `News01`, `Palette`, `Mic`
+- **Social & Marks:** `Megaphone02`, `ChartColumn`, `Search`, `Mail`, `MailOpen`, `MessageSquare`, `UserRound`, `UserRoundPlus`, `Beaker`, `Coffee`, `Zap`, `Star`, `Pin`, `Info`
 
 ### RPC examples
 
@@ -39,7 +38,7 @@ Fields (`style` object, or `null` to reset to inherited defaults):
 bb plugin rpc call project-folders prefs_get
 
 # Style a project cabinet with cascading color + badge
-bb plugin rpc call project-folders item_style_save '{"key":"p:proj_9tzjyzsumb","style":{"icon":"icon:Rocket","color":"#10b981","fill":"badge","cascade":true}}'
+bb plugin rpc call project-folders item_style_save '{"key":"p:proj_9tzjyzsumb","style":{"icon":"icon:FolderGit","color":"#10b981","fill":"badge","cascade":true}}'
 
 # Style a shelf group with left accent stripe + cascade
 bb plugin rpc call project-folders item_style_save '{"key":"f:<group-id>","style":{"icon":"icon:Search","color":"#10b981","fill":"stripe","cascade":true}}'

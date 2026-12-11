@@ -10,7 +10,9 @@ bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
 
 In BB, choose Projects & Sections as the sidebar thread list if it is not selected automatically. Open the management page to create a project.
 
-To see each project copy under its device, turn on **Chat list → Tree view → Group projects by machine**. The **Machines** section lets you link project copies and set each device’s appearance, chat sorting and limits, starting folder, and launch defaults. New chats inherit device defaults from the machine that will run them.
+To see each project copy under its device, turn on **Chat list → Tree view → Group projects by machine**. Devices display automatic OS and device-type icons by default while keeping custom appearance overrides. The **Machines** section lets you link project copies and set each device’s appearance, chat sorting and limits, starting folder, and launch defaults. New chats inherit device defaults from the machine that will run them.
+
+Select multiple chats in the sidebar with `Shift + click` (range) or `Shift + Cmd/Ctrl + click` (toggle), while `Cmd/Ctrl + click` keeps opening splits. Drag one chat or a selected batch onto a section/project root inside the sidebar, or drag out of the sidebar to open a split or insert `@thread:` mentions into the chat composer. Right-clicking opens BB's native thread menu (including bulk actions and Bulk Reply on BB 0.52) with **Copy `@thread:ID`**, **Insert into current chat**, and section move controls.
 
 Chats started from a project or section preserve the session options and service tier selected in BB’s native composer. Session-option controls depend on the BB version and provider; older BB versions can continue creating chats without them.
 
@@ -20,7 +22,9 @@ On BB 0.51.0 and later, open **Working folders** in the project card to view the
 
 Forks and child chats appear beneath their parent in the same project or section. Each level is indented 12 px under its parent by default; the arrows, guide lines and icons of chats and sections share columns. In Classic style, only running chats and chats that need input show a dot. Use the arrow to fold a branch; its hidden count and status markers keep unread replies, running work, input requests and failures visible. Recent activity and pinned chats promote the whole branch. Short lists count visible rows, with important chats and their parents kept reachable; **Show all** or an explicit branch expansion reveals more. Folding is remembered in this browser and never changes chat relationships.
 
-Under **Thread status display**, choose **Provider, status, and context** to keep provider icons beside chat titles and show status at the end of each row. When BB reports context usage, a ring shows how much the chat is using. A folded branch still shows the most important status among the parent and its hidden chats, without showing the parent’s context usage for a hidden chat.
+Under **Thread status display**, choose **Provider, status, and context** to keep provider icons beside chat titles and show status at the end of each row. When BB reports context usage, a ring shows how much the chat is using. All three row styles render native mention titles, optional metadata lines (PR/branch badges, on by default), draft dots, plugin row statuses, command shortcut pills, and split mini-maps. A folded branch still shows the most important status among the parent and its hidden chats, without showing the parent’s context usage for a hidden chat.
+
+Requires **BB 0.51.0 or later** (`bbPluginSdk >= 0.6.216`), with soft feature detection for BB 0.52 APIs (machine auto-icons, sidebar pagination, Bulk Reply, and server-run `bb harness` chats). Chat history is exported as JSON pages into `.bb/chats/<threadId>/`, and archiving or deleting a chat also writes a native `<threadId>.bb-thread` file (restorable via `bb thread import`).
 
 On Windows devices, section session-context rules match Windows workspace paths even when BB runs on Linux or macOS. To remove a Windows section, use **Remove from tree** to keep its files; permanent deletion of Windows section folders is unavailable. Moving project folders works only on macOS and Linux devices.
 
