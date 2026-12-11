@@ -9,6 +9,7 @@ import {
   type MachineProjectScope,
 } from "../models/tree";
 import { MachineHeading } from "./machine-heading";
+import { useMachineAutoIcons } from "./use-machine-auto-icons";
 import { useMachineItems } from "./machine-items";
 
 type Scope = MachineProjectScope<Folder, PluginSidebarThread>;
@@ -26,7 +27,8 @@ export function MachineSidebar(props: {
   onConfigure: (hostId: string) => void;
   renderProject: (root: Folder, scope: Scope) => ReactNode;
 }) {
-  const { prefs, isHidden, look, toggleHidden } = useMachineItems();
+  const { prefs, items, isHidden, look, toggleHidden } = useMachineItems();
+  const applyAutoIcon = useMachineAutoIcons(props.threads);
   const [styling, setStyling] = useState<{
     hostId: string;
     name: string;
@@ -78,7 +80,7 @@ export function MachineSidebar(props: {
               closed={closed}
               unread={unread}
               hidden={hidden}
-              look={look(machine.id)}
+              look={applyAutoIcon(machine.id, look(machine.id), prefs, items)}
               onToggle={() => props.onToggle(key, closed)}
               onStyle={() =>
                 setStyling({ hostId: machine.id, name: machine.name })

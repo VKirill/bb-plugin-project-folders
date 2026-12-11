@@ -8,6 +8,7 @@ export function useMachineItems() {
     items[machineKey(hostId)]?.hidden === true;
   return {
     prefs,
+    items,
     isHidden,
     look: (hostId: string) => resolveMachineStyle({ prefs, items, hostId }),
     toggleHidden: (hostId: string) => {

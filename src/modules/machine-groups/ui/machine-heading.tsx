@@ -8,7 +8,10 @@ import {
 } from "../../../../components/ui/dropdown-menu";
 import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
-import type { MachineLook } from "../models/appearance";
+import {
+  machineGlyphClass,
+  type MachineLook,
+} from "../models/appearance";
 
 export function MachineHeading({
   name,
@@ -35,14 +38,7 @@ export function MachineHeading({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const row = rowDecoration(look);
-  const glyphClass =
-    look.icon === "icon:Zap"
-      ? connected
-        ? "pf-bolt-live"
-        : "pf-bolt-offline"
-      : !connected
-        ? "pf-bolt-offline"
-        : undefined;
+  const glyphClass = machineGlyphClass(connected, look.icon);
   return (
     <div
       className={"pf-heading pf-machine-heading" + row.className}
@@ -63,7 +59,7 @@ export function MachineHeading({
           className="pf-chevron"
           name={closed ? "ChevronRight" : "ChevronDown"}
         />
-        <Glyph {...look} className={glyphClass} />
+        <Glyph {...look} fallback="Zap" className={glyphClass} />
         <span>{name}</span>
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>

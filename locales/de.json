@@ -577,5 +577,10 @@
   "Часть чатов останется на месте": "Einige Chats bleiben an ihrem Platz",
   "Ни один из выбранных чатов нельзя перенести сюда.": "Keiner der ausgewählten Chats kann hierher verschoben werden.",
   "Перенос чатов…": "Chats werden verschoben…",
-  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Wählen Sie einen Bereich dieses Projekts für die ausgewählten Chats. Bei Chats auf anderen Geräten oder in Gruppen ändert sich nur der Platz im Baum."
+  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Wählen Sie einen Bereich dieses Projekts für die ausgewählten Chats. Bei Chats auf anderen Geräten oder in Gruppen ändert sich nur der Platz im Baum.",
+  "Показывать метаданные чата": "Chat-Metadaten anzeigen",
+  "Строка под названием чата: статус PR, ветка и значки других плагинов BB.": "Zeile unter dem Chat-Titel: PR-Status, Branch und Abzeichen anderer BB-Plugins.",
+  "Неотправленный черновик": "Nicht gesendeter Entwurf",
+  "Открыто в разделённом окне": "In geteilter Ansicht geöffnet",
+  "Повторить загрузку чатов": "Chats erneut laden"
 }

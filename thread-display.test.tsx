@@ -17,4 +17,6 @@ it("keeps provider/status opt-in, validates saved values and preserves it on imp
   expect(parsePrefs({}).chatList.threadDisplay).toBe("classic");
   expect(parsePrefs({ chatList: { threadDisplay: "bad" } }).chatList.threadDisplay).toBe("classic");
   expect(parsePrefs({ chatList: { threadDisplay: "provider-status" } }).chatList.threadDisplay).toBe("provider-status");
+  expect(parsePrefs({}).chatList.showRowMetadata).toBe(true);
+  expect(parsePrefs({ chatList: { showRowMetadata: false } }).chatList.showRowMetadata).toBe(false);
 });

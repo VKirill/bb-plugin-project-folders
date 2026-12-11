@@ -577,5 +577,10 @@
   "Часть чатов останется на месте": "Certains chats resteront en place",
   "Ни один из выбранных чатов нельзя перенести сюда.": "Aucun des chats sélectionnés ne peut être déplacé ici.",
   "Перенос чатов…": "Déplacement des chats…",
-  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Choisissez une section de ce projet pour les chats sélectionnés. Pour les chats sur d’autres appareils ou dans des groupes, seule leur place dans l’arborescence change."
+  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Choisissez une section de ce projet pour les chats sélectionnés. Pour les chats sur d’autres appareils ou dans des groupes, seule leur place dans l’arborescence change.",
+  "Показывать метаданные чата": "Afficher les métadonnées du chat",
+  "Строка под названием чата: статус PR, ветка и значки других плагинов BB.": "Ligne sous le titre du chat : état PR, branche et badges des autres plugins BB.",
+  "Неотправленный черновик": "Brouillon non envoyé",
+  "Открыто в разделённом окне": "Ouvert en volet scindé",
+  "Повторить загрузку чатов": "Réessayer le chargement des chats"
 }

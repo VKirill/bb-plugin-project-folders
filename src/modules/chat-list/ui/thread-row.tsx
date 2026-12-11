@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ThreadTitle,
   experimental_THREAD_ACTION_GROUPS,
   experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
   experimental_ThreadActionsMenu as ThreadActionsMenu,
+  experimental_ThreadRowMetadata as ThreadRowMetadata,
   experimental_ProviderIcon as ProviderIcon,
   experimental_useSidebarThreadSplit,
+  useSidebarThreadDraft,
+  useSidebarThreadRowStatus,
+  useSidebarThreadShortcut,
   type ExperimentalProviderIconProps,
   type PluginSidebarThread,
   type PluginThreadActionsInlineItem,
@@ -17,8 +22,10 @@ import { Input } from "../../../../components/ui/input";
 import { errorText } from "../../../../error-text";
 import { t } from "../../../../i18n";
 import { pfDebug } from "../../../shared/ui/debug-log";
+import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import { statusLabels, threadStatus } from "../../../../thread-status";
 import { useThreadCommands } from "../../sidebar-actions";
+import { SplitMiniMap } from "./split-mini-map";
 import { ThreadStatusIcon } from "./thread-status-icon";
 
 export interface ThreadRowProps {
@@ -48,6 +55,7 @@ export interface ThreadRowProps {
   /** The section the chat actually works in, shown when it sits elsewhere. */
   worksIn?: { label: string; path: string };
   threadDisplay: "classic" | "provider-status" | "provider-status-icon";
+  showRowMetadata?: boolean;
   provider?: ExperimentalProviderIconProps["provider"] & {
     displayName: string;
   };
@@ -79,6 +87,7 @@ export function ThreadRow({
   onClearSelection,
   worksIn,
   threadDisplay,
+  showRowMetadata = true,
   provider,
   branch,
   nested,
@@ -104,6 +113,15 @@ export function ThreadRow({
     thread.id,
     dragThreadIds ? { dragThreadIds } : undefined,
   );
+  const { hasUnsubmittedDraft } = hasRuntimeMember("useSidebarThreadDraft")
+    ? useSidebarThreadDraft(thread.id)
+    : { hasUnsubmittedDraft: false };
+  const pluginRowStatus = hasRuntimeMember("useSidebarThreadRowStatus")
+    ? useSidebarThreadRowStatus(thread.id)
+    : null;
+  const shortcut = hasRuntimeMember("useSidebarThreadShortcut")
+    ? useSidebarThreadShortcut(thread.id)
+    : null;
 
   const beginRename = () => {
     cancelled.current = false;
@@ -305,6 +323,7 @@ export function ThreadRow({
             href={"#" + thread.id}
             data-sidebar-thread-shortcut-target=""
             data-sidebar-thread-id={thread.id}
+            aria-keyshortcuts={shortcut?.ariaKeyshortcuts}
             onClick={(e) => {
               e.preventDefault();
               if (shouldSuppressClick?.()) return;
@@ -339,126 +358,169 @@ export function ThreadRow({
             }
             title={statusIconMode ? undefined : (thread.indicatorLabel ?? undefined)}
           >
-            {threadDisplay === "classic" &&
-              (thread.hasPendingInteraction ||
-                thread.indicator === "runtime") && (
+            <span className="pf-thread-main">
+              {threadDisplay === "classic" &&
+                (thread.hasPendingInteraction ||
+                  thread.indicator === "runtime") && (
+                  <span
+                    className="pf-status"
+                    aria-label={
+                      thread.indicatorLabel ??
+                      t(
+                        statusLabels[
+                          thread.hasPendingInteraction ? "waiting" : "working"
+                        ],
+                      )
+                    }
+                  >
+                    {thread.hasPendingInteraction ? "◉" : "●"}
+                  </span>
+                )}
+              {threadDisplay !== "classic" && (
                 <span
-                  className="pf-status"
-                  aria-label={
-                    thread.indicatorLabel ??
-                    t(
-                      statusLabels[
-                        thread.hasPendingInteraction ? "waiting" : "working"
-                      ],
-                    )
-                  }
+                  className="pf-provider"
+                  data-provider-id={thread.providerId}
+                  title={provider?.displayName ?? thread.providerId}
+                  aria-label={provider?.displayName ?? thread.providerId}
                 >
-                  {thread.hasPendingInteraction ? "◉" : "●"}
+                  <ProviderIcon
+                    providerKind="agent"
+                    provider={provider ?? { id: thread.providerId }}
+                    className="pf-provider-icon"
+                  />
+                  {threadDisplay === "provider-status" &&
+                    (compact || nested) &&
+                    status !== "inactive" && (
+                      <span
+                        className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
+                        role="img"
+                        aria-label={t(statusLabels[status])}
+                      />
+                    )}
                 </span>
               )}
-            {threadDisplay !== "classic" && (
+              {thread.isPinned && <Icon name="Pin" />}
               <span
-                className="pf-provider"
-                data-provider-id={thread.providerId}
-                title={provider?.displayName ?? thread.providerId}
-                aria-label={provider?.displayName ?? thread.providerId}
+                onDoubleClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  beginRename();
+                }}
+                className={
+                  "pf-thread-title" + (thread.isUnread ? " pf-unread" : "")
+                }
               >
-                <ProviderIcon
-                  providerKind="agent"
-                  provider={provider ?? { id: thread.providerId }}
-                  className="pf-provider-icon"
-                />
-                {threadDisplay === "provider-status" &&
-                  (compact || nested) &&
-                  status !== "inactive" && (
-                    <span
-                      className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
-                      role="img"
-                      aria-label={t(statusLabels[status])}
-                    />
+                {typeof thread.displayTitle === "string" &&
+                hasRuntimeMember("ThreadTitle") ? (
+                  <ThreadTitle threadId={thread.id} />
+                ) : (
+                  thread.title || thread.titleFallback
+                )}
+              </span>
+              {branch?.summary && !statusIconMode && (
+                <>
+                  {branch.summary.unread && (
+                    <>
+                      <span
+                        className="pf-thread-state pf-branch-sign pf-state-unread"
+                        title={t("Есть непрочитанное")}
+                      >
+                        {t("Есть непрочитанное")}
+                      </span>
+                      <span
+                        className="pf-branch-flag pf-state-unread"
+                        role="img"
+                        aria-label={t("Есть непрочитанное")}
+                        title={t("Есть непрочитанное")}
+                      />
+                    </>
                   )}
-              </span>
-            )}
-            {thread.isPinned && <Icon name="Pin" />}
-            <span
-              onDoubleClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                beginRename();
-              }}
-              className={
-                "pf-thread-title" + (thread.isUnread ? " pf-unread" : "")
-              }
-            >
-              {thread.title || thread.titleFallback}
-            </span>
-            {branch?.summary && !statusIconMode && (
-              <>
-                {branch.summary.unread && (
-                  <>
-                    <span
-                      className="pf-thread-state pf-branch-sign pf-state-unread"
-                      title={t("Есть непрочитанное")}
-                    >
-                      {t("Есть непрочитанное")}
-                    </span>
-                    <span
-                      className="pf-branch-flag pf-state-unread"
-                      role="img"
-                      aria-label={t("Есть непрочитанное")}
-                      title={t("Есть непрочитанное")}
-                    />
-                  </>
-                )}
-                {(branch.summary.busy || branch.summary.attention) && (
-                  <>
-                    <span
-                      className={`pf-thread-state pf-branch-sign pf-state-${branch.summary.attention ?? "working"}`}
-                      title={t(
-                        statusLabels[branch.summary.attention ?? "working"],
-                      )}
-                    >
-                      {t(statusLabels[branch.summary.attention ?? "working"])}
-                    </span>
-                    <span
-                      className={`pf-branch-flag pf-branch-busy pf-state-${branch.summary.attention ?? "working"}`}
-                      role="img"
-                      aria-label={t(
-                        statusLabels[branch.summary.attention ?? "working"],
-                      )}
-                      title={t(
-                        statusLabels[branch.summary.attention ?? "working"],
-                      )}
-                    />
-                  </>
-                )}
-              </>
-            )}
-            {branch?.summary && (
-              <span
-                className="pf-branch-count"
-                role="img"
-                aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-                title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-              >
-                {branch.summary.count}
-              </span>
-            )}
-            {threadDisplay === "provider-status" &&
-              !compact &&
-              status !== "inactive" && (
+                  {(branch.summary.busy || branch.summary.attention) && (
+                    <>
+                      <span
+                        className={`pf-thread-state pf-branch-sign pf-state-${branch.summary.attention ?? "working"}`}
+                        title={t(
+                          statusLabels[branch.summary.attention ?? "working"],
+                        )}
+                      >
+                        {t(statusLabels[branch.summary.attention ?? "working"])}
+                      </span>
+                      <span
+                        className={`pf-branch-flag pf-branch-busy pf-state-${branch.summary.attention ?? "working"}`}
+                        role="img"
+                        aria-label={t(
+                          statusLabels[branch.summary.attention ?? "working"],
+                        )}
+                        title={t(
+                          statusLabels[branch.summary.attention ?? "working"],
+                        )}
+                      />
+                    </>
+                  )}
+                </>
+              )}
+              {branch?.summary && (
                 <span
-                  className={`pf-thread-state pf-thread-own-state pf-state-${status}`}
-                  title={thread.indicatorLabel ?? t(statusLabels[status])}
+                  className="pf-branch-count"
+                  role="img"
+                  aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
+                  title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
                 >
-                  {t(statusLabels[status])}
+                  {branch.summary.count}
                 </span>
               )}
-            {worksIn && (
-              <span className="pf-host-badge" title={worksIn.path}>
-                {worksIn.label}
-              </span>
-            )}
+              {threadDisplay === "provider-status" &&
+                !compact &&
+                status !== "inactive" && (
+                  <span
+                    className={`pf-thread-state pf-thread-own-state pf-state-${status}`}
+                    title={thread.indicatorLabel ?? t(statusLabels[status])}
+                  >
+                    {t(statusLabels[status])}
+                  </span>
+                )}
+              {worksIn && (
+                <span className="pf-host-badge" title={worksIn.path}>
+                  {worksIn.label}
+                </span>
+              )}
+              {pluginRowStatus ? (
+                <span
+                  className={`pf-plugin-row-status pf-tone-${pluginRowStatus.tone ?? "default"}`}
+                  role="img"
+                  aria-label={pluginRowStatus.label}
+                  title={pluginRowStatus.label}
+                >
+                  <Icon
+                    name={pluginRowStatus.icon}
+                    className="pf-plugin-row-status-icon"
+                  />
+                </span>
+              ) : (
+                hasUnsubmittedDraft && (
+                  <span
+                    className="pf-draft-dot"
+                    role="img"
+                    aria-label={t("Неотправленный черновик")}
+                    title={t("Неотправленный черновик")}
+                  >
+                    <Icon name="Edit" className="pf-draft-icon" />
+                  </span>
+                )
+              )}
+              {split.layout && <SplitMiniMap panes={split.layout.panes} />}
+              {shortcut && (
+                <kbd className="pf-shortcut-pill" aria-hidden="true">
+                  {shortcut.label}
+                </kbd>
+              )}
+            </span>
+            {showRowMetadata &&
+              hasRuntimeMember("experimental_ThreadRowMetadata") && (
+                <span className="pf-thread-meta">
+                  <ThreadRowMetadata thread={thread} />
+                </span>
+              )}
           </a>
         )}
         {renameError && (

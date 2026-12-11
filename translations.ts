@@ -740,4 +740,9 @@ export const english = {
   "Ни один из выбранных чатов нельзя перенести сюда.": "None of the selected chats can be moved here.",
   "Перенос чатов…": "Moving chats…",
   "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Choose a section of this project for the selected chats. Chats on other devices or in groups change only their place in the tree.",
+  "Показывать метаданные чата": "Show chat metadata",
+  "Строка под названием чата: статус PR, ветка и значки других плагинов BB.": "A line under the chat title: PR status, branch, and badges from other BB plugins.",
+  "Неотправленный черновик": "Unsubmitted draft",
+  "Открыто в разделённом окне": "Open in split pane",
+  "Повторить загрузку чатов": "Retry loading chats",
 } as const;

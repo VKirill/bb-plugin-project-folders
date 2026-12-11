@@ -103,13 +103,94 @@
 }
 .pf-thread a {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   flex: 1;
   min-width: 0;
   padding: 5px 2px;
   text-decoration: none;
   color: inherit;
+}
+.pf-thread-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.pf-thread a.pf-nested-link .pf-thread-main {
+  gap: 4px;
+}
+.pf-thread-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--muted-foreground);
+}
+.pf-thread-meta:empty {
+  display: none;
+}
+.pf-draft-dot,
+.pf-plugin-row-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.pf-draft-icon,
+.pf-plugin-row-status-icon {
+  width: 12px;
+  height: 12px;
+}
+.pf-plugin-row-status.pf-tone-error {
+  color: var(--destructive);
+}
+.pf-plugin-row-status.pf-tone-success {
+  color: oklch(0.62 0.16 145);
+}
+.pf-plugin-row-status.pf-tone-running {
+  opacity: 0.85;
+}
+.pf-shortcut-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0 4px;
+  min-width: 18px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-family: inherit;
+  line-height: 1;
+}
+.pf-split-minimap {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.pf-split-pane {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+.pf-split-pane-me {
+  fill: currentColor;
+  stroke: currentColor;
+  opacity: 0.7;
+}
+.pf-split-pane-focused {
+  opacity: 1;
 }
 /* The title, by name: with a "works in" badge beside it, `:last-child` picked
    the badge instead and the title wrapped over three lines. */
@@ -968,6 +1049,29 @@
 }
 .pf-drag-ghost-refused {
   border-style: dashed;
+}
+.pf-window-rows {
+  display: flex;
+  flex-direction: column;
+}
+.pf-window-spacer {
+  flex: none;
+  pointer-events: none;
+}
+.pf-paging-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 4px;
+  padding: 2px 0;
+}
+.pf-paging-loading {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  padding: 4px 8px;
+}
+.pf-folder-split-rollup {
+  margin-inline-start: 4px;
 }
 .pf-move-targets {
   max-height: 360px;

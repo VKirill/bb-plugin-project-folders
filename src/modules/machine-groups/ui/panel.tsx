@@ -1,3 +1,4 @@
+import { experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { Glyph, MachineStyleEditor } from "../../../../appearance";
 import { Button } from "../../../../components/ui/button";
 import {
@@ -11,8 +12,10 @@ import { errorText } from "../../../../error-text";
 import { ExecutionEditor } from "../../../../execution-ui";
 import { t } from "../../../../i18n";
 import type { Folder } from "../../../../server";
+import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import { machineGlyphClass, type MachineLook } from "../models/appearance";
 import { orderMachines, type MachineInfo } from "../models/tree";
+import { useMachineAutoIcons } from "./use-machine-auto-icons";
 import { useMachineItems } from "./machine-items";
 import { MachineProjectsTab } from "./projects-tab";
 import { MachineStartingFolderEditor } from "./starting-folder";
@@ -32,8 +35,14 @@ export function MachinePanelCard(props: {
   onChanged: () => void;
 }) {
   const { machine, tab } = props;
-  const { look, isHidden, toggleHidden } = useMachineItems();
-  const mLook = look(machine.id);
+  const { prefs, items, look, isHidden, toggleHidden } = useMachineItems();
+  const sidebarThreads = hasRuntimeMember("experimental_useSidebarThreads")
+    ? experimental_useSidebarThreads().threads
+    : [];
+  const applyAutoIcon = useMachineAutoIcons(sidebarThreads);
+  const resolvedLook = (hostId: string) =>
+    applyAutoIcon(hostId, look(hostId), prefs, items);
+  const mLook = resolvedLook(machine.id);
   const hidden = isHidden(machine.id);
   const tabs: readonly [MachineTab, string][] = [
     ["style", t("Стиль")],
@@ -47,6 +56,7 @@ export function MachinePanelCard(props: {
         <div className="pf-details-title">
           <Glyph
             {...mLook}
+            fallback="Zap"
             className={machineGlyphClass(machine.connected, mLook.icon)}
           />
           <div>
@@ -106,7 +116,7 @@ export function MachinePanelCard(props: {
           machineName={(hostId) =>
             props.machines.find((m) => m.id === hostId)?.name ?? hostId
           }
-          machineLook={look}
+          machineLook={resolvedLook}
           projectLook={props.projectLook}
           onSelectProject={props.onSelectProject}
           onOpenCopies={props.onOpenCopies}
@@ -132,7 +142,11 @@ export function MachinePanelList(props: {
   onSelect: (hostId: string) => void;
   onError: (message: string) => void;
 }) {
-  const { prefs, look, isHidden, toggleHidden, saveOrder } = useMachineItems();
+  const { prefs, items, look, isHidden, toggleHidden, saveOrder } = useMachineItems();
+  const sidebarThreads = hasRuntimeMember("experimental_useSidebarThreads")
+    ? experimental_useSidebarThreads().threads
+    : [];
+  const applyAutoIcon = useMachineAutoIcons(sidebarThreads);
   const machines = orderMachines(props.machines, prefs.view.machineOrder);
   if (!machines.length) return null;
 
@@ -147,7 +161,7 @@ export function MachinePanelList(props: {
       <div className="pf-side-heading">{t("Машины")}</div>
       {machines.map((m, idx) => {
         const hidden = isHidden(m.id);
-        const mLook = look(m.id);
+        const mLook = applyAutoIcon(m.id, look(m.id), prefs, items);
         return (
           <div
             key={m.id}
@@ -164,6 +178,7 @@ export function MachinePanelList(props: {
             >
               <Glyph
                 {...mLook}
+                fallback="Zap"
                 className={machineGlyphClass(m.connected, mLook.icon)}
               />
               <span>{m.name}</span>

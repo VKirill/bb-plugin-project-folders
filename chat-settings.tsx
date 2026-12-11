@@ -120,6 +120,20 @@ export function ChatSettings() {
           </select>
         </SettingRow>
         <SettingRow
+          label={t("Показывать метаданные чата")}
+          hint={t(
+            "Строка под названием чата: статус PR, ветка и значки других плагинов BB.",
+          )}
+          htmlFor="pf-set-row-metadata"
+        >
+          <Switch
+            id="pf-set-row-metadata"
+            label={t("Показывать метаданные чата")}
+            checked={settings.showRowMetadata}
+            onChange={(showRowMetadata) => update({ showRowMetadata })}
+          />
+        </SettingRow>
+        <SettingRow
           label={t("Поднимать разделы с активными чатами")}
           hint={t(
             "Раздел с непрочитанным ответом поднимается выше всех. Дальше идут разделы, где идёт работа, затем по свежести. Выключено — ручной порядок.",

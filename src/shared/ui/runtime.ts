@@ -19,3 +19,10 @@ export function hasRuntimeMember(name: string): boolean {
     ?.pluginSdkApp;
   return Boolean(app && app[name] !== undefined);
 }
+
+export function getRuntimeMember<T>(name: string): T | undefined {
+  if (typeof globalThis === "undefined") return undefined;
+  const app = (globalThis as BbPluginRuntimeGlobal).__bbPluginRuntime
+    ?.pluginSdkApp;
+  return app ? (app[name] as T | undefined) : undefined;
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { Button } from "../../../../components/ui/button";
 import {
   Dialog,
@@ -18,6 +19,8 @@ import {
   type ItemStyle,
 } from "../../../../preferences";
 import { usePrefs } from "../../../../prefs-store";
+import { hasRuntimeMember } from "../../../shared/ui/runtime";
+import { useMachineAutoIcons } from "../../machine-groups";
 import { PreviewRow, StyleFields, sortLabel } from "./visual-controls";
 
 /** Per-machine look, opened from the machine heading's ⋯ menu in the sidebar. */
@@ -29,6 +32,10 @@ export function MachineAppearanceDialog({
   onClose: () => void;
 }) {
   const { prefs, items, saveItem } = usePrefs();
+  const sidebarThreads = hasRuntimeMember("experimental_useSidebarThreads")
+    ? experimental_useSidebarThreads().threads
+    : [];
+  const applyAutoIcon = useMachineAutoIcons(sidebarThreads);
   const key = target ? machineKey(target.hostId) : "";
   const [draft, setDraft] = useState<ItemStyle>({});
   const [busy, setBusy] = useState(false);
@@ -41,16 +48,28 @@ export function MachineAppearanceDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, !!target]);
   if (!target) return null;
-  const inherited = resolveMachineStyle({
+  const inheritedItems = { ...items, [key]: {} };
+  const inherited = applyAutoIcon(
+    target.hostId,
+    resolveMachineStyle({
+      prefs,
+      items: inheritedItems,
+      hostId: target.hostId,
+    }),
     prefs,
-    items: { ...items, [key]: {} },
-    hostId: target.hostId,
-  });
-  const effective = resolveMachineStyle({
+    inheritedItems,
+  );
+  const effectiveItems = { ...items, [key]: draft };
+  const effective = applyAutoIcon(
+    target.hostId,
+    resolveMachineStyle({
+      prefs,
+      items: effectiveItems,
+      hostId: target.hostId,
+    }),
     prefs,
-    items: { ...items, [key]: draft },
-    hostId: target.hostId,
-  });
+    effectiveItems,
+  );
   const save = async (style: ItemStyle | null) => {
     setBusy(true);
     try {
@@ -165,6 +184,10 @@ export function MachineStyleEditor({
   target: { hostId: string; name: string };
 }) {
   const { prefs, items, saveItem } = usePrefs();
+  const sidebarThreads = hasRuntimeMember("experimental_useSidebarThreads")
+    ? experimental_useSidebarThreads().threads
+    : [];
+  const applyAutoIcon = useMachineAutoIcons(sidebarThreads);
   const key = machineKey(target.hostId);
   const [draft, setDraft] = useState<ItemStyle>(() => items[key] ?? {});
   const [busy, setBusy] = useState(false);
@@ -179,16 +202,28 @@ export function MachineStyleEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, storedJson]);
 
-  const inherited = resolveMachineStyle({
+  const inheritedItems = { ...items, [key]: {} };
+  const inherited = applyAutoIcon(
+    target.hostId,
+    resolveMachineStyle({
+      prefs,
+      items: inheritedItems,
+      hostId: target.hostId,
+    }),
     prefs,
-    items: { ...items, [key]: {} },
-    hostId: target.hostId,
-  });
-  const effective = resolveMachineStyle({
+    inheritedItems,
+  );
+  const effectiveItems = { ...items, [key]: draft };
+  const effective = applyAutoIcon(
+    target.hostId,
+    resolveMachineStyle({
+      prefs,
+      items: effectiveItems,
+      hostId: target.hostId,
+    }),
     prefs,
-    items: { ...items, [key]: draft },
-    hostId: target.hostId,
-  });
+    effectiveItems,
+  );
   const dirty = JSON.stringify(draft) !== storedJson;
 
   const save = async (style: ItemStyle | null) => {

@@ -115,6 +115,7 @@ export const prefsSchema = z.object({
     hideIdleHours: z.number().min(0).max(720),
     boldUnread: z.boolean(),
     threadDisplay: z.enum(["classic", "provider-status", "provider-status-icon"]),
+    showRowMetadata: z.boolean().default(true),
   }),
   view: z.object({
     density: z.enum(["comfortable", "compact"]),
@@ -161,6 +162,7 @@ export const defaultPrefs: Prefs = {
     hideIdleHours: 48,
     boldUnread: true,
     threadDisplay: "classic",
+    showRowMetadata: true,
   },
   view: {
     density: "comfortable",

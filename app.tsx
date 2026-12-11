@@ -15,6 +15,7 @@ import {
   SectionEnvironmentInputs,
 } from "./section-environment";
 import {
+  collectFolderThreads,
   sortChats,
   isSectionCollapsed,
   parseCollapseState,
@@ -44,8 +45,9 @@ import {
   definePluginApp,
   experimental_lazy,
   useBbNavigate,
-  experimental_useSidebarThreads,
   experimental_useProviders,
+  useSidebarSplitLayout,
+  type PluginSidebarSplitPane,
   type PluginThreadListProps,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
@@ -104,7 +106,13 @@ import {
   type DropTargetEntry,
 } from "./src/modules/sidebar-dnd";
 import { showPluginError } from "./src/shared/ui/notify";
-import { ThreadRow } from "./src/modules/chat-list";
+import { hasRuntimeMember } from "./src/shared/ui/runtime";
+import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
+import {
+  PaginationSentinel,
+  useThreadPages,
+  WindowedRows,
+} from "./src/modules/sidebar-window";
 import {
   sidebarTreeLayout,
   TREE_ROW_PADDING,
@@ -206,6 +214,7 @@ function FolderHeading({
   hidden = false,
   onToggleHidden,
   onMarkAllRead,
+  splitRollupPanes,
 }: {
   folder: Folder;
   root: boolean;
@@ -238,6 +247,7 @@ function FolderHeading({
   onRemove: () => void;
   onArchive: () => void;
   onMarkAllRead?: () => void;
+  splitRollupPanes?: readonly PluginSidebarSplitPane[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   // On a phone the row is too narrow: the name needs the room, so the
@@ -272,6 +282,12 @@ function FolderHeading({
         <Glyph {...look} />
         <span>{folder.name}</span>
         {device && <span className="pf-host-badge">{device}</span>}
+        {closed && splitRollupPanes && (
+          <SplitMiniMap
+            panes={splitRollupPanes}
+            className="pf-folder-split-rollup"
+          />
+        )}
       </button>
       {!group && !compact && <RepoLink folder={folder} />}
       {!compact && (
@@ -394,7 +410,19 @@ function Tree(props: PluginThreadListProps) {
       hidden: isHidden(f, root) ? undefined : true,
     }).catch((e) => showPluginError(e));
   };
-  const { threads, projects, status } = experimental_useSidebarThreads();
+  const {
+    threads,
+    projects,
+    status,
+    hasMorePages,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    fetchAllPages,
+  } = useThreadPages();
+  const splitLayout = hasRuntimeMember("useSidebarSplitLayout")
+    ? useSidebarSplitLayout()
+    : null;
   const providersState = experimental_useProviders();
   const providersById = new Map(
     providersState.status === "ready"
@@ -797,6 +825,7 @@ function Tree(props: PluginThreadListProps) {
         <ThreadRow
           thread={thread}
           threadDisplay={listSettings.threadDisplay}
+          showRowMetadata={listSettings.showRowMetadata}
           provider={providersById.get(thread.providerId)}
           active={props.activeThreadId}
           selected={rowSelected}
@@ -880,24 +909,41 @@ function Tree(props: PluginThreadListProps) {
         <Fragment key={thread.id}>{row}</Fragment>
       );
     };
+    const pinnedIndices: number[] = [];
+    for (let i = 0; i < shown.rows.length; i++) {
+      const rowId = shown.rows[i]!.node.thread.id;
+      if (rowId === props.activeThreadId || selectedIdSet.has(rowId)) {
+        pinnedIndices.push(i);
+      }
+    }
     return (
       <div
         className="pf-chats"
         style={{ marginInlineStart: compact || nested ? 0 : treeLayout.chatOffset }}
       >
-        {shown.rows.map(renderNode)}
+        <WindowedRows
+          group={group}
+          items={shown.rows}
+          scrollElement={props.experimental_scrollElement}
+          pinnedIndices={pinnedIndices}
+          renderItem={(row) => renderNode(row)}
+        />
         {hasHidden && (
           <button
             className="pf-show-more"
             aria-expanded={!!expanded[group]}
-            onClick={() =>
-              setExpanded((old) => ({ ...old, [group]: !old[group] }))
-            }
+            onClick={() => {
+              const willExpand = !expanded[group];
+              if (willExpand && hasMorePages) {
+                void fetchAllPages("show-all");
+              }
+              setExpanded((old) => ({ ...old, [group]: willExpand }));
+            }}
           >
             <Icon name={expanded[group] ? "ChevronUp" : "ChevronDown"} />
             {expanded[group]
               ? t("Свернуть список")
-              : `${t("Показать все")} (${sorted.length})`}
+              : `${t("Показать все")} (${sorted.length}${hasMorePages ? "+" : ""})`}
           </button>
         )}
       </div>
@@ -966,6 +1012,35 @@ function Tree(props: PluginThreadListProps) {
       places: data.places,
       threads: scopedThreads,
     });
+    const splitRollupPanes: readonly PluginSidebarSplitPane[] | undefined =
+      (() => {
+        if (!folderClosed || !splitLayout || splitLayout.panes.length <= 1) {
+          return undefined;
+        }
+        const subtreeThreads = root
+          ? scopedThreads.filter(
+              (item) => item.projectId === f.projectId && !item.isArchived,
+            )
+          : collectFolderThreads(
+              f.id,
+              f.projectId,
+              scopedFolders,
+              data.bindings,
+              scopedThreads,
+              data.places,
+            );
+        const subtreeIds = new Set(subtreeThreads.map((item) => item.id));
+        const hasOpenPane = splitLayout.panes.some(
+          (pane) => pane.threadId !== null && subtreeIds.has(pane.threadId),
+        );
+        if (!hasOpenPane) return undefined;
+        return splitLayout.panes.map((pane) => ({
+          paneId: pane.paneId,
+          rect: pane.rect,
+          isFocused: pane.isFocused,
+          isMe: pane.threadId !== null && subtreeIds.has(pane.threadId),
+        }));
+      })();
     const folderLook = look(f.projectId, root ? null : f, hostScope);
     dropTargetsRef.current.set(nodeKey, { key: nodeKey, folder: f, root });
     return (
@@ -983,6 +1058,7 @@ function Tree(props: PluginThreadListProps) {
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
+          splitRollupPanes={splitRollupPanes}
           highlighted={activeDropKey === nodeKey}
           refused={activeDropKey === nodeKey && activeDropRefused}
           look={folderLook}
@@ -1199,6 +1275,13 @@ function Tree(props: PluginThreadListProps) {
             </div>
           );
         })}
+      <PaginationSentinel
+        scrollElement={props.experimental_scrollElement}
+        hasMorePages={hasMorePages}
+        isFetchingNextPage={isFetchingNextPage}
+        isFetchNextPageError={isFetchNextPageError}
+        onFetchNextPage={(reason) => void fetchNextPage(reason)}
+      />
       <button
         className="pf-manage"
         onClick={() => nav.toPluginPanel("folders")}
