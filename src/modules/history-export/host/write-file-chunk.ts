@@ -1,4 +1,4 @@
-import { constants as fsConstants, type Dir } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import {
   type FileHandle,
   lstat,
@@ -10,7 +10,8 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { darwinAt } from "./darwin-directory";
+import { windowsAt, type WindowsRoot } from "./windows-directory";
+import { posixAt } from "./posix-directory";
 import { userError } from "../../../../user-error";
 
 export const WRITE_FILE_CHUNK_MAX_BASE64 = 1_450_000;
@@ -49,7 +50,7 @@ interface PinnedDirectory {
   readonly dirDev: number | bigint;
   readonly dirIno: number | bigint;
   readonly posixHandle: FileHandle | null;
-  readonly winDir: Dir | null;
+  readonly windowsRoot?: WindowsRoot;
   readonly useProcFd: boolean;
   entryRef(name: string): string;
   verify(): Promise<void>;
@@ -66,6 +67,11 @@ interface ActiveUpload {
 }
 
 const activeUploads = new Map<string, ActiveUpload>();
+
+function validWindowsName(name: string): boolean {
+  return !/[<>:"|?*\x00-\x1f]|[. ]$/.test(name) &&
+    !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name);
+}
 
 function isWithinResolved(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
@@ -86,9 +92,7 @@ function sameFileId(
   a: { dev: number | bigint; ino: number | bigint },
   b: { dev: number | bigint; ino: number | bigint },
 ): boolean {
-  if (a.ino === 0 || b.ino === 0) {
-    return a.dev === b.dev;
-  }
+  if (!a.ino || !b.ino) return false;
   return a.dev === b.dev && a.ino === b.ino;
 }
 
@@ -132,40 +136,16 @@ async function resolveAndPinDirectory(
   }
 
   if (process.platform === "win32") {
-    let current = realRoot;
-    for (const segment of segments) {
-      current = path.join(current, segment);
-      let stat = null;
-      try {
-        stat = await lstat(current);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-          throw userError("srv_export_file_invalid");
-        }
-      }
-      if (!stat) {
-        try {
-          await mkdir(current);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") {
-            throw userError("srv_export_file_invalid");
-          }
-        }
-        const createdStat = await lstat(current);
-        if (createdStat.isSymbolicLink() || !createdStat.isDirectory()) {
-          throw userError("srv_export_file_invalid");
-        }
-      } else if (stat.isSymbolicLink() || !stat.isDirectory()) {
-        throw userError("srv_export_file_invalid");
-      }
-    }
-
-    const realDir = await realpath(current);
+    if (segments.some((part) => !validWindowsName(part))) throw userError("srv_export_file_invalid");
+    const rootId = await lstat(realRoot, { bigint: true });
+    const windowsRoot = { root: realRoot, rootId: `${rootId.dev}:${rootId.ino}`, parts: segments };
+    const pinnedId = await windowsAt(windowsRoot);
+    const realDir = await realpath(path.join(realRoot, ...segments));
     if (!isWithinResolved(realDir, realRoot)) {
       throw userError("srv_export_file_invalid");
     }
-    const dirStat = await lstat(realDir);
-    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    const dirStat = await lstat(realDir, { bigint: true });
+    if (!sameFileId(dirStat, pinnedId) || dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
       throw userError("srv_export_file_invalid");
     }
     const winDir = await opendir(realDir);
@@ -174,7 +154,7 @@ async function resolveAndPinDirectory(
       if (currentReal !== realDir || !isWithinResolved(realDir, realRoot)) {
         throw userError("srv_export_file_invalid");
       }
-      const currentStat = await lstat(realDir).catch(() => null);
+      const currentStat = await lstat(realDir, { bigint: true }).catch(() => null);
       if (
         !currentStat ||
         currentStat.isSymbolicLink() ||
@@ -192,7 +172,7 @@ async function resolveAndPinDirectory(
       dirDev: dirStat.dev,
       dirIno: dirStat.ino,
       posixHandle: null,
-      winDir,
+      windowsRoot,
       useProcFd: false,
       entryRef: (name) => path.join(realDir, name),
       verify,
@@ -226,7 +206,7 @@ async function resolveAndPinDirectory(
         : path.join(currentPath, segment);
       // On Darwin only the read-only directory open uses a logical path.
       // Match it to the child observed relative to the parent descriptor.
-      const darwinChild = !useProcFd ? await darwinAt(currentHandle, "directory", segment) : null;
+      const darwinChild = !useProcFd ? await posixAt(currentHandle, "directory", segment) : null;
       let segStat = null;
       try {
         segStat = await lstat(segRef);
@@ -323,7 +303,6 @@ async function resolveAndPinDirectory(
       dirDev: dirStat.dev,
       dirIno: dirStat.ino,
       posixHandle: pinnedHandle,
-      winDir: null,
       useProcFd,
       entryRef,
       verify,
@@ -401,6 +380,7 @@ async function writeChunk(
 
   if (
     !SAFE_FILE_NAME.test(fileName) ||
+    (process.platform === "win32" && !validWindowsName(fileName)) ||
     fileName.includes("..") ||
     fileName.includes("/") ||
     fileName.includes("\\") ||
@@ -481,7 +461,7 @@ async function writeChunk(
         fsConstants.O_EXCL |
         fsConstants.O_WRONLY |
         noFollow
-      : fsConstants.O_WRONLY | fsConstants.O_APPEND | noFollow;
+      : fsConstants.O_WRONLY | fsConstants.O_APPEND | (fsConstants.O_NONBLOCK ?? 0) | noFollow;
 
   let handle: FileHandle | null = null;
   let tempDev: number | bigint = activeUpload?.tempDev ?? 0;
@@ -489,15 +469,23 @@ async function writeChunk(
 
   try {
     await pinnedDir.verify();
-    if (darwinDir) {
+    if (pinnedDir.windowsRoot) {
+      const id = await windowsAt(pinnedDir.windowsRoot, {
+        dirId: `${pinnedDir.dirDev}:${pinnedDir.dirIno}`, temp: tempName,
+        tempId: activeUpload ? `${tempDev}:${tempIno}` : "",
+        target: fileName, b64: dataBase64, final, replace: overwriteSameName,
+      });
+      tempDev = id.dev;
+      tempIno = id.ino;
+    } else if (darwinDir) {
       const expected = activeUpload ? [String(tempDev), String(tempIno)] : [];
-      const id = await darwinAt(darwinDir, "write", tempName, [...targetArgs, ...expected], bytes);
+      const id = await posixAt(darwinDir, "write", tempName, [...targetArgs, ...expected], bytes);
       tempDev = id.dev;
       tempIno = id.ino;
     } else {
       handle = await open(tempRef, flags, 0o600);
-      const fdStat = await handle.stat();
-      const pathStat = await lstat(tempRef);
+      const fdStat = await handle.stat({ bigint: true });
+      const pathStat = await lstat(tempRef, { bigint: true });
       if (
         pathStat.isSymbolicLink() ||
         !fdStat.isFile() ||
@@ -579,12 +567,15 @@ async function writeChunk(
 
   try {
     await pinnedDir.verify();
-    if (darwinDir) {
-      await darwinAt(darwinDir, "publish", tempName, [...targetArgs, String(tempDev), String(tempIno)]);
+    if (pinnedDir.windowsRoot) {
+      // The write helper has already renamed the verified open file relative to
+      // the verified directory. Never repeat the operation by pathname.
+    } else if (pinnedDir.posixHandle && (darwinDir || !overwriteSameName)) {
+      await posixAt(pinnedDir.posixHandle, "publish", tempName, [...targetArgs, String(tempDev), String(tempIno)]);
       await pinnedDir.verify();
     } else {
       await assertTargetAvailable(targetRef, overwriteSameName);
-      const tempStat = await lstat(tempRef);
+      const tempStat = await lstat(tempRef, { bigint: true });
       if (
         tempStat.isSymbolicLink() ||
         !tempStat.isFile() ||
@@ -594,7 +585,7 @@ async function writeChunk(
       }
       await rename(tempRef, targetRef);
       await pinnedDir.verify();
-      const renamedStat = await lstat(targetRef);
+      const renamedStat = await lstat(targetRef, { bigint: true });
       if (
         renamedStat.isSymbolicLink() ||
         !renamedStat.isFile() ||

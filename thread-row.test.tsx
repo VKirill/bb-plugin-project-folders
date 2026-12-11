@@ -89,7 +89,8 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
       },
     );
   let view = mount();
-  await view.findByText("Unread chat");
+  const title = await view.findByText("Unread chat");
+  expect(title.closest("a")?.draggable).toBe(false);
   expect(view.baseElement.querySelector(".pf-provider")).toBeNull();
   expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
   expect(view.baseElement.querySelector(".pf-status")).toBeNull();

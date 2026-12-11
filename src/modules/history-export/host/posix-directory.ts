@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import type { FileHandle } from "node:fs/promises";
 import { userError } from "../../../../user-error";
 
-// Node does not expose openat/mkdirat/renameat. On Darwin pass a duplicate of
+// Node does not expose rename-no-replace or Darwin *at operations. Pass a duplicate of
 // the pinned directory fd to an isolated helper; never pass its pathname.
 // Missing Python or dir_fd support is an export failure, not a path fallback.
 const SCRIPT = `
@@ -46,7 +46,15 @@ elif op == 'publish':
     s = entry(name)
     if not stat.S_ISREG(s.st_mode) or identity(s) != expected:
         sys.exit(11)
-    os.rename(name, target, src_dir_fd=3, dst_dir_fd=3)
+    if overwrite == '1':
+        os.rename(name, target, src_dir_fd=3, dst_dir_fd=3)
+    else:
+        import ctypes, errno
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename_exclusive, flag = ((libc.renameatx_np, 4) if sys.platform == 'darwin'
+                                  else (libc.renameat2, 1))
+        if rename_exclusive(3, os.fsencode(name), 3, os.fsencode(target), flag) != 0:
+            sys.exit(12 if ctypes.get_errno() == errno.EEXIST else 11)
     if identity(entry(target)) != expected:
         sys.exit(11)
 else:
@@ -54,7 +62,7 @@ else:
 print(*identity(s))
 `;
 
-export async function darwinAt(
+export async function posixAt(
   directory: FileHandle,
   op: "directory" | "write" | "publish",
   name: string,
@@ -63,6 +71,7 @@ export async function darwinAt(
 ): Promise<{ dev: bigint; ino: bigint }> {
   return new Promise((resolve, reject) => {
     const child = spawn("/usr/bin/python3", ["-I", "-B", "-S", "-c", SCRIPT, op, name, ...args], {
+      env: {}, timeout: 30_000,
       stdio: ["pipe", "pipe", "ignore", directory.fd],
     });
     let result = "";
@@ -70,7 +79,7 @@ export async function darwinAt(
     child.stdout!.setEncoding("utf8").on("data", (part: string) => { result += part; });
     child.on("error", () => reject(userError("srv_export_chunk_failed")));
     child.on("close", (code) => {
-      if (process.env.LOG_LEVEL === "debug") console.debug("history-export:darwin-at", { op, code });
+      if (process.env.LOG_LEVEL === "debug") console.debug("history-export:posix-at", { op, code });
       const id = /^(\d+) (\d+)$/.exec(result.trim());
       if (code === 0 && !inputFailed && id) resolve({ dev: BigInt(id[1]!), ino: BigInt(id[2]!) });
       else reject(userError(code === 11 ? "srv_export_file_invalid" :

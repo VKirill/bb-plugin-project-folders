@@ -1117,7 +1117,8 @@ export default async function plugin(bb: BbPluginApi) {
     rootPaths: readonly string[],
     additionalPaths?: readonly AdditionalPathEntry[] | null,
   ): Folder | null => {
-    const own = sectionForMatches(foldersAt(hostId, envPath, projectId));
+    const atRoot = rootPaths.includes(canonicalPath(hostId, envPath));
+    const own = atRoot ? null : sectionForMatches(foldersAt(hostId, envPath, projectId));
     if (own) return own;
     for (const replaced of replacedAdditionalPaths(additionalPaths)) {
       if (rootPaths.includes(canonicalPath(hostId, replaced))) continue;
@@ -1126,6 +1127,7 @@ export default async function plugin(bb: BbPluginApi) {
       );
       if (fromAdditional) return fromAdditional;
     }
+    if (atRoot) return null;
     const main = worktreeMains.get(worktreeCacheKey(hostId, envPath))?.main;
     if (!main) return null;
     // A worktree of the project's own checkout stays at the project root.
@@ -2120,29 +2122,14 @@ export default async function plugin(bb: BbPluginApi) {
       : undefined;
     // A group has no folder: a chat filed there still works where it runs.
     const placed = isGroup(placedNode) ? undefined : placedNode;
-    const root = placed
-      ? null
-      : await target({
-          projectId: t.projectId,
-          folderId: null,
-          hostId: env.hostId,
-        }).catch((err) => {
-          const id = parseUserError(String(err))?.id;
-          if (
-            id === "srv_project_no_folder_device" ||
-            id === "srv_section_or_project_missing"
-          ) {
-            return null;
-          }
-          throw err;
-        });
-    const workspace = canonicalPath(env.hostId, env.path ?? "");
-    const atProject = root?.path === workspace;
-    const f =
-      placed ??
-      (atProject
-        ? root
-        : sectionForMatches(foldersAt(env.hostId, env.path ?? "", t.projectId)));
+    const ownRoots = placed ? [] : (await roots()).filter(
+      (r) => r.projectId === t.projectId && r.hostId === env.hostId,
+    );
+    const section = placed ? null : sectionForEnvironment(
+      env.hostId, env.path ?? "", t.projectId, ownRoots.map((r) => r.path), env.additionalPaths,
+    );
+    const f = placed ?? (section && bindFolder(section, env.hostId)) ??
+      ownRoots.find((r) => r.path === canonicalPath(env.hostId, env.path ?? ""));
     if (!f)
       throw userError("srv_chat_not_in_tree");
     return { t, f };
@@ -2157,29 +2144,12 @@ export default async function plugin(bb: BbPluginApi) {
     const env = await bb.sdk.environments.get({
       environmentId: t.environmentId,
     });
-    const workspace = canonicalPath(env.hostId, env.path ?? "");
-    const root = (await roots()).find(
+    const ownRoots = (await roots()).filter(
       (r) => r.projectId === t.projectId && r.hostId === env.hostId,
     );
-    if (root?.path === workspace) {
-      const fromAdditional = sectionForEnvironment(
-        env.hostId,
-        "",
-        t.projectId,
-        [root.path],
-        env.additionalPaths,
-      );
-      return fromAdditional?.id ?? null;
-    }
-    return (
-      sectionForEnvironment(
-        env.hostId,
-        env.path ?? "",
-        t.projectId,
-        root ? [root.path] : [],
-        env.additionalPaths,
-      )?.id ?? null
-    );
+    return sectionForEnvironment(
+      env.hostId, env.path ?? "", t.projectId, ownRoots.map((r) => r.path), env.additionalPaths,
+    )?.id ?? null;
   }
   const syncing = new Map<
     string,
@@ -2847,17 +2817,6 @@ export default async function plugin(bb: BbPluginApi) {
         const ownRoots = projectRoots.filter(
           (r) => r.projectId === e.projectId && r.hostId === e.hostId,
         );
-        if (ownRoots.some((r) => r.path === workspace)) {
-          const fromAdditional = sectionForEnvironment(
-            e.hostId,
-            "",
-            e.projectId,
-            ownRoots.map((r) => r.path),
-            e.additionalPaths,
-          );
-          if (fromAdditional) bindings[e.id] = fromAdditional.id;
-          continue;
-        }
         const bound = sectionForEnvironment(
           e.hostId,
           e.path ?? "",
@@ -2866,7 +2825,7 @@ export default async function plugin(bb: BbPluginApi) {
           e.additionalPaths,
         );
         if (bound) bindings[e.id] = bound.id;
-        else if (e.isWorktree && e.path && e.lifecycle?.phase !== "destroyed")
+        else if (!ownRoots.some((r) => r.path === workspace) && e.isWorktree && e.path && e.lifecycle?.phase !== "destroyed")
           worktreesToRead.push({ hostId: e.hostId, path: e.path });
       }
       // Export failures re-record themselves while they keep failing; drop stale
@@ -4235,18 +4194,15 @@ export default async function plugin(bb: BbPluginApi) {
           if (!nativeResult.exported) {
             throw userError("srv_export_waiting");
           }
+          historyExport.onExportDone(threadId, {
+            exportStartedAt,
+            deletedAt: result.deletedAt ?? null,
+            updatedAt: result.updatedAt ?? null,
+          });
         }
-        historyExport.onExportDone(threadId, {
-          exportStartedAt,
-          deletedAt: result.deletedAt ?? null,
-          updatedAt: result.updatedAt ?? null,
-        });
         changed();
       } catch (error) {
-        if (isNonExportableError(error)) {
-          historyExport.onExportDone(threadId);
-          return;
-        }
+        if (isNonExportableError(error) && !historyExport.shouldExportNative(threadId)) return;
         historyExport.onExportFailed(threadId, error);
         throw error;
       }
@@ -4585,21 +4541,9 @@ export default async function plugin(bb: BbPluginApi) {
           const allEnvs = await listAll((p) => bb.sdk.environments.list(p));
           const cliBindings: Record<string, string> = {};
           for (const e of allEnvs) {
-            const workspace = canonicalPath(e.hostId, e.path ?? "");
             const ownRoots = allRoots.filter(
               (r) => r.projectId === e.projectId && r.hostId === e.hostId,
             );
-            if (ownRoots.some((r) => r.path === workspace)) {
-              const fromAdditional = sectionForEnvironment(
-                e.hostId,
-                "",
-                e.projectId,
-                ownRoots.map((r) => r.path),
-                e.additionalPaths,
-              );
-              if (fromAdditional) cliBindings[e.id] = fromAdditional.id;
-              continue;
-            }
             const bound = sectionForEnvironment(
               e.hostId,
               e.path ?? "",

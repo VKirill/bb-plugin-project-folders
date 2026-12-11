@@ -22,7 +22,7 @@ export interface HistoryExportModule {
     directory: string;
     rootDirectory: string;
   }): Promise<ExportNativeThreadFileResult>;
-  onExportDone(threadId: string, meta?: DeleteFinalizeExportMeta): void;
+  onExportDone(threadId: string, meta: DeleteFinalizeExportMeta): void;
   onExportFailed(threadId: string, error: unknown): void;
   resetFinalize(threadId: string): void;
   clearCompletedFinalize(threadId: string): void;

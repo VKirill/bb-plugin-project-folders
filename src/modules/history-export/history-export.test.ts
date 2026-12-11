@@ -21,7 +21,7 @@ import {
   DELETE_FINALIZE_MAX_WAIT_MS,
   decideDeleteFinalize,
 } from "./models/finalize-policy";
-import { darwinAt } from "./host/darwin-directory";
+import { posixAt } from "./host/posix-directory";
 import { writeFileChunk } from "./host/write-file-chunk";
 import { createDeleteFinalizeHandler } from "./server/handlers/delete-finalize";
 import { createDeleteFinalizeStore } from "./server/repositories/finalize-store";
@@ -191,8 +191,8 @@ describe("writeFileChunk path & symlink safety", () => {
     try {
       await rename(dir, moved);
       const args = ["chat.bb-thread", "0"];
-      const id = await darwinAt(pin, "write", "part.tmp", args, Buffer.from("archive"));
-      await darwinAt(pin, "publish", "part.tmp", [...args, String(id.dev), String(id.ino)]);
+      const id = await posixAt(pin, "write", "part.tmp", args, Buffer.from("archive"));
+      await posixAt(pin, "publish", "part.tmp", [...args, String(id.dev), String(id.ino)]);
       expect(await readFile(path.join(moved, "chat.bb-thread"), "utf8")).toBe("archive");
       await expect(lstat(dir)).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
@@ -211,7 +211,26 @@ describe("writeFileChunk path & symlink safety", () => {
     expect(await readFile(temp, "utf8")).toBe("retain");
   });
 
-  it("expires an interrupted upload without removing a replacement file", async () => {
+  it("publishes only one of two uploads competing for a new name", async () => {
+    const directory = await makeTempDir("pf-export-publish-");
+    const input = {
+      rootDirectory: directory, directory, fileName: "chat.bb-thread",
+      chunkIndex: 0, dataBase64: "", final: false, overwriteSameName: false,
+    };
+    const uploads = ["upload_race_a", "upload_race_b"];
+    await Promise.all(uploads.map(uploadId => writeFileChunk({
+      ...input, uploadId, dataBase64: Buffer.from(uploadId).toString("base64"),
+    })));
+    const results = await Promise.allSettled(uploads.map(uploadId =>
+      writeFileChunk({ ...input, uploadId, chunkIndex: 1, final: true })));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(await readFile(path.join(directory, input.fileName), "utf8"))
+      .toBe(uploads[results.findIndex(result => result.status === "fulfilled")]);
+    expect(String((results.find(result => result.status === "rejected") as PromiseRejectedResult).reason))
+      .toContain("srv_export_target_occupied");
+  }, 30_000);
+
+  it.each(["expiry", "abort"])("leaves a replacement file intact on %s", async (reason) => {
     const directory = await makeTempDir("pf-export-expiry-");
     const input = {
       rootDirectory: directory, directory, fileName: "chat.bb-thread", uploadId: "upload_expiry",
@@ -221,7 +240,11 @@ describe("writeFileChunk path & symlink safety", () => {
     const first = await writeFileChunk(input);
     await rename(first.path, path.join(directory, "retained-part"));
     await writeFile(first.path, "retain");
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    if (reason === "abort") {
+      await expect(writeFileChunk({ ...input, chunkIndex: 2 })).rejects.toThrow(/srv_export_file_invalid/);
+    } else {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    }
     await expect(writeFileChunk({ ...input, chunkIndex: 1, final: true })).rejects.toThrow(/srv_export_file_invalid/);
     expect(await readFile(first.path, "utf8")).toBe("retain");
   });
@@ -510,6 +533,36 @@ describe("server delete_finalize and archive queue durability", () => {
       },
     };
   }
+
+  it("requires a confirmed archive in the replaced section, without a manual placement", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const section = path.join(ctx.rootDir, "section");
+      await mkdir(section);
+      ctx.h.bb.storage.database().prepare(
+        "INSERT INTO folders (id,projectId,hostId,name,path,sort) VALUES ('section','p1','h1','Section',?,0)",
+      ).run(section);
+      let replaced: string | null = null;
+      ctx.h.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1", projectId: "p1", hostId: "h1", path: path.join(ctx.rootDir, "warm"),
+        additionalPaths: replaced ? [{ path: "checkout", replaces: replaced }] : [],
+      }));
+      const hook = ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      const ask = () => hook({ threadId: "t1", projectId: "p1" });
+      expect(await ask()).toEqual({ action: "wait" });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(ctx.h.bb.storage.database().prepare("SELECT doneAt FROM delete_finalize_state WHERE threadId='t1'").get())
+        .toMatchObject({ doneAt: null });
+      replaced = section;
+      await vi.advanceTimersByTimeAsync(65_000);
+      await vi.waitFor(async () => expect(await ask()).toEqual({ action: "proceed" }), { timeout: 15_000 });
+      expect(await readFile(path.join(section, ".bb", "chats", "t1", "t1.bb-thread")))
+        .toEqual(Buffer.from([7, 8, 9]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  }, 30_000);
 
   it("never resolves delete_finalize on transient environment/host errors and re-exports on repeated deletion after restore", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });

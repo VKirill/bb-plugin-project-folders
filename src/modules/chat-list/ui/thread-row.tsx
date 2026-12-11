@@ -321,6 +321,7 @@ export function ThreadRow({
         ) : (
           <a
             href={"#" + thread.id}
+            draggable={false}
             data-sidebar-thread-shortcut-target=""
             data-sidebar-thread-id={thread.id}
             aria-keyshortcuts={shortcut?.ariaKeyshortcuts}
