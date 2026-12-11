@@ -2,7 +2,7 @@
 export type AgentContextInput = {
   thread: { id: string; parentThreadId: string | null };
   project: { kind: "standard" | "personal" };
-  environment: { path: string | null };
+  environment: { path: string | null } | null;
   origin?: { kind: "fork" | null; pluginId: string | null } | null;
 };
 

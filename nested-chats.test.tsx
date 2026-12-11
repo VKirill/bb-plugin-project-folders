@@ -283,7 +283,7 @@ it("collapses a branch with a real click, summarises what it hides, and expands 
   fireEvent.click(toggle(view, "a"));
   expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "a2x", "b", "c"]);
   expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b"]);
-  expect(view.inspection.sidebarActionCalls).toEqual([]);
+  expect(view.inspection.navigateCalls).toEqual([]);
 });
 
 it("marks only a folded branch's link for the width switch, and only for what it hides", async () => {
@@ -304,16 +304,18 @@ it("opens exactly the chat whose title is clicked, never the branch parent", asy
   fireEvent.click(view.getByText("a1x"));
   fireEvent.click(view.getByText("a"));
   expect(
-    view.inspection.sidebarActionCalls.map((c) => [c.method, c.threadId]),
+    view.inspection.navigateCalls
+      .filter((c) => c.method === "toThread")
+      .map((c) => [c.method, c.threadId]),
   ).toEqual([
-    ["open", "a1x"],
-    ["open", "a"],
+    ["toThread", "a1x"],
+    ["toThread", "a"],
   ]);
   // A collapsed parent's own title still opens that parent.
   fireEvent.click(toggle(view, "b"));
   fireEvent.click(view.getByText("b"));
-  expect(view.inspection.sidebarActionCalls.at(-1)).toMatchObject({
-    method: "open",
+  expect(view.inspection.navigateCalls.at(-1)).toMatchObject({
+    method: "toThread",
     threadId: "b",
   });
 });

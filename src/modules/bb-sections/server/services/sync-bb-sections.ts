@@ -27,7 +27,7 @@ export interface BbSectionSdkLike {
     list: (args: {
       archived?: boolean;
       sectionId?: string;
-      limit?: number;
+      limit: number;
       offset?: number;
     }) => Promise<NativeBbThread[]>;
     update?: (args: {

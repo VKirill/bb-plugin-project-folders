@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useRpc,
   useRealtime,
-  type PluginThreadHeaderActionProps,
+  type ExperimentalThreadHeaderRowProps,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 
@@ -21,7 +21,7 @@ function paintedText(section: SectionLabel, compact: boolean): string {
 // project label is decorated; no extra control or workspace mutation is added.
 export function ThreadSectionLabel({
   threadId,
-}: PluginThreadHeaderActionProps) {
+}: ExperimentalThreadHeaderRowProps) {
   const marker = useRef<HTMLSpanElement>(null);
   const rpc = useRpc<typeof rpcContract>();
   const [section, setSection] = useState<SectionLabel | null>(null);

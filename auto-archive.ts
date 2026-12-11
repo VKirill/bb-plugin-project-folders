@@ -48,9 +48,9 @@ export interface AutoArchiveThread {
 
 export interface AutoArchiveSdkSubset {
   threads: {
-    list: (args?: {
+    list: (args: {
       archived?: boolean;
-      limit?: number;
+      limit: number;
       offset?: number;
     }) => Promise<AutoArchiveThread[]>;
     archive: (args: { threadId: string }) => Promise<unknown>;

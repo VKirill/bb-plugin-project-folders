@@ -682,7 +682,7 @@ it("lists the plugin settings sections in the tree sidebar and opens them", asyn
   expect(hostingNav.indexOf("Section archive") + 1).toBe(hostingNav.indexOf("Git hosting services"));
   const firstHosting = view.baseElement.querySelector("fieldset")!;
   fireEvent.click(within(firstHosting).getByRole("button", { name: "Choose icon" }));
-  for (const name of ["Github", "Gitlab", "Bitbucket", "Gitea", "FolderCode"])
+  for (const name of ["Github", "Gitlab", "Bitbucket", "Gitea", "FolderGit"])
     expect(within(firstHosting).getByRole("button", { name })).toBeTruthy();
   expect(within(firstHosting).queryByLabelText("Upload an SVG or PNG icon")).toBeNull();
   fireEvent.click(within(firstHosting).getByRole("radio", { name: "Upload your own" }));
@@ -1045,6 +1045,7 @@ it("marks unread section chats read from the Panel Actions menu", async () => {
     { subPath: "" },
     {
       sidebarThreads: { threads: [unread], projects: [] },
+      sdk: { threads: { markRead: async () => ({}) as never } },
       rpc: {
         ...rpc,
         list: () => ({
@@ -1064,11 +1065,14 @@ it("marks unread section chats read from the Panel Actions menu", async () => {
   });
   fireEvent.click(await view.findByRole("menuitem", { name: "Mark all as read" }));
   await waitFor(() => {
-    const reads = view.inspection.sidebarActionCalls.filter(
-      (call) => call.method === "setRead",
+    const reads = view.inspection.sdkCalls.filter(
+      (call) => call.method === "threads.markRead",
     );
     expect(reads).toEqual([
-      expect.objectContaining({ method: "setRead", threadId: "t1", read: true }),
+      expect.objectContaining({
+        method: "threads.markRead",
+        args: [{ threadId: "t1" }],
+      }),
     ]);
   });
   view.lifecycle.unmount();

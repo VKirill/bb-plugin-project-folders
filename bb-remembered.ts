@@ -7,14 +7,14 @@ import {
 
 /**
  * BB's remembered execution defaults: one row per project in BB's own
- * database. A chat created without an explicit provider — `bb thread spawn`
- * without `--provider`, a new chat outside a section — starts from this row.
+ * database. A chat created without an explicit provider â€” `bb thread spawn`
+ * without `--provider`, a new chat outside a section â€” starts from this row.
  *
  * The Plugin SDK can read the row (`projects.defaultExecutionOptions`) but
  * not write it, and the plugin never opens BB's database. BB writes the row
  * itself when a chat is created in its composer with explicit picks, so the
  * composer chip and the section action pass the pinned execution to the
- * composer (`experimental_setSelection`) and BB remembers it from there.
+ * composer (`setSelection`) and BB remembers it from there.
  *
  * Only the project's own level is compared here: BB keeps one row per
  * project, and a chat started without a section lands in the project root.

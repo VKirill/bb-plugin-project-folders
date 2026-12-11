@@ -48,7 +48,8 @@ it("removes a hosting entry only from the saved list", async () => {
 it("renders a safe fallback for a saved icon that is not in the catalog", () => {
   const view = render(<RepoLink folder={{ id: "f1", projectId: "p1", hostId: "h1", parentId: null,
     name: "Project", path: "/work", repoUrl: "https://github.com/acme/demo", repoProvider: "github", repoIcon: "constructor" }} />);
-  expect(view.getByRole("link", { name: "Open GitHub repository" }).querySelector("svg")).not.toBeNull();
+  const link = view.getByRole("link", { name: "Open GitHub repository" });
+  expect(link.querySelector('[data-icon="Github"], svg')).not.toBeNull();
 });
 
 it("selects and saves a built-in icon, uploads an SVG, and renders the saved icon on the project link", async () => {

@@ -1,5 +1,60 @@
-import type { ComponentType } from "react";
-import type { IconSvgElement } from "@hugeicons/react";
+export const CORE_ICON_NAMES = [
+  "AlertCircle",
+  "AlertTriangle",
+  "Archive",
+  "Bot",
+  "Bug",
+  "Check",
+  "ChevronDown",
+  "ChevronLeft",
+  "ChevronRight",
+  "Circle",
+  "CircleCheck",
+  "CircleQuestion",
+  "CircleX",
+  "ClosePluginPane",
+  "CloseThreadPane",
+  "Code",
+  "ComputerTerminal01",
+  "Copy",
+  "Download",
+  "Edit",
+  "Filter",
+  "FilterHorizontal",
+  "Folder",
+  "FolderExport",
+  "FolderGit",
+  "FolderPlus",
+  "FolderSync",
+  "FolderUnknown",
+  "Folder02",
+  "Home",
+  "Info",
+  "ListTodo",
+  "Loading",
+  "MessageQuestion",
+  "MessageCirclePlus",
+  "MessageSquarePlus",
+  "MessageSquare",
+  "MoreHorizontal",
+  "PanelLeft",
+  "Search",
+  "SectionAdd",
+  "SectionMove",
+  "Settings",
+  "SlidersHorizontal",
+  "Spinner",
+  "Target",
+  "Terminal",
+  "Toolbox",
+  "ToolCase",
+  "Trash2",
+  "Unavailable",
+  "UserRoundPlus",
+  "Workflow",
+  "X",
+  "Zap",
+] as const;
 
 export const EXTENDED_ICON_NAMES = [
   "AiBrain01",
@@ -9,6 +64,7 @@ export const EXTENDED_ICON_NAMES = [
   "AppWindow",
   "ArchiveRestore",
   "ArrowDown",
+  "ArrowLeft",
   "ArrowRight",
   "ArrowReloadHorizontal",
   "ArrowUp",
@@ -26,15 +82,24 @@ export const EXTENDED_ICON_NAMES = [
   "ChevronUp",
   "ChevronsDown",
   "ChevronsUp",
+  "ChildThread",
   "CircleArrowShrink",
   "Clean",
   "Clock",
+  "ClockArrowUp",
+  "ClockArrowDown",
   "Cloud",
   "CloudOff",
+  "ComputerCloud",
   "Coffee",
   "Columns2",
   "CornerDownLeft",
   "CornerDownRight",
+  "DiffAdded",
+  "DiffConflict",
+  "DiffModified",
+  "DiffRemoved",
+  "DiffRenamed",
   "Discord",
   "DiscordLogo",
   "DateTime",
@@ -56,6 +121,7 @@ export const EXTENDED_ICON_NAMES = [
   "FolderOpen",
   "FolderEdit",
   "FolderMinus",
+  "FolderSearch",
   "Fork",
   "GitBranch",
   "GitMerge",
@@ -65,18 +131,25 @@ export const EXTENDED_ICON_NAMES = [
   "GitPullRequestDraft",
   "Globe",
   "GridView",
+  "Keyboard",
   "Laptop",
   "Layers",
+  "LayoutList",
   "Limitation",
+  "Link",
+  "ListEnd",
   "ListView",
   "Lock",
   "Mail",
   "MailOpen",
   "Maximize2",
+  "Megaphone02",
   "Mic",
+  "Minus",
   "Minimize2",
   "MoveTo",
   "NewTab",
+  "News01",
   "PackageReceive",
   "Palette",
   "PanelBottom",
@@ -97,6 +170,11 @@ export const EXTENDED_ICON_NAMES = [
   "SideChat",
   "Smartphone",
   "Sort",
+  "SortingAZ02",
+  "SortingZA01",
+  "SortingOneNine",
+  "SortingNineOne",
+  "Space",
   "Square",
   "SquareUnlock02",
   "Star",
@@ -107,54 +185,5 @@ export const EXTENDED_ICON_NAMES = [
   "ZoomOut",
 ] as const;
 
+export type CoreIconName = (typeof CORE_ICON_NAMES)[number];
 export type ExtendedIconName = (typeof EXTENDED_ICON_NAMES)[number];
-
-export type ExtendedIconMap = Readonly<
-  Record<ExtendedIconName, IconSvgElement>
->;
-
-let extendedIcons: ExtendedIconMap | null = null;
-const listeners = new Set<() => void>();
-
-export function registerExtendedIcons(map: ExtendedIconMap): void {
-  if (extendedIcons === map) return;
-  extendedIcons = map;
-  for (const listener of listeners) listener();
-}
-
-export function getExtendedIcons(): ExtendedIconMap | null {
-  return extendedIcons;
-}
-
-export function subscribeExtendedIcons(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-interface AppIconDefinition {
-  component: ComponentType<{ className?: string }>;
-  key: string;
-}
-
-let appIcons: ReadonlyMap<string, AppIconDefinition> = new Map();
-const appIconListeners = new Set<() => void>();
-
-export function setAppIcons(
-  next: ReadonlyMap<string, AppIconDefinition>,
-): void {
-  appIcons = next;
-  for (const listener of appIconListeners) listener();
-}
-
-export function getAppIcon(name: string): AppIconDefinition | undefined {
-  return appIcons.get(name);
-}
-
-export function subscribeAppIcons(listener: () => void): () => void {
-  appIconListeners.add(listener);
-  return () => {
-    appIconListeners.delete(listener);
-  };
-}

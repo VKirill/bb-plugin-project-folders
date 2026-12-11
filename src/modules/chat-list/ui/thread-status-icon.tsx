@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { useRpc } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcKeyedQuery } from "@get-bb/plugin-sdk/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
 import { statusForIndicator, statusLabels } from "../../../../thread-status";
-import type { threadContextUsageRpc } from "../context-usage-contract";
-import { contextUsagePercent, type ThreadContextUsage } from "../models/context-usage";
+import { threadContextUsageRpc } from "../context-usage-contract";
+import {
+  contextUsagePercent,
+  type ThreadContextUsage,
+} from "../models/context-usage";
 import {
   statusForIcon,
   type StatusIconBranch,
@@ -55,51 +57,19 @@ export function ThreadStatusIcon({
   ownStatus: ThreadStatus;
   branch?: StatusIconBranch;
 }) {
-  const rpc = useRpc<typeof threadContextUsageRpc>();
-  const rpcRef = useRef(rpc);
-  rpcRef.current = rpc;
-  const [usage, setUsage] = useState<ThreadContextUsage | null>(null);
   const status = statusForIcon(ownStatus, branch);
   // Only attach usage to a status that represents this same chat.
   const showOwnUsage =
     status === ownStatus && status !== "inactive" && status !== "unread";
 
-  useEffect(() => {
-    let active = true;
-    let pending = false;
+  const query = experimental_useRpcKeyedQuery({
+    contract: threadContextUsageRpc,
+    method: "thread_context_usage_many",
+    keys: [thread.id],
+    enabled: showOwnUsage,
+  });
 
-    if (!showOwnUsage) {
-      setUsage(null);
-      return () => {
-        active = false;
-      };
-    }
-
-    const refresh = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const result = await rpcRef.current.call("thread_context_usage", {
-          threadId: thread.id,
-        });
-        if (active) setUsage(result.usage);
-      } catch {
-        // Keep the latest value if a background refresh briefly fails.
-      } finally {
-        pending = false;
-      }
-    };
-
-    void refresh();
-    if (status !== "working") return () => void (active = false);
-
-    const timer = window.setInterval(() => void refresh(), 3000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [showOwnUsage, status, thread.id]);
-
+  const usage = showOwnUsage ? (query.data?.[thread.id] ?? null) : null;
   const percent = usage ? contextUsagePercent(usage) : null;
   const statusLabel =
     status === "inactive"

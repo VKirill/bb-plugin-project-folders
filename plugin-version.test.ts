@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -26,5 +32,14 @@ describe("the plugin version the server bundle reads", () => {
   });
   it("never throws when neither file is there", () => {
     expect(readPluginVersion(bundle({}))).toBe("unknown");
+  });
+});
+
+describe("the BB versions the plugin installs on", () => {
+  it("requires BB 0.51.0 and its plugin SDK 0.6.216", () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+    ) as { engines: { bb: string; bbPluginSdk: string } };
+    expect(pkg.engines).toEqual({ bb: ">=0.51.0", bbPluginSdk: ">=0.6.216" });
   });
 });

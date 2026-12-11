@@ -1,125 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import {
-  AiBrain01Icon,
-  Airplane01Icon,
-  Analytics01Icon,
-  ApiIcon,
-  Archive03Icon,
-  Award01Icon,
-  Baby01Icon,
-  BeakerIcon,
-  Book02Icon,
-  BookOpen01Icon,
-  Bookmark01Icon,
-  BotIcon,
-  Briefcase01Icon,
-  BubbleChatIcon,
-  Bug01Icon,
-  Building03Icon,
-  Calendar03Icon,
-  Camera01Icon,
-  Car01Icon,
-  ChartColumnIcon,
-  ChartLineData01Icon,
-  CheckListIcon,
-  ChipIcon,
-  Clock01Icon,
-  CloudIcon,
-  Coffee01Icon,
-  Coins01Icon,
-  ComputerTerminal01Icon,
-  CreditCardIcon,
-  Crown02Icon,
-  CubeIcon,
-  DashboardSquare01Icon,
-  DatabaseIcon,
-  Diamond01Icon,
-  Dollar01Icon,
-  Dumbbell01Icon,
-  Edit02Icon,
-  FavouriteIcon,
-  File01Icon,
-  Fire02Icon,
-  Flag02Icon,
-  Folder01Icon,
-  Folder02Icon,
-  FolderCloudIcon,
-  FolderCodeIcon,
-  FolderFavouriteIcon,
-  FolderIcon,
-  FolderLibraryIcon,
-  FolderLockedIcon,
-  FolderOpenIcon,
-  GameController01Icon,
-  GitBranchIcon,
-  Globe02Icon,
-  HealthIcon,
-  Home01Icon,
-  Hospital01Icon,
-  Idea01Icon,
-  Image01Icon,
-  InboxIcon,
-  InstagramIcon,
-  Invoice01Icon,
-  JusticeScale01Icon,
-  KanbanIcon,
-  Key01Icon,
-  LanguageSquareIcon,
-  Layers01Icon,
-  Leaf01Icon,
-  Link01Icon,
-  LockIcon,
-  MagicWand01Icon,
-  Mail01Icon,
-  MapsLocation01Icon,
-  Megaphone01Icon,
-  Message01Icon,
-  Mic01Icon,
-  Money01Icon,
-  Moon02Icon,
-  Mortarboard01Icon,
-  MusicNote01Icon,
-  News01Icon,
-  Note01Icon,
-  Package01Icon,
-  PaintBoardIcon,
-  PenTool01Icon,
-  PieChartIcon,
-  PinIcon,
-  Pizza01Icon,
-  Plant01Icon,
-  Presentation01Icon,
-  PuzzleIcon,
-  Robot01Icon,
-  Rocket01Icon,
-  School01Icon,
-  Search01Icon,
-  ServerStack01Icon,
-  Settings01Icon,
-  Shield01Icon,
-  ShoppingCart01Icon,
-  SmartPhone01Icon,
-  SourceCodeIcon,
-  SparklesIcon,
-  StarIcon,
-  StethoscopeIcon,
-  Store01Icon,
-  Sun03Icon,
-  Tag01Icon,
-  Target02Icon,
-  Task01Icon,
-  TelegramIcon,
-  TestTube01Icon,
-  Tree01Icon,
-  UserGroupIcon,
-  UserIcon,
-  Video01Icon,
-  Wallet01Icon,
-  Wrench01Icon,
-  YoutubeIcon,
-  ZapIcon,
-} from "@hugeicons/core-free-icons";
+import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
 import {
   COLOR_TOKENS,
@@ -129,172 +9,162 @@ import {
   type Fill,
   type Style,
 } from "../../../../preferences";
-import { gitProviderIcons } from "../../repo-hosting/ui/icons";
+import { pfDebug } from "../../../shared/ui/debug-log";
+import {
+  CustomGitProviderIcon,
+  GIT_PROVIDER_ICON_NAMES,
+  isCustomGitProviderIcon,
+} from "../../repo-hosting/ui/icons";
 
+/**
+ * Icon groups verified against BB's host icon set (`experimental_Icon`) plus
+ * the inline git hosting marks (`Gitlab`, `Bitbucket`, `Gitea`).
+ */
 export const ICON_GROUPS: {
   label: Parameters<typeof t>[0];
-  icons: Record<string, IconSvgElement>;
+  icons: readonly string[];
 }[] = [
   {
     label: "Папки",
-    icons: {
-      Folder: FolderIcon,
-      Folder01: Folder01Icon,
-      Folder02: Folder02Icon,
-      FolderOpen: FolderOpenIcon,
-      FolderLibrary: FolderLibraryIcon,
-      FolderFavourite: FolderFavouriteIcon,
-      FolderCode: FolderCodeIcon,
-      FolderCloud: FolderCloudIcon,
-      FolderLocked: FolderLockedIcon,
-      Layers: Layers01Icon,
-      Archive: Archive03Icon,
-      Inbox: InboxIcon,
-    },
+    icons: [
+      "Folder",
+      "Folder02",
+      "FolderOpen",
+      "FolderGit",
+      "FolderEdit",
+      "FolderPlus",
+      "FolderSync",
+      "FolderExport",
+      "FolderSearch",
+      "Layers",
+      "Archive",
+    ],
   },
   {
     label: "Работа",
-    icons: {
-      Briefcase: Briefcase01Icon,
-      Building: Building03Icon,
-      Home: Home01Icon,
-      Store: Store01Icon,
-      Target: Target02Icon,
-      Rocket: Rocket01Icon,
-      Flag: Flag02Icon,
-      Award: Award01Icon,
-      Idea: Idea01Icon,
-      Task: Task01Icon,
-      CheckList: CheckListIcon,
-      Kanban: KanbanIcon,
-      Dashboard: DashboardSquare01Icon,
-      Calendar: Calendar03Icon,
-      Clock: Clock01Icon,
-      Presentation: Presentation01Icon,
-    },
+    icons: [
+      "Home",
+      "Target",
+      "ListTodo",
+      "Calendar",
+      "Clock",
+      "TimeSchedule",
+      "GridView",
+      "ListView",
+      "LayoutList",
+      "Workflow",
+    ],
   },
   {
     label: "Разработка",
-    icons: {
-      Code: SourceCodeIcon,
-      Terminal: ComputerTerminal01Icon,
-      Database: DatabaseIcon,
-      Server: ServerStack01Icon,
-      Cloud: CloudIcon,
-      GitBranch: GitBranchIcon,
-      ...gitProviderIcons,
-      Bug: Bug01Icon,
-      Api: ApiIcon,
-      Puzzle: PuzzleIcon,
-      Cube: CubeIcon,
-      Package: Package01Icon,
-      Settings: Settings01Icon,
-      Wrench: Wrench01Icon,
-      Chip: ChipIcon,
-      Phone: SmartPhone01Icon,
-      Globe: Globe02Icon,
-      Link: Link01Icon,
-      Shield: Shield01Icon,
-      Lock: LockIcon,
-      Key: Key01Icon,
-    },
+    icons: [
+      "Code",
+      "Terminal",
+      "Cloud",
+      "ComputerCloud",
+      "Laptop",
+      "Smartphone",
+      "GitBranch",
+      "GitMerge",
+      "GitPullRequest",
+      "Fork",
+      ...GIT_PROVIDER_ICON_NAMES,
+      "Bug",
+      "Puzzle",
+      "Settings",
+      "SlidersHorizontal",
+      "Toolbox",
+      "ToolCase",
+      "Globe",
+      "Link",
+      "SecurityCheck",
+      "Lock",
+      "Plug02",
+      "ElectricPlugs",
+      "Browser",
+    ],
   },
   {
     label: "ИИ и контент",
-    icons: {
-      AiBrain: AiBrain01Icon,
-      Bot: BotIcon,
-      Robot: Robot01Icon,
-      Sparkles: SparklesIcon,
-      MagicWand: MagicWand01Icon,
-      Pen: PenTool01Icon,
-      Edit: Edit02Icon,
-      Note: Note01Icon,
-      File: File01Icon,
-      Book: Book02Icon,
-      BookOpen: BookOpen01Icon,
-      News: News01Icon,
-      Image: Image01Icon,
-      Camera: Camera01Icon,
-      Video: Video01Icon,
-      Music: MusicNote01Icon,
-      Mic: Mic01Icon,
-      Palette: PaintBoardIcon,
-      Language: LanguageSquareIcon,
-    },
+    icons: [
+      "AiBrain01",
+      "AiBrowser",
+      "AiContentGenerator01",
+      "Brain",
+      "Bot",
+      "Edit",
+      "EditFile",
+      "File",
+      "FileText",
+      "FileDiff",
+      "Explore",
+      "News01",
+      "Mic",
+      "Palette",
+      "Paperclip",
+      "TextWrap",
+    ],
   },
   {
     label: "Общение и маркетинг",
-    icons: {
-      Megaphone: Megaphone01Icon,
-      Mail: Mail01Icon,
-      Chat: BubbleChatIcon,
-      Message: Message01Icon,
-      Telegram: TelegramIcon,
-      Youtube: YoutubeIcon,
-      Instagram: InstagramIcon,
-      Users: UserGroupIcon,
-      User: UserIcon,
-      Search: Search01Icon,
-      ChartLine: ChartLineData01Icon,
-      ChartColumn: ChartColumnIcon,
-      PieChart: PieChartIcon,
-      Analytics: Analytics01Icon,
-    },
-  },
-  {
-    label: "Финансы",
-    icons: {
-      Money: Money01Icon,
-      Wallet: Wallet01Icon,
-      CreditCard: CreditCardIcon,
-      Cart: ShoppingCart01Icon,
-      Invoice: Invoice01Icon,
-      Coins: Coins01Icon,
-      Dollar: Dollar01Icon,
-      Diamond: Diamond01Icon,
-      Crown: Crown02Icon,
-    },
+    icons: [
+      "Megaphone02",
+      "Mail",
+      "MailOpen",
+      "MessageSquare",
+      "MessageQuestion",
+      "SideChat",
+      "Discord",
+      "UserRound",
+      "Search",
+      "ChartColumn",
+      "BellDot",
+      "Sent",
+    ],
   },
   {
     label: "Жизнь и хобби",
-    icons: {
-      School: School01Icon,
-      Mortarboard: Mortarboard01Icon,
-      Beaker: BeakerIcon,
-      TestTube: TestTube01Icon,
-      Leaf: Leaf01Icon,
-      Tree: Tree01Icon,
-      Plant: Plant01Icon,
-      Heart: FavouriteIcon,
-      Star: StarIcon,
-      Fire: Fire02Icon,
-      Zap: ZapIcon,
-      Sun: Sun03Icon,
-      Moon: Moon02Icon,
-      Coffee: Coffee01Icon,
-      Pizza: Pizza01Icon,
-      Game: GameController01Icon,
-      Plane: Airplane01Icon,
-      Car: Car01Icon,
-      Map: MapsLocation01Icon,
-      Health: HealthIcon,
-      Dumbbell: Dumbbell01Icon,
-      Hospital: Hospital01Icon,
-      Stethoscope: StethoscopeIcon,
-      Legal: JusticeScale01Icon,
-      Baby: Baby01Icon,
-      Tag: Tag01Icon,
-      Bookmark: Bookmark01Icon,
-      Pin: PinIcon,
-    },
+    icons: [
+      "Beaker",
+      "Star",
+      "Zap",
+      "Coffee",
+      "Pin",
+      "Clean",
+      "Eye",
+      "Repeat",
+    ],
   },
 ];
-const ICONS: Record<string, IconSvgElement> = Object.assign(
-  {},
-  ...ICON_GROUPS.map((g) => g.icons),
+
+const PICKER_ICON_SET: ReadonlySet<string> = new Set(
+  ICON_GROUPS.flatMap((group) => group.icons),
 );
-export const folderIcon = (name: string) => Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
+
+/** Legacy stored icon names that map cleanly onto a current host icon name. */
+const LEGACY_PICKER_ALIASES: Readonly<Record<string, string>> = {
+  Folder01: "Folder",
+  CheckList: "ListTodo",
+  Phone: "Smartphone",
+  AiBrain: "AiBrain01",
+  News: "News01",
+  Megaphone: "Megaphone02",
+  Chat: "MessageSquare",
+  User: "UserRound",
+  Book: "Explore",
+  Shield: "SecurityCheck",
+  TestTube: "Beaker",
+};
+
+/** Returns the resolved icon name when `name` is in the picker catalog (or a known alias). */
+export const folderIcon = (name: string): string | undefined => {
+  if (PICKER_ICON_SET.has(name)) return name;
+  if (Object.hasOwn(LEGACY_PICKER_ALIASES, name)) {
+    return LEGACY_PICKER_ALIASES[name];
+  }
+  return undefined;
+};
+
 const EMOJIS = [
   "📁",
   "📂",
@@ -349,6 +219,7 @@ const EMOJIS = [
   "📦",
   "🏷️",
 ];
+
 /** The first user-perceived character, when it is an emoji. */
 export function firstEmoji(text: string): string | null {
   const trimmed = text.trim();
@@ -367,20 +238,36 @@ export function firstEmoji(text: string): string | null {
     : null;
 }
 
+function PickerGlyphIcon({
+  name,
+  fallback = "Folder",
+}: {
+  name: string;
+  fallback?: string;
+}) {
+  if (isCustomGitProviderIcon(name)) {
+    return <CustomGitProviderIcon name={name} />;
+  }
+  return <Icon name={name} fallback={fallback} />;
+}
+
 export function Glyph({
   icon,
   color,
   fill = "none",
   className,
+  fallback = "Folder",
 }: {
   icon: string;
   color?: string;
   fill?: Fill;
   className?: string;
+  fallback?: string;
 }) {
   const css = colorCss(color);
   const style = (css ? { "--pf-c": css } : undefined) as
-    CSSProperties | undefined;
+    | CSSProperties
+    | undefined;
   const cls =
     "pf-glyph" +
     (fill === "badge" ? " pf-glyph-badge" : "") +
@@ -392,13 +279,19 @@ export function Glyph({
         <span className="pf-emoji">{icon.slice(6)}</span>
       </span>
     );
-  const svg = folderIcon(icon.slice(5)) ?? FolderIcon;
+  const rawName = icon.startsWith("icon:") ? icon.slice(5) : icon;
+  const isMachineIcon = rawName.startsWith("machine:");
+  const resolved = isMachineIcon ? rawName : folderIcon(rawName);
+  if (!resolved) {
+    pfDebug("icons", "fallback", { name: rawName });
+  }
   return (
     <span className={cls} style={style} aria-hidden="true">
-      <HugeiconsIcon icon={svg} strokeWidth={1.8} />
+      <PickerGlyphIcon name={resolved ?? rawName} fallback={fallback} />
     </span>
   );
 }
+
 /** Stripe and row fills decorate the whole heading row. */
 export function rowDecoration(style: { color?: string; fill: Fill }) {
   const css = colorCss(style.color);
@@ -432,7 +325,7 @@ export function IconPicker({
         onChange={(e) => setQuery(e.target.value)}
       />
       {ICON_GROUPS.map((group) => {
-        const names = Object.keys(group.icons).filter(
+        const names = group.icons.filter(
           (n) => !q || n.toLowerCase().includes(q),
         );
         if (!names.length) return null;
@@ -453,7 +346,7 @@ export function IconPicker({
                   }
                   onClick={() => onChange(`icon:${name}`)}
                 >
-                  <HugeiconsIcon icon={group.icons[name]!} strokeWidth={1.8} />
+                  <PickerGlyphIcon name={name} />
                 </button>
               ))}
             </div>

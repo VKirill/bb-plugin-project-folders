@@ -165,11 +165,16 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
     path: "/work",
     name: "Project",
   };
-  const contextUsage = vi.fn(({ threadId }: { threadId: string }) => ({
-    usage: threadId === "middle"
-      ? { usedTokens: 800, modelContextWindow: 1000, estimated: false }
-      : null,
-  }));
+  const contextUsage = vi.fn(({ keys }: { keys: string[] }) =>
+    Object.fromEntries(
+      keys.map((threadId) => [
+        threadId,
+        threadId === "middle"
+          ? { usedTokens: 800, modelContextWindow: 1000, estimated: false }
+          : null,
+      ]),
+    ),
+  );
   const mount = (...threads: PluginSidebarThread[]) =>
     renderSlot(
       app.threadLists[0]!,
@@ -177,7 +182,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
       {
         sidebarThreads: { threads, projects: [] },
         rpc: {
-          thread_context_usage: contextUsage,
+          thread_context_usage_many: contextUsage,
           list: () => ({
             roots: [root],
             folders: [],
@@ -284,7 +289,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   expect(waiting.getAttribute("data-status-icon")).toBe("waiting");
   expect(waiting.getAttribute("title")).toBe("Needs you");
   expect(waiting.querySelector(".pf-context-ring")).toBeNull();
-  expect(contextUsage).not.toHaveBeenCalledWith({ threadId: "middle" });
+  expect(contextUsage).not.toHaveBeenCalled();
   expect(middleLink.getAttribute("title")).not.toBe("Thread working");
   expect(within(middleLink).getByRole("img", { name: "Hidden nested chats: 1" })).toBeTruthy();
   expectNoPill(view);

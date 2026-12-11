@@ -10,7 +10,6 @@ import { createPortal } from "react-dom";
 import {
   experimental_useSidebarThreads,
   useComposer,
-  useComposerView,
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
@@ -37,11 +36,8 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import {
-  composerCanSetSelection,
-  onComposerSubmitted,
-} from "./composer-compat";
 import { errorText } from "./error-text";
+import { pfDebug } from "./src/shared/ui/debug-log";
 
 /** The class marking the span a replacement chip is portalled into. */
 export const NATIVE_SLOT_CLASS = "pf-native-project-slot";
@@ -162,10 +158,6 @@ export function ComposerProjectChip() {
   useLanguage();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
-  // BB before 0.43.3 cannot set the composer's pickers: the native project
-  // control stays BB's own and the environment picker's tree is the way in.
-  const selectable = composerCanSetSelection(composer);
-  const view = useComposerView();
   const marker = useRef<HTMLSpanElement>(null);
   const [slot, setSlot] = useState<{
     node: HTMLElement;
@@ -176,7 +168,7 @@ export function ComposerProjectChip() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const projectId =
-    view.scope.kind === "new-thread" ? view.scope.projectId : null;
+    composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const { projects } = experimental_useSidebarThreads();
   // A pick made here remounts this component (it applies a project), and a
   // pick made in the composer's own Section action happens elsewhere entirely,
@@ -193,12 +185,20 @@ export function ComposerProjectChip() {
   // Take over the chip, and hand it back exactly as it was on the way out.
   useEffect(() => {
     const anchor = marker.current;
-    if (!anchor || !selectable) return;
+    if (!anchor) return;
     let frame = 0;
+    let loggedMissing = false;
     const takeover = chipTakeover(
       () => {
         const owner = controlOwner(anchor);
-        return owner ? takeableProjectControl(owner) : null;
+        const found = owner ? takeableProjectControl(owner) : null;
+        if (!found && !loggedMissing) {
+          loggedMissing = true;
+          pfDebug("composer-chip", "project control missing");
+        } else if (found) {
+          loggedMissing = false;
+        }
+        return found;
       },
       (next) => {
         setSlot(next);
@@ -221,11 +221,11 @@ export function ComposerProjectChip() {
       if (frame) cancelAnimationFrame(frame);
       takeover.release();
     };
-  }, [selectable]);
+  }, []);
   // A sent message starts a fresh draft.
   useEffect(
     () =>
-      onComposerSubmitted(composer, () => {
+      composer.onSubmitted(() => {
         setChosen(null);
         setError("");
         rememberPick(null);
@@ -286,41 +286,61 @@ export function ComposerProjectChip() {
           folderId: folder.id,
         });
       } else rememberPick(null);
-      await composer.experimental_setSelection({
-        projectId: entry.projectId,
-        // The pinned execution rides along: in the new-thread composer BB
-        // remembers it as the project's defaults itself.
-        ...execution,
-        // A project BB knows and the plugin has no folder for keeps BB's own
-        // environment: there is nothing here to point it at.
-        ...(folder
-          ? {
-              environment: worktree
-                ? managedWorktreeEnvironment(hostId)
-                : entry.kind === "section"
-                  ? {
-                      type: "provider" as const,
-                      environmentProviderId: SECTION_ENVIRONMENT_ID,
-                      machine: {
-                        type: "existing" as const,
-                        hostId,
+      const environmentProviderId = !folder
+        ? null
+        : worktree
+          ? "managed-worktree"
+          : entry.kind === "section"
+            ? SECTION_ENVIRONMENT_ID
+            : "project-checkout";
+      try {
+        await composer.setSelection({
+          projectId: entry.projectId,
+          // The pinned execution rides along: in the new-thread composer BB
+          // remembers it as the project's defaults itself.
+          ...execution,
+          // A project BB knows and the plugin has no folder for keeps BB's own
+          // environment: there is nothing here to point it at.
+          ...(folder
+            ? {
+                environment: worktree
+                  ? managedWorktreeEnvironment(hostId)
+                  : entry.kind === "section"
+                    ? {
+                        type: "provider" as const,
+                        environmentProviderId: SECTION_ENVIRONMENT_ID,
+                        machine: {
+                          type: "existing" as const,
+                          hostId,
+                        },
+                        inputs: { folderId: folder.id },
+                      }
+                    : {
+                        // The project root, the way the plugin's own New chat
+                        // screen starts one: BB's checkout provider at the folder.
+                        type: "provider" as const,
+                        environmentProviderId: "project-checkout",
+                        machine: {
+                          type: "existing" as const,
+                          hostId,
+                        },
+                        inputs: { path: folderPath },
                       },
-                      inputs: { folderId: folder.id },
-                    }
-                  : {
-                      // The project root, the way the plugin's own New chat
-                      // screen starts one: BB's checkout provider at the folder.
-                      type: "provider" as const,
-                      environmentProviderId: "project-checkout",
-                      machine: {
-                        type: "existing" as const,
-                        hostId,
-                      },
-                      inputs: { path: folderPath },
-                    },
-            }
-          : {}),
-      });
+              }
+            : {}),
+        });
+        pfDebug("composer-chip", "selection applied", {
+          projectId: entry.projectId,
+          environmentProviderId,
+        });
+      } catch (e) {
+        pfDebug("composer-chip", "selection failed", {
+          projectId: entry.projectId,
+          environmentProviderId,
+          error: errorText(e),
+        });
+        throw e;
+      }
       setChosen(entry);
     } catch (e) {
       setError(errorText(e));

@@ -1,13 +1,11 @@
 import type { PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { threadContextUsageRpc } from "../../context-usage-contract";
-import type { makeThreadContextUsageService } from "../services/thread-context-usage";
+import type { ThreadContextUsageService } from "../services/thread-context-usage";
 
 export function threadContextUsageHandlers(
-  readUsage: ReturnType<typeof makeThreadContextUsageService>,
+  service: ThreadContextUsageService,
 ): PluginRpcHandlers<typeof threadContextUsageRpc> {
   return {
-    thread_context_usage: async ({ threadId }) => ({
-      usage: await readUsage(threadId),
-    }),
+    thread_context_usage_many: async ({ keys }) => service.readMany(keys),
   };
 }

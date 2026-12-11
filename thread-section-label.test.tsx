@@ -22,8 +22,8 @@ it("paints the full section path on the wide label and the folder name on the co
     '<span data-promptbox-full-label="">Launch</span><span data-promptbox-compact-label="">Launch</span>';
   document.body.prepend(chip);
   const view = renderSlot(
-    app.threadHeaderActions[0]!,
-    { threadId: "t1", projectId: "p1", isCompactViewport: true },
+    app.threadHeaderRows[0]!,
+    { threadId: "t1", projectId: "p1", environment: null },
     {
       rpc: {
         thread_section: () => ({
@@ -61,8 +61,8 @@ it("keeps asking while the chat has no workspace yet, then paints", async () => 
   document.body.prepend(chip);
   let answered = 0;
   const view = renderSlot(
-    app.threadHeaderActions[0]!,
-    { threadId: "t1", projectId: "p1", isCompactViewport: false },
+    app.threadHeaderRows[0]!,
+    { threadId: "t1", projectId: "p1", environment: null },
     {
       rpc: {
         thread_section: () => {

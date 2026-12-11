@@ -66,10 +66,10 @@ export interface KeepaliveQueuedMessage {
 
 export interface KeepaliveSdkSubset {
   threads: {
-    list: (args?: {
+    list: (args: {
       signal?: AbortSignal;
       archived?: boolean;
-      limit?: number;
+      limit: number;
       offset?: number;
     }) => Promise<KeepaliveThread[]>;
     get?: (args: { threadId: string }) => Promise<KeepaliveThread>;

@@ -1,4 +1,4 @@
-import { errorText } from "../../../../error-text";
+import { showPluginError } from "../../../shared/ui/notify";
 import { machineKey, resolveMachineStyle } from "../../../../preferences";
 import { usePrefs } from "../../../../prefs-store";
 
@@ -15,7 +15,7 @@ export function useMachineItems() {
       void saveItem(key, {
         ...items[key],
         hidden: isHidden(hostId) ? undefined : true,
-      }).catch((e) => alert(errorText(e)));
+      }).catch((e) => showPluginError(e));
     },
     saveOrder: (machineOrder: string[]) =>
       savePrefs({ ...prefs, view: { ...prefs.view, machineOrder } }),

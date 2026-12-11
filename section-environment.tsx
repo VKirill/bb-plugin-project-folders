@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   useComposer,
-  useComposerView,
   useRealtime,
   useRpc,
   type PluginEnvironmentProviderInputsProps,
@@ -30,11 +29,8 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import {
-  composerCanSetSelection,
-  onComposerSubmitted,
-} from "./composer-compat";
 import { errorText } from "./error-text";
+import { pfDebug } from "./src/shared/ui/debug-log";
 
 export { SECTION_ENVIRONMENT_ID };
 
@@ -148,9 +144,9 @@ export function SectionEnvironmentInputs({
 export function ComposerSectionBanner() {
   useLanguage();
   const rpc = useRpc<typeof rpcContract>();
-  const view = useComposerView();
+  const composer = useComposer();
   const projectId =
-    view.scope.kind === "new-thread" ? view.scope.projectId : null;
+    composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const [tree, setTree] = useState<
     (SectionTree & { bindings: Record<string, string> }) | null
   >(null);
@@ -190,7 +186,7 @@ export function ComposerSectionBanner() {
  * BB's composer knows projects, not folders, and its environment picker needs
  * two clicks to reach ours. This is the one click: choose a section, and the
  * composer's environment switches to "Project section" on that section's
- * machine — `experimental_setSelection` applies it exactly as if the pickers
+ * machine — `setSelection` applies it exactly as if the pickers
  * had been used by hand.
  */
 export function SectionComposerAction() {
@@ -200,9 +196,8 @@ export function SectionComposerAction() {
   const chipTaken = useChipTaken();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
-  const view = useComposerView();
   const projectId =
-    view.scope.kind === "new-thread" ? view.scope.projectId : null;
+    composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const [tree, setTree] = useState<SectionTree | null>(null);
   const [chosen, setChosen] = useState<Folder | null>(null);
   const [busy, setBusy] = useState(false);
@@ -220,7 +215,7 @@ export function SectionComposerAction() {
   // A sent message starts a fresh draft: the section goes with it.
   useEffect(
     () =>
-      onComposerSubmitted(composer, () => {
+      composer.onSubmitted(() => {
         setChosen(null);
         rememberPick(null);
       }),
@@ -285,17 +280,33 @@ export function SectionComposerAction() {
         folderId: folder.id,
       });
       rememberPick({ projectId, hostId, folderId: folder.id });
-      await composer.experimental_setSelection({
-        ...execution,
-        environment: worktree
-          ? managedWorktreeEnvironment(hostId)
-          : {
-              type: "provider",
-              environmentProviderId: SECTION_ENVIRONMENT_ID,
-              machine: { type: "existing", hostId },
-              inputs: { folderId: folder.id },
-            },
-      });
+      const environmentProviderId = worktree
+        ? "managed-worktree"
+        : SECTION_ENVIRONMENT_ID;
+      try {
+        await composer.setSelection({
+          ...execution,
+          environment: worktree
+            ? managedWorktreeEnvironment(hostId)
+            : {
+                type: "provider",
+                environmentProviderId: SECTION_ENVIRONMENT_ID,
+                machine: { type: "existing", hostId },
+                inputs: { folderId: folder.id },
+              },
+        });
+        pfDebug("section-environment", "selection applied", {
+          projectId,
+          environmentProviderId,
+        });
+      } catch (e) {
+        pfDebug("section-environment", "selection failed", {
+          projectId,
+          environmentProviderId,
+          error: errorText(e),
+        });
+        throw e;
+      }
       setChosen(folder);
     } catch (e) {
       setError(errorText(e));
@@ -303,9 +314,7 @@ export function SectionComposerAction() {
       setBusy(false);
     }
   };
-  // BB before 0.43.3 cannot set the composer's pickers, so the action has
-  // nothing to apply; the environment picker's tree still picks a section.
-  if (chipTaken || !composerCanSetSelection(composer)) return null;
+  if (chipTaken) return null;
   if (unavailable)
     return (
       <button

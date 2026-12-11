@@ -1,4 +1,4 @@
-import type { ExperimentalComposerSelection as Selection } from "@get-bb/plugin-sdk/app";
+import type { ComposerSelection as Selection } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 
 /**
@@ -36,8 +36,8 @@ export const AGENT_PROVIDERS = [
 export const CLI_AGENTS_PLUGIN_ID = "cli-agents";
 export const CLI_AGENTS_URL = "https://github.com/VKirill/bb-plugin-cli-agents";
 
-export type ReasoningLevel = (typeof REASONING_LEVELS)[number];
-export type ServiceTier = (typeof SERVICE_TIERS)[number];
+export type ReasoningLevel = string;
+export type ServiceTier = string;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
 export type EnvironmentMode = (typeof ENVIRONMENT_MODES)[number];
 
@@ -48,8 +48,8 @@ export const executionSchema = z.object({
    */
   providerId: z.string().min(1).max(100).optional(),
   model: z.string().min(1).max(200).optional(),
-  reasoningLevel: z.enum(REASONING_LEVELS).optional(),
-  serviceTier: z.enum(SERVICE_TIERS).optional(),
+  reasoningLevel: z.string().min(1).max(64).optional(),
+  serviceTier: z.string().min(1).max(64).optional(),
   permissionMode: z.enum(PERMISSION_MODES).optional(),
   /**
    * Absent means "leave the environment alone": the chat still starts in this
@@ -80,8 +80,8 @@ export type Origin = z.infer<typeof originSchema>;
 export const modelPinSchema = z.object({
   providerId: z.string(),
   model: z.string(),
-  reasoningLevel: z.enum(REASONING_LEVELS).nullable(),
-  serviceTier: z.enum(SERVICE_TIERS).nullable(),
+  reasoningLevel: z.string().min(1).max(64).nullable(),
+  serviceTier: z.string().min(1).max(64).nullable(),
 });
 export type ModelPin = z.infer<typeof modelPinSchema>;
 
@@ -198,8 +198,8 @@ export function normalizeExecution(value: Execution): Execution {
 export const executionFallbackSchema = z.object({
   providerId: z.string(),
   model: z.string(),
-  reasoningLevel: z.enum(REASONING_LEVELS).nullable(),
-  serviceTier: z.enum(SERVICE_TIERS).nullable(),
+  reasoningLevel: z.string().min(1).max(64).nullable(),
+  serviceTier: z.string().min(1).max(64).nullable(),
   permissionMode: z.enum(PERMISSION_MODES).nullable(),
 });
 export type ExecutionFallback = z.infer<typeof executionFallbackSchema>;
@@ -288,7 +288,7 @@ export const AGENT_MARKER_PATTERN = /\[cli-agents-selection:[0-9a-f-]{36}\]/;
 
 /**
  * The pins of a resolved execution as composer picker values, for
- * `experimental_setSelection`. In BB's new-thread composer they become the
+ * `setSelection`. In BB's new-thread composer they become the
  * remembered defaults of the next chat, so BB records them itself. Only
  * fields that are set are included.
  */

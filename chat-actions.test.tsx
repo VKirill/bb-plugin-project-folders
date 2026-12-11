@@ -65,6 +65,15 @@ function mount(failMove = false) {
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      sdk: {
+        threads: {
+          update: async () => ({}) as never,
+          markRead: async () => ({}) as never,
+          markUnread: async () => ({}) as never,
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+        },
+      },
       rpc: {
         list: () => ({
           folders: [folder],
@@ -112,9 +121,7 @@ it("sends new chats on a project to the plugin composer with the section tree", 
     ),
   ).toBe(true);
   expect(
-    view.inspection.sidebarActionCalls.some((c) =>
-      JSON.stringify(c).includes("openNewThread"),
-    ),
+    view.inspection.navigateCalls.some((c) => c.method === "toCompose"),
   ).toBe(false);
   view.lifecycle.unmount();
 });
@@ -222,12 +229,13 @@ it("saves a renamed title through the native BB action", async () => {
   fireEvent.change(input, { target: { value: "Updated title" } });
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() =>
-    expect(JSON.stringify(view.inspection.sidebarActionCalls)).toContain(
-      "Updated title",
-    ),
-  );
-  expect(JSON.stringify(view.inspection.sidebarActionCalls)).toContain(
-    "rename",
+    expect(
+      view.inspection.sdkCalls.some(
+        (c) =>
+          c.method === "threads.update" &&
+          JSON.stringify(c.args).includes("Updated title"),
+      ),
+    ).toBe(true),
   );
   view.lifecycle.unmount();
 });
@@ -284,6 +292,15 @@ it("only files a chat into a section that lives on another device", async () => 
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      sdk: {
+        threads: {
+          update: async () => ({}) as never,
+          markRead: async () => ({}) as never,
+          markUnread: async () => ({}) as never,
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+        },
+      },
       rpc: {
         list: () => ({
           folders: [folder, remote],
@@ -496,12 +513,12 @@ it("files a chat from a section on another device into any section of its projec
   const dialog = await view.findByRole("dialog");
   const row = (name: string) =>
     Array.from(dialog.querySelectorAll("button.pf-move-target")).find((b) =>
-      b.querySelector("span")?.textContent?.includes(name),
+      b.textContent?.includes(name),
     ) as HTMLButtonElement;
   // The project appears once, with its whole tree under it.
   expect(
     Array.from(dialog.querySelectorAll("button.pf-move-target")).filter((b) =>
-      b.querySelector("span")?.textContent?.includes("Project"),
+      b.textContent?.includes("Project"),
     ),
   ).toHaveLength(1);
   expect(row("Remote").textContent).toContain("Currently here");
@@ -603,6 +620,15 @@ it("files a dropped chat under a group without moving its folder", async () => {
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      sdk: {
+        threads: {
+          update: async () => ({}) as never,
+          markRead: async () => ({}) as never,
+          markUnread: async () => ({}) as never,
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+        },
+      },
       rpc: {
         thread_place: () => ({ ok: true }),
         list: () => ({
@@ -667,6 +693,15 @@ it("marks a chat only when its section belongs to another machine", async () => 
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      sdk: {
+        threads: {
+          update: async () => ({}) as never,
+          markRead: async () => ({}) as never,
+          markUnread: async () => ({}) as never,
+          pin: async () => ({}) as never,
+          unpin: async () => ({}) as never,
+        },
+      },
       rpc: {
         list: () => ({
           folders: [folder],
@@ -769,6 +804,7 @@ it("marks unread subtree chats read and skips archived and pending", async () =>
         threads: [unread, nestedUnread, pending, archived],
         projects: [],
       },
+      sdk: { threads: { markRead: async () => ({}) as never } },
       rpc: {
         list: () => ({
           folders: [folder, nested],
@@ -782,11 +818,12 @@ it("marks unread subtree chats read and skips archived and pending", async () =>
   fireEvent.contextMenu(await view.findByText("Section"));
   fireEvent.click(await view.findByRole("menuitem", { name: "Mark all as read" }));
   await waitFor(() => {
-    const reads = view.inspection.sidebarActionCalls.filter(
-      (call) => call.method === "setRead",
+    const reads = view.inspection.sdkCalls.filter(
+      (call) => call.method === "threads.markRead",
     );
-    expect(reads.map((call) => call.threadId).sort()).toEqual(["t1", "t2"]);
-    expect(reads.every((call) => call.read === true)).toBe(true);
+    expect(
+      reads.map((call) => (call.args[0] as { threadId: string }).threadId).sort(),
+    ).toEqual(["t1", "t2"]);
   });
   view.lifecycle.unmount();
 });
@@ -804,6 +841,7 @@ it("marks every unread project chat from the project root menu", async () => {
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [atRoot, inSection], projects: [] },
+      sdk: { threads: { markRead: async () => ({}) as never } },
       rpc: {
         list: () => ({
           folders: [folder],
@@ -817,10 +855,12 @@ it("marks every unread project chat from the project root menu", async () => {
   fireEvent.contextMenu(await view.findByText("Project"));
   fireEvent.click(await view.findByRole("menuitem", { name: "Mark all as read" }));
   await waitFor(() => {
-    const reads = view.inspection.sidebarActionCalls.filter(
-      (call) => call.method === "setRead",
+    const reads = view.inspection.sdkCalls.filter(
+      (call) => call.method === "threads.markRead",
     );
-    expect(reads.map((call) => call.threadId).sort()).toEqual(["t1", "t2"]);
+    expect(
+      reads.map((call) => (call.args[0] as { threadId: string }).threadId).sort(),
+    ).toEqual(["t1", "t2"]);
   });
   view.lifecycle.unmount();
 });

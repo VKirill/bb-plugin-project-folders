@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { experimental_useRpcQuery, useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 import {
   defaultPrefs,
@@ -11,49 +16,28 @@ import {
   type Prefs,
 } from "./preferences";
 import { parseSettings } from "./chat-list";
+import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { pfDebug } from "./src/shared/ui/debug-log";
 
-type Rpc = ReturnType<typeof useRpc<typeof rpcContract>>;
-type State = { prefs: Prefs; items: ItemStyles; loaded: boolean };
-/** One copy per page: the sidebar tree, the panel and the settings page share it. */
-let state: State = { prefs: defaultPrefs, items: {}, loaded: false };
-let loading: Promise<void> | null = null;
+type OptimisticState = {
+  base: unknown;
+  prefs: Prefs;
+  items: ItemStyles;
+} | null;
+
+let optimistic: OptimisticState = null;
 const listeners = new Set<() => void>();
-const set = (next: State) => {
-  state = next;
-  for (const l of listeners) l();
+const setOptimistic = (next: OptimisticState) => {
+  optimistic = next;
+  for (const listener of listeners) listener();
 };
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 };
+
 /** Chat list settings used to live in this browser only (before 0.4.0). */
 const legacyKey = "project-folders:chat-list";
-
-function load(rpc: Rpc) {
-  loading = rpc
-    .call("prefs_get", null)
-    .then(
-      async (r) => {
-        let prefs = parsePrefs(r.prefs);
-        const items = parseItemStyles(r.items);
-        let legacy: string | null = null;
-        try {
-          legacy = localStorage.getItem(legacyKey);
-        } catch {}
-        if (!r.stored && legacy) {
-          const old = parseSettings(legacy);
-          prefs = { ...prefs, chatList: { ...prefs.chatList, ...old } };
-          await rpc.call("prefs_save", { prefs }).catch(() => undefined);
-        }
-        set({ prefs, items, loaded: true });
-      },
-      () => set({ ...state, loaded: true }),
-    )
-    .finally(() => {
-      loading = null;
-    });
-  return loading;
-}
 
 /** Strip undefined keys recursively so BB RPC strict JSON validation never rejects cleared optional fields. */
 const stripUndefined = <T,>(value: T): T =>
@@ -61,53 +45,109 @@ const stripUndefined = <T,>(value: T): T =>
 
 export function usePrefs() {
   const rpc = useRpc<typeof rpcContract>();
-  const snap = useSyncExternalStore(
+  const query = experimental_useRpcQuery({
+    contract: treeReadRpc,
+    method: "prefs_get",
+    input: null,
+  });
+  const pending = useSyncExternalStore(
     subscribe,
-    () => state,
-    () => state,
+    () => optimistic,
+    () => optimistic,
   );
+  const migratedFor = useRef<unknown>(null);
+
   useEffect(() => {
-    if (!state.loaded && !loading) void load(rpc);
-  }, [rpc]);
-  useRealtime("prefs", () => void load(rpc));
+    if (query.error) {
+      pfDebug("prefs", "query error", { error: String(query.error) });
+    }
+  }, [query.error]);
+
+  useEffect(() => {
+    const raw = query.data;
+    if (!raw || raw.stored || migratedFor.current === raw) return;
+    migratedFor.current = raw;
+    let legacy: string | null = null;
+    try {
+      legacy = localStorage.getItem(legacyKey);
+    } catch {}
+    if (!legacy) return;
+    const basePrefs = parsePrefs(raw.prefs);
+    const old = parseSettings(legacy);
+    const merged = {
+      ...basePrefs,
+      chatList: { ...basePrefs.chatList, ...old },
+    };
+    const items = parseItemStyles(raw.items);
+    setOptimistic({ base: raw, prefs: merged, items });
+    void rpc.call("prefs_save", { prefs: stripUndefined(merged) }).catch(() => undefined);
+  }, [query.data, rpc]);
+
+  const activeOptimistic =
+    pending && pending.base === query.data ? pending : null;
+  const prefs = activeOptimistic
+    ? activeOptimistic.prefs
+    : query.data
+      ? parsePrefs(query.data.prefs)
+      : defaultPrefs;
+  const items = activeOptimistic
+    ? activeOptimistic.items
+    : query.data
+      ? parseItemStyles(query.data.items)
+      : {};
+  const loaded = query.data !== undefined || query.error !== null;
+
+  const currentRef = useRef({ base: query.data, prefs, items });
+  currentRef.current = { base: query.data, prefs, items };
+
   const savePrefs = useCallback(
-    async (next: Prefs, items?: ItemStyles) => {
-      const previous = state;
+    async (next: Prefs, nextItems?: ItemStyles) => {
+      const prev = optimistic;
+      const cur = currentRef.current;
       const cleanPrefs = stripUndefined(next);
-      const cleanItems = items ? stripUndefined(items) : undefined;
-      set({ ...state, prefs: cleanPrefs, items: cleanItems ?? state.items });
+      const cleanItems = nextItems ? stripUndefined(nextItems) : undefined;
+      setOptimistic({
+        base: cur.base,
+        prefs: cleanPrefs,
+        items: cleanItems ?? cur.items,
+      });
       try {
         await rpc.call(
           "prefs_save",
-          cleanItems ? { prefs: cleanPrefs, items: cleanItems } : { prefs: cleanPrefs },
+          cleanItems
+            ? { prefs: cleanPrefs, items: cleanItems }
+            : { prefs: cleanPrefs },
         );
       } catch (e) {
-        set(previous);
+        setOptimistic(prev);
         throw e;
       }
     },
     [rpc],
   );
+
   const saveItem = useCallback(
     async (key: string, style: ItemStyle | null) => {
-      const previous = state;
+      const prev = optimistic;
+      const cur = currentRef.current;
       const clean = style ? stripUndefined(style) : null;
       const value = clean && !isEmptyItem(clean) ? clean : null;
-      const items = { ...state.items };
-      if (value) items[key] = value;
-      else delete items[key];
-      set({ ...state, items });
+      const nextItems = { ...cur.items };
+      if (value) nextItems[key] = value;
+      else delete nextItems[key];
+      setOptimistic({ base: cur.base, prefs: cur.prefs, items: nextItems });
       try {
         await rpc.call("item_style_save", {
           key,
           style: value,
         });
       } catch (e) {
-        set(previous);
+        setOptimistic(prev);
         throw e;
       }
     },
     [rpc],
   );
-  return { ...snap, savePrefs, saveItem };
+
+  return { prefs, items, loaded, savePrefs, saveItem };
 }

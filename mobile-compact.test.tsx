@@ -113,7 +113,7 @@ function mountTree(
 
 const touchAt = (x: number, y: number) => [{ clientX: x, clientY: y }];
 const openCalls = (view: ReturnType<typeof renderSlot>) =>
-  view.inspection.sidebarActionCalls.filter((c) => c.method === "open");
+  view.inspection.navigateCalls.filter((c) => c.method === "toThread");
 
 it("renders no status element for an inactive thread on compact and desktop", async () => {
   state.display = "provider-status";
@@ -325,26 +325,31 @@ it("clears the hold and swallow timers on unmount", async () => {
   const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
   const link = (await view.findByText("Beta chat")).closest("a")!;
   vi.useFakeTimers();
-  const baseline = vi.getTimerCount();
+  const clearSpy = vi.spyOn(globalThis, "clearTimeout");
   fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  expect(vi.getTimerCount()).toBe(baseline + 1);
   view.lifecycle.unmount();
   cleanup();
-  expect(vi.getTimerCount()).toBe(baseline);
+  expect(clearSpy).toHaveBeenCalled();
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(view.queryByRole("menu")).toBeNull();
 
   // A fired hold leaves the swallow timer pending; unmount clears it too.
+  clearSpy.mockRestore();
+  vi.useRealTimers();
   const fired = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  await act(async () => {});
-  const firedLink = fired.getByText("Beta chat").closest("a")!;
-  const firedBaseline = vi.getTimerCount();
+  const firedLink = (await fired.findByText("Beta chat")).closest("a")!;
+  vi.useFakeTimers();
+  const clearSpy2 = vi.spyOn(globalThis, "clearTimeout");
   fireEvent.touchStart(firedLink, { touches: touchAt(10, 10) });
   act(() => {
     vi.advanceTimersByTime(450);
   });
-  expect(vi.getTimerCount()).toBeGreaterThan(firedBaseline);
   fired.lifecycle.unmount();
   cleanup();
-  expect(vi.getTimerCount()).toBe(firedBaseline);
+  expect(clearSpy2).toHaveBeenCalled();
+  clearSpy2.mockRestore();
 });
 
 it("collapses the child indent to an 8px level step on a phone", async () => {

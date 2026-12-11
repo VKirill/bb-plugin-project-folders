@@ -55,7 +55,16 @@ it("leaves hidden projects and sections out of the tree, hides from the menu, an
 it("renders existing hidden items in settings with a one-line Show button and omits deleted orphans", async () => {
   const rpc = {
     list: () => ({ folders, roots, bindings: {}, errors: [] }),
-    prefs_get: () => ({ prefs: defaultPrefs, items: {}, stored: true }),
+    prefs_get: () => ({
+      prefs: defaultPrefs,
+      items: {
+        "p:p2": { hidden: true },
+        "f:f1": { hidden: true },
+        "f:f2": { hidden: true },
+        "p:proj_deleted": { hidden: true },
+      },
+      stored: true,
+    }),
     item_style_save: () => ({ ok: true }),
   };
   const view = renderSlot(app.settingsSections[0]!, {}, { rpc });

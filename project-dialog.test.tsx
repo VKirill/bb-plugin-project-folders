@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { defaultPrefs } from "./preferences";
-import { ProjectDialog } from "./app";
+import { ProjectDialog } from "./src/modules/management/ui/dialogs/project-dialog";
 import { PluginSettings, SettingsPane } from "./plugin-settings";
 
 const state = vi.hoisted(() => ({

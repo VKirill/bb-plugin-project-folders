@@ -56,7 +56,7 @@ import { z } from "zod";
 import { makeArchives, archiveSchema } from "./archive";
 import { makeSessionPolicies } from "./session-policy-server";
 import {
-  makeThreadContextUsageHandlers,
+  createThreadContextUsageModule,
   threadContextUsageRpc,
 } from "./src/modules/chat-list/server";
 import {
@@ -143,28 +143,12 @@ const defaultProjectTemplate = `# Project rules
 - Verify the result: confirm your work with a concrete check appropriate to the task, and state clearly what was verified and what was not.
 - Protect secrets: never put passwords, keys, or tokens into project files or replies — name where credentials live instead.`;
 
-const folderSchema = z.object({
-  id: z.string(),
-  projectId: z.string(),
-  hostId: z.string(),
-  parentId: z.string().nullable(),
-  name: z.string(),
-  path: z.string(),
-  sort: z.number().optional(),
-  /** A group only arranges the tree: it has no folder, chats or rules. */
-  kind: z.enum(["folder", "group"]).optional(),
-  repoUrl: z.string().nullable().optional(),
-  repoProvider: repoProviderSchema.nullable().optional(),
-  repoProviderName: z.string().nullable().optional(),
-  repoIcon: z.string().nullable().optional(),
-  repoPrivate: z.boolean().nullable().optional(),
-  /** Legacy GitHub-only aliases retained for integrations. */
-  githubUrl: z.string().nullable().optional(),
-  githubPrivate: z.boolean().nullable().optional(),
-  /** Folder on each device; the home host+path stay on the row. */
-  paths: z.array(z.object({ hostId: z.string(), path: z.string() })).optional(),
-});
-export type Folder = z.infer<typeof folderSchema>;
+import {
+  folderSchema,
+  treeReadRpc,
+  type Folder,
+} from "./src/modules/tree-data/contract";
+export type { Folder };
 const targetSchema = z.object({
   projectId: z.string().min(1),
   folderId: z.string().nullable(),
@@ -242,6 +226,7 @@ export const sectionsContract = defineRpcContract({
   },
 });
 export const rpcContract = defineRpcContract({
+  ...treeReadRpc,
   ...workingFolderRpc,
   ...machineExecutionRpc,
   thread_move: {
@@ -337,28 +322,6 @@ export const rpcContract = defineRpcContract({
       }),
     ),
   },
-  list: {
-    input: z.null(),
-    output: z.object({
-      folders: z.array(folderSchema),
-      roots: z.array(folderSchema),
-      bindings: z.record(z.string(), z.string()),
-      /** Chats placed by hand: thread id to section id, empty for the project root. */
-      places: z.record(z.string(), z.string()),
-      errors: z.array(z.string()),
-      machines: z.array(
-        z.object({ id: z.string(), name: z.string(), connected: z.boolean() }),
-      ),
-    }),
-  },
-  machines: {
-    input: z.null(),
-    output: z.object({
-      machines: z.array(
-        z.object({ id: z.string(), name: z.string(), connected: z.boolean() }),
-      ),
-    }),
-  },
   folder_edit: {
     input: z.object({
       hostId: z.string().min(1),
@@ -443,6 +406,7 @@ export const rpcContract = defineRpcContract({
   archive_list: {
     input: z.null(),
     output: z.object({ archives: z.array(archiveSchema) }),
+    tags: () => ["tree"],
   },
   archive_matches: {
     input: createSchema,
@@ -724,15 +688,6 @@ export const rpcContract = defineRpcContract({
   sync: {
     input: z.object({ threadId: z.string() }),
     output: z.object({ path: z.string() }),
-  },
-  prefs_get: {
-    input: z.null(),
-    output: z.object({
-      prefs: prefsSchema,
-      items: z.record(z.string(), itemStyleSchema),
-      /** False until preferences were saved once; the app migrates browser values then. */
-      stored: z.boolean(),
-    }),
   },
   prefs_save: {
     input: z.object({
@@ -1910,7 +1865,18 @@ export default async function plugin(bb: BbPluginApi) {
       }
     return p;
   }
-  const changed = () => bb.realtime.publish("changed", {});
+  const invalidate = (tags: readonly string[]) => {
+    bb.log.debug(`invalidate ${JSON.stringify({ tags })}`);
+    bb.rpc.experimental_invalidate(tags);
+  };
+  const changed = () => {
+    bb.realtime.publish("changed", {});
+    invalidate(["tree"]);
+  };
+  const prefsChanged = () => {
+    bb.realtime.publish("prefs", {});
+    invalidate(["prefs"]);
+  };
   /** The connected device, or a message naming it (its id when the list lacks it). */
   const connectedHost = async (hostId: string) => {
     const hosts = await bb.sdk.hosts.list();
@@ -2250,9 +2216,7 @@ export default async function plugin(bb: BbPluginApi) {
         `history/${snapshot}/page-${String(page++).padStart(5, "0")}.json`,
         JSON.stringify(timeline, null, 2),
       );
-      cursor = timeline.timelinePage.hasOlderRows
-        ? timeline.timelinePage.olderCursor
-        : null;
+      cursor = timeline.timelinePage.olderCursor ?? null;
       if (page > 10000) throw userError("srv_history_too_large");
       if (cursor) await new Promise((resolve) => setTimeout(resolve, 25));
     } while (cursor);
@@ -2457,6 +2421,7 @@ export default async function plugin(bb: BbPluginApi) {
     canonicalPath,
     place: executionPlace,
   });
+  const threadContextUsage = createThreadContextUsageModule(bb);
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
     ...machineExecutionHandlers(machineExecution),
@@ -2478,6 +2443,7 @@ export default async function plugin(bb: BbPluginApi) {
         folderId: input.folderId,
       });
       await sync(input.threadId);
+      changed();
       return result;
     },
     thread_section: async ({ threadId }) => {
@@ -2513,7 +2479,7 @@ export default async function plugin(bb: BbPluginApi) {
         pending: false,
       };
     },
-    ...makeThreadContextUsageHandlers(bb.sdk.threads),
+    ...threadContextUsage.handlers,
     project_move: (input) => {
       if (threadMoves.any())
         throw userError("srv_finish_chat_moves");
@@ -3935,7 +3901,7 @@ export default async function plugin(bb: BbPluginApi) {
         }
       })();
       repoHosting.sync();
-      bb.realtime.publish("prefs", {});
+      prefsChanged();
       changed();
       return { ok: true as const };
     },
@@ -3946,7 +3912,7 @@ export default async function plugin(bb: BbPluginApi) {
           "INSERT INTO item_styles (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
         ).run(key, JSON.stringify(clean));
       else db.prepare("DELETE FROM item_styles WHERE key=?").run(key);
-      bb.realtime.publish("prefs", {});
+      prefsChanged();
       return { ok: true as const };
     },
     backup_export: () => ({
@@ -3974,7 +3940,7 @@ export default async function plugin(bb: BbPluginApi) {
         ? parseGitignoreConfig(safeJson(giRow.data))
         : defaultGitignoreConfig;
       changed();
-      bb.realtime.publish("prefs", {});
+      prefsChanged();
       return Object.keys(parsed.settings).length > 0
         ? { ...counts, settingsNotRestored: true }
         : counts;
@@ -4070,6 +4036,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   };
   bb.rpc.register(rpcContract, handlers);
+  threadContextUsage.registerWatchers();
   // Read-only section tree for other plugins (Lane Pilot scopes its settings by section).
   bb.rpc.register(
     sectionsContract,
@@ -4126,6 +4093,7 @@ export default async function plugin(bb: BbPluginApi) {
     bb.events.on(event, ({ thread }) => enqueueExport(thread.id));
   bb.events.on("thread.created", ({ thread }) => {
     enqueueExport(thread.id);
+    invalidate(["tree"]);
     if (!thread.sectionId) {
       void naturalPlace(thread.id)
         .then((folderId) =>
@@ -4140,6 +4108,11 @@ export default async function plugin(bb: BbPluginApi) {
         .catch(() => {});
     }
   });
+  bb.events.on("thread.active", () => invalidate(["tree"]));
+  bb.events.on("experimental_environment.removed", () => invalidate(["tree"]));
+  bb.events.on("experimental_host.deleted", () =>
+    invalidate(["tree", "machines"]),
+  );
   function enqueueExport(threadId: string) {
     db.prepare("INSERT OR IGNORE INTO pending_exports VALUES (?)").run(
       threadId,
@@ -4207,6 +4180,7 @@ export default async function plugin(bb: BbPluginApi) {
     return { folder: bound };
   };
   bb.experimental_environments.register({
+    apiVersion: 2,
     id: SECTION_ENVIRONMENT_ID,
     displayName: "Project section",
     description: "Work in the folder of a section of this project.",

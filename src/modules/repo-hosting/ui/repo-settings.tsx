@@ -6,8 +6,8 @@ import { usePrefs } from "../../../../prefs-store";
 import { SettingsGroup } from "../../../../settings-ui";
 import { errorText } from "../../../../error-text";
 import { IconPicker, folderIcon } from "../../../../appearance";
-import { HugeiconsIcon } from "@hugeicons/react";
 import { Icon } from "../../../../components/ui/icon";
+import { CustomGitProviderIcon, isCustomGitProviderIcon } from "./icons";
 import { repoHostsSchema, type RepoHost as Host } from "../index";
 import { readRepoIcon } from "./repo-icon-upload";
 
@@ -122,7 +122,12 @@ export function RepoHostingSettings() {
           <button type="button" className="pf-icon-button pf-repo-icon-choose" aria-label={t("Выбрать иконку")} title={t("Выбрать иконку")} aria-expanded={picking === index} onClick={() => setPicking(picking === index ? null : index)}>
             {isImage
               ? <img src={host.icon} alt="" className="size-4 object-contain" referrerPolicy="no-referrer" />
-              : folderIcon(host.icon) ? <HugeiconsIcon icon={folderIcon(host.icon)!} /> : <Icon name={host.icon} />}
+              : (() => {
+                  const iconName = folderIcon(host.icon) ?? host.icon;
+                  return isCustomGitProviderIcon(iconName)
+                    ? <CustomGitProviderIcon name={iconName} />
+                    : <Icon name={iconName} />;
+                })()}
           </button>
           </> : <>
           {isImage && <img src={host.icon} alt={t("Текущая иконка")} className="size-6 object-contain" referrerPolicy="no-referrer" />}
