@@ -2,6 +2,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rename,
   rm,
@@ -20,6 +21,7 @@ import {
   DELETE_FINALIZE_MAX_WAIT_MS,
   decideDeleteFinalize,
 } from "./models/finalize-policy";
+import { darwinAt } from "./host/darwin-directory";
 import { writeFileChunk } from "./host/write-file-chunk";
 import { createDeleteFinalizeHandler } from "./server/handlers/delete-finalize";
 import { createDeleteFinalizeStore } from "./server/repositories/finalize-store";
@@ -180,6 +182,50 @@ describe("exportNativeThreadFile", () => {
 });
 
 describe("writeFileChunk path & symlink safety", () => {
+  it.skipIf(process.platform !== "darwin")("creates and publishes relative to the open directory after a move", async () => {
+    const root = await makeTempDir("pf-export-dirfd-");
+    const dir = path.join(root, "initial");
+    const moved = path.join(root, "moved");
+    await mkdir(dir);
+    const pin = await open(dir, "r");
+    try {
+      await rename(dir, moved);
+      const args = ["chat.bb-thread", "0"];
+      const id = await darwinAt(pin, "write", "part.tmp", args, Buffer.from("archive"));
+      await darwinAt(pin, "publish", "part.tmp", [...args, String(id.dev), String(id.ino)]);
+      expect(await readFile(path.join(moved, "chat.bb-thread"), "utf8")).toBe("archive");
+      await expect(lstat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await pin.close();
+    }
+  });
+
+  it("leaves a pre-existing regular temp file intact after exclusive creation fails", async () => {
+    const directory = await makeTempDir("pf-export-existing-");
+    const temp = path.join(directory, ".bb-export-upload_existing.tmp");
+    await writeFile(temp, "retain");
+    await expect(writeFileChunk({
+      rootDirectory: directory, directory, fileName: "chat.bb-thread", uploadId: "upload_existing",
+      chunkIndex: 0, dataBase64: "", final: true,
+    })).rejects.toThrow();
+    expect(await readFile(temp, "utf8")).toBe("retain");
+  });
+
+  it("expires an interrupted upload without removing a replacement file", async () => {
+    const directory = await makeTempDir("pf-export-expiry-");
+    const input = {
+      rootDirectory: directory, directory, fileName: "chat.bb-thread", uploadId: "upload_expiry",
+      chunkIndex: 0, dataBase64: "", final: false,
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const first = await writeFileChunk(input);
+    await rename(first.path, path.join(directory, "retained-part"));
+    await writeFile(first.path, "retain");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await expect(writeFileChunk({ ...input, chunkIndex: 1, final: true })).rejects.toThrow(/srv_export_file_invalid/);
+    expect(await readFile(first.path, "utf8")).toBe("retain");
+  });
+
   it("writes multi-chunk files inside trusted rootDirectory and rejects path escapes", async () => {
     const root = await makeTempDir("pf-export-root-");
     const outside = await makeTempDir("pf-export-outside-");

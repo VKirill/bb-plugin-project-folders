@@ -67,6 +67,9 @@ Evidence: `server.ts:1930-1946`, `server.ts:2029-2043`, `server.ts:3632-3673`, `
 
 ## Gotchas
 
+- On macOS, native archive export requires a working `/usr/bin/python3` with directory-relative filesystem calls. The host passes the open directory handle to the helper. If it is unavailable, the export fails rather than falling back to a pathname; required deletion stays pending.
+- An interrupted export may leave a `.bb-export-<uploadId>.tmp` file. Neither errors nor timeouts remove it by name: that name might now belong to another file. A partial file is not a completed archive.
+
 - The export traverses the full history, not an incremental archive; the automatic digest check only skips an unchanged snapshot (`server.ts:1930-1946`, `server.ts:1963-1984`).
 - If an export fails during a move or archive, it is deferred until the operation releases its block (`server.ts:2029-2043`, `server.ts:3635-3649`).
 

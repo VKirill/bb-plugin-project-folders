@@ -7,10 +7,10 @@ import {
   opendir,
   realpath,
   rename,
-  unlink,
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { darwinAt } from "./darwin-directory";
 import { userError } from "../../../../user-error";
 
 export const WRITE_FILE_CHUNK_MAX_BASE64 = 1_450_000;
@@ -59,7 +59,6 @@ interface PinnedDirectory {
 interface ActiveUpload {
   readonly dir: PinnedDirectory;
   readonly fileName: string;
-  readonly tempName: string;
   readonly tempDev: number | bigint;
   readonly tempIno: number | bigint;
   expectedChunkIndex: number;
@@ -204,14 +203,15 @@ async function resolveAndPinDirectory(
   }
 
   const useProcFd = await hasProcSelfFd();
+  if (!useProcFd && process.platform !== "darwin") throw userError("srv_export_file_invalid");
   let currentHandle = await openPosixDirStrict(realRoot).catch(() => {
     throw userError("srv_export_file_invalid");
   });
 
   let currentPath = realRoot;
   try {
-    const rootHandleStat = await currentHandle.stat();
-    const rootLstat = await lstat(realRoot);
+    const rootHandleStat = await currentHandle.stat({ bigint: true });
+    const rootLstat = await lstat(realRoot, { bigint: true });
     if (
       rootLstat.isSymbolicLink() ||
       !rootHandleStat.isDirectory() ||
@@ -224,6 +224,9 @@ async function resolveAndPinDirectory(
       const segRef = useProcFd
         ? `/proc/self/fd/${currentHandle.fd}/${segment}`
         : path.join(currentPath, segment);
+      // On Darwin only the read-only directory open uses a logical path.
+      // Match it to the child observed relative to the parent descriptor.
+      const darwinChild = !useProcFd ? await darwinAt(currentHandle, "directory", segment) : null;
       let segStat = null;
       try {
         segStat = await lstat(segRef);
@@ -233,6 +236,7 @@ async function resolveAndPinDirectory(
         }
       }
       if (!segStat) {
+        if (darwinChild) throw userError("srv_export_file_invalid");
         try {
           await mkdir(segRef);
         } catch (error) {
@@ -248,11 +252,12 @@ async function resolveAndPinDirectory(
         throw userError("srv_export_file_invalid");
       });
       try {
-        const nextHandleStat = await nextHandle.stat();
-        const nextLstat = await lstat(segRef);
+        const nextHandleStat = await nextHandle.stat({ bigint: true });
+        const nextLstat = await lstat(segRef, { bigint: true });
         if (
           nextLstat.isSymbolicLink() ||
           !nextHandleStat.isDirectory() ||
+          (darwinChild && !sameFileId(nextHandleStat, darwinChild)) ||
           !sameFileId(nextHandleStat, nextLstat)
         ) {
           throw userError("srv_export_file_invalid");
@@ -276,7 +281,7 @@ async function resolveAndPinDirectory(
       }
     }
 
-    const dirStat = await currentHandle.stat();
+    const dirStat = await currentHandle.stat({ bigint: true });
     const finalRealDir = useProcFd ? currentPath : await realpath(currentPath);
     if (!useProcFd && (finalRealDir !== currentPath || !isWithinResolved(finalRealDir, realRoot))) {
       throw userError("srv_export_file_invalid");
@@ -289,7 +294,7 @@ async function resolveAndPinDirectory(
         : path.join(finalRealDir, name);
 
     const verify = async () => {
-      const fdStat = await pinnedHandle.stat().catch(() => null);
+      const fdStat = await pinnedHandle.stat({ bigint: true }).catch(() => null);
       if (!fdStat || !fdStat.isDirectory() || !sameFileId(fdStat, dirStat)) {
         throw userError("srv_export_file_invalid");
       }
@@ -297,7 +302,7 @@ async function resolveAndPinDirectory(
       if (resolved !== finalRealDir || !isWithinResolved(finalRealDir, realRoot)) {
         throw userError("srv_export_file_invalid");
       }
-      const pathStat = await lstat(finalRealDir).catch(() => null);
+      const pathStat = await lstat(finalRealDir, { bigint: true }).catch(() => null);
       if (
         !pathStat ||
         pathStat.isSymbolicLink() ||
@@ -356,27 +361,31 @@ async function assertTargetAvailable(
   }
 }
 
-async function unlinkRegularFile(fileRef: string): Promise<void> {
-  try {
-    const stat = await lstat(fileRef);
-    if (!stat.isSymbolicLink() && stat.isFile()) {
-      await unlink(fileRef);
-    }
-  } catch {
-    // Best-effort cleanup of temp file.
-  }
-}
-
 async function discardActiveUpload(uploadId: string): Promise<void> {
   const active = activeUploads.get(uploadId);
   if (!active) return;
   activeUploads.delete(uploadId);
   clearTimeout(active.timer);
-  await unlinkRegularFile(active.dir.entryRef(active.tempName));
+  // No portable unlink-if-still-owned operation. On abort/expiry a name may
+  // already belong to another upload: release the pin and leave any residue.
   await active.dir.close();
 }
 
-export async function writeFileChunk(
+// Prevent expiry or another RPC from closing/recycling the descriptor while
+// a filesystem operation is in flight.
+const busy = new Set<string>();
+
+export async function writeFileChunk(input: WriteFileChunkInput): Promise<WriteFileChunkOutput> {
+  if (busy.has(input.uploadId)) throw userError("srv_export_file_invalid");
+  busy.add(input.uploadId);
+  try {
+    return await writeChunk(input);
+  } finally {
+    busy.delete(input.uploadId);
+  }
+}
+
+async function writeChunk(
   input: WriteFileChunkInput,
 ): Promise<WriteFileChunkOutput> {
   const {
@@ -462,6 +471,8 @@ export async function writeFileChunk(
     throw error;
   }
 
+  const darwinDir = process.platform === "darwin" ? pinnedDir.posixHandle : null;
+  const targetArgs = [fileName, overwriteSameName ? "1" : "0"];
   const bytes = Buffer.from(dataBase64, "base64");
   const noFollow = fsConstants.O_NOFOLLOW ?? 0;
   const flags =
@@ -478,36 +489,43 @@ export async function writeFileChunk(
 
   try {
     await pinnedDir.verify();
-    handle = await open(tempRef, flags, 0o600);
-    const fdStat = await handle.stat();
-    const pathStat = await lstat(tempRef);
-    if (
-      pathStat.isSymbolicLink() ||
-      !fdStat.isFile() ||
-      !sameFileId(pathStat, fdStat)
-    ) {
-      throw userError("srv_export_file_invalid");
-    }
-    if (activeUpload) {
-      if (!sameFileId(fdStat, { dev: activeUpload.tempDev, ino: activeUpload.tempIno })) {
+    if (darwinDir) {
+      const expected = activeUpload ? [String(tempDev), String(tempIno)] : [];
+      const id = await darwinAt(darwinDir, "write", tempName, [...targetArgs, ...expected], bytes);
+      tempDev = id.dev;
+      tempIno = id.ino;
+    } else {
+      handle = await open(tempRef, flags, 0o600);
+      const fdStat = await handle.stat();
+      const pathStat = await lstat(tempRef);
+      if (
+        pathStat.isSymbolicLink() ||
+        !fdStat.isFile() ||
+        !sameFileId(pathStat, fdStat)
+      ) {
         throw userError("srv_export_file_invalid");
       }
-    } else {
-      tempDev = fdStat.dev;
-      tempIno = fdStat.ino;
-    }
-
-    let offset = 0;
-    while (offset < bytes.byteLength) {
-      const { bytesWritten } = await handle.write(
-        bytes,
-        offset,
-        bytes.byteLength - offset,
-      );
-      if (bytesWritten <= 0) {
-        throw userError("srv_export_chunk_failed");
+      if (activeUpload) {
+        if (!sameFileId(fdStat, { dev: activeUpload.tempDev, ino: activeUpload.tempIno })) {
+          throw userError("srv_export_file_invalid");
+        }
+      } else {
+        tempDev = fdStat.dev;
+        tempIno = fdStat.ino;
       }
-      offset += bytesWritten;
+
+      let offset = 0;
+      while (offset < bytes.byteLength) {
+        const { bytesWritten } = await handle.write(
+          bytes,
+          offset,
+          bytes.byteLength - offset,
+        );
+        if (bytesWritten <= 0) {
+          throw userError("srv_export_chunk_failed");
+        }
+        offset += bytesWritten;
+      }
     }
     await pinnedDir.verify();
   } catch (error) {
@@ -515,7 +533,6 @@ export async function writeFileChunk(
     if (activeUpload) {
       await discardActiveUpload(uploadId);
     } else {
-      await unlinkRegularFile(tempRef);
       await pinnedDir.close();
     }
     if (
@@ -527,7 +544,7 @@ export async function writeFileChunk(
     throw userError("srv_export_chunk_failed");
   }
 
-  await handle.close().catch(() => undefined);
+  await handle?.close().catch(() => undefined);
 
   if (!final) {
     if (activeUpload) {
@@ -535,13 +552,13 @@ export async function writeFileChunk(
       activeUpload.timer.refresh?.();
     } else {
       const timer = setTimeout(() => {
-        void discardActiveUpload(uploadId);
+        if (busy.has(uploadId)) timer.refresh();
+        else void discardActiveUpload(uploadId);
       }, UPLOAD_TTL_MS);
       timer.unref?.();
       activeUploads.set(uploadId, {
         dir: pinnedDir,
         fileName,
-        tempName,
         tempDev,
         tempIno,
         expectedChunkIndex: 1,
@@ -562,33 +579,35 @@ export async function writeFileChunk(
 
   try {
     await pinnedDir.verify();
-    await assertTargetAvailable(targetRef, overwriteSameName);
-    const tempStat = await lstat(tempRef);
-    if (
-      tempStat.isSymbolicLink() ||
-      !tempStat.isFile() ||
-      !sameFileId(tempStat, { dev: tempDev, ino: tempIno })
-    ) {
-      throw userError("srv_export_file_invalid");
-    }
-    await rename(tempRef, targetRef);
-    await pinnedDir.verify();
-    const renamedStat = await lstat(targetRef);
-    if (
-      renamedStat.isSymbolicLink() ||
-      !renamedStat.isFile() ||
-      !sameFileId(renamedStat, { dev: tempDev, ino: tempIno })
-    ) {
-      throw userError("srv_export_file_invalid");
+    if (darwinDir) {
+      await darwinAt(darwinDir, "publish", tempName, [...targetArgs, String(tempDev), String(tempIno)]);
+      await pinnedDir.verify();
+    } else {
+      await assertTargetAvailable(targetRef, overwriteSameName);
+      const tempStat = await lstat(tempRef);
+      if (
+        tempStat.isSymbolicLink() ||
+        !tempStat.isFile() ||
+        !sameFileId(tempStat, { dev: tempDev, ino: tempIno })
+      ) {
+        throw userError("srv_export_file_invalid");
+      }
+      await rename(tempRef, targetRef);
+      await pinnedDir.verify();
+      const renamedStat = await lstat(targetRef);
+      if (
+        renamedStat.isSymbolicLink() ||
+        !renamedStat.isFile() ||
+        !sameFileId(renamedStat, { dev: tempDev, ino: tempIno })
+      ) {
+        throw userError("srv_export_file_invalid");
+      }
     }
     return {
       path: logicalTargetPath,
       bytesWritten: bytes.byteLength,
       completed: true,
     };
-  } catch (error) {
-    await unlinkRegularFile(tempRef);
-    throw error;
   } finally {
     await pinnedDir.close();
   }
