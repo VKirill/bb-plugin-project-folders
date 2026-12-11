@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bindSkills,
+  buildSystemSessionItems,
   isSubthread,
   normalizeSessionPolicy,
   SUBTHREAD_ORIGIN,
@@ -173,7 +174,7 @@ describe("session context rules", () => {
       },
     });
   });
-  it("never lets a rule take out BB's built-in plugins and their skills", () => {
+  it("keeps BB's built-in plugins and pinned skills while letting non-required built-in skills be filtered", () => {
     const resolved = resolveSessionPolicy([
       {
         origin: project,
@@ -183,14 +184,22 @@ describe("session context rules", () => {
         },
       },
     ]);
-    const policy = toCorePolicy(resolved, {
-      bbPlugins: ["workflows"],
-      skills: ["workflows", "thread-list"],
-    }) as Record<string, { mode: string; names: string[] }>;
-    expect(policy.bbPlugins).toEqual({ mode: "deny", names: ["my-posts"] });
-    expect(policy.skills.names).toEqual(
-      expect.arrayContaining(["workflows", "thread-list", "roblox-build"]),
+    const system = buildSystemSessionItems(
+      ["workflows", "thread-list", "bb-guide"],
+      ["markdown-pro", "env-catalog"],
     );
+    const policy = toCorePolicy(resolved, system) as Record<
+      string,
+      { mode: string; names: string[] }
+    >;
+    expect(policy.bbPlugins).toEqual({ mode: "deny", names: ["my-posts"] });
+    expect(policy.skills.names).toEqual([
+      "markdown-pro",
+      "bb-cli",
+      "env-catalog",
+      "roblox-build",
+    ]);
+    expect(policy.skills.names).not.toContain("thread-list");
   });
 
   it("lets a place switch single items of what it inherits", () => {

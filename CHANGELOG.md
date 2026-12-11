@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Allow filtering and `onlyHere` binding of non-required BB built-in skills (`bb-plugin-authoring`, `publish-a-plugin`, `skill-creator`, `*-provider`, `thread-list`, etc.) while keeping every built-in BB plugin, `bb-cli`, and pinned plugin skills locked in every session.
+
 ## 0.13.0
 
 - Optionally group the sidebar by device and set per-device appearance, chat sorting and limits, starting folders, and launch defaults. New chats use the settings of the device that will run them. New groups stay on the selected project copy. Thanks to @metallalhemist ([#31](https://github.com/VKirill/bb-plugin-project-folders/pull/31)).

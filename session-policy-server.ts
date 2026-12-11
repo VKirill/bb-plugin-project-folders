@@ -8,6 +8,7 @@ import { withinRemoteNormalized as within } from "./remote-path";
 import type { SessionInventory } from "./session-inventory";
 import {
   bindSkills,
+  buildSystemSessionItems,
   isSubthread,
   normalizeSessionPolicy,
   PINNED_PLUGIN_IDS,
@@ -293,10 +294,10 @@ export function makeSessionPolicies(args: {
   };
 
   /**
-   * BB's own plugins (`provenance: "builtin"`) and their skills: no rule takes
-   * them out. Core's resolver call is synchronous, so the plugin list is read
-   * ahead and refreshed when the editor loads; the skills come from core's
-   * live contribution list each time.
+   * BB's own plugins (`provenance: "builtin"`) stay in every session; non-required
+   * built-in skills remain filterable and bindable (`onlyHere`). Core's resolver
+   * call is synchronous, so the plugin list is read ahead and refreshed when the
+   * editor loads; pinned plugin skills come from core's live contribution list.
    */
   let builtinPlugins: readonly string[] = [];
   const refreshBuiltins = () =>
@@ -312,12 +313,10 @@ export function makeSessionPolicies(args: {
     (agents.experimental_vkContextContributions?.() ?? [])
       .filter((c) => ids.has(c.pluginId))
       .flatMap((c) => c.skills);
-  // Pinned plugins keep their skills like BB's built-ins do.
+  // Pinned plugins keep their skills; non-required built-in skills stay filterable.
   const pinnedPlugins: ReadonlySet<string> = new Set(PINNED_PLUGIN_IDS);
-  const systemItems = (): SessionItems => ({
-    bbPlugins: builtinPlugins,
-    skills: skillsOf(new Set([...builtinPlugins, ...pinnedPlugins])),
-  });
+  const systemItems = (): SessionItems =>
+    buildSystemSessionItems(builtinPlugins, skillsOf(pinnedPlugins));
 
   if (available) {
     void refreshBuiltins();

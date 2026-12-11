@@ -329,10 +329,27 @@ export function resolveSessionPolicy(
   };
 }
 
-/** Items a group may never lose beyond REQUIRED_SESSION_ITEMS, e.g. BB's built-in plugins and their skills. */
+/** Items a group may never lose beyond REQUIRED_SESSION_ITEMS, e.g. BB's built-in plugins and pinned plugins' skills. */
 export type SessionItems = Partial<
   Record<SessionPolicyGroup, readonly string[]>
 >;
+
+/**
+ * Dynamic required items from live BB metadata: every built-in BB plugin stays
+ * enabled so core runtimes/providers keep working, while only pinned plugins'
+ * skills (plus static REQUIRED_SESSION_ITEMS.skills such as `bb-cli`) are
+ * locked on the skills side — non-required built-in skills remain filterable
+ * and bindable via `onlyHere`.
+ */
+export function buildSystemSessionItems(
+  builtinPlugins: readonly string[],
+  pinnedSkills: readonly string[],
+): SessionItems {
+  return {
+    bbPlugins: builtinPlugins,
+    skills: pinnedSkills,
+  };
+}
 
 /**
  * The policy core receives, or null when nothing narrows the session. `all`
