@@ -12,7 +12,11 @@ import {
   type AdditionalPathEntry,
 } from "./src/modules/section-environment";
 import { registerSectionEnvironmentProvider } from "./src/modules/section-environment/server";
-import { createHistoryExportModule } from "./src/modules/history-export/server";
+import {
+  createHistoryExportModule,
+  isThreadNotFoundError,
+  type FinalizeThreadSnapshot,
+} from "./src/modules/history-export/server";
 import {
   machineExecutionHandlers,
   machineExecutionRpc,
@@ -909,6 +913,7 @@ export default async function plugin(bb: BbPluginApi) {
     `ALTER TABLE delete_finalize_state ADD COLUMN deletedAt INTEGER`,
     `ALTER TABLE delete_finalize_state ADD COLUMN exportedUpdatedAt INTEGER`,
     `CREATE TABLE pending_native_exports (threadId TEXT PRIMARY KEY)`,
+    `CREATE TABLE thread_export_snapshots (threadId TEXT PRIMARY KEY, projectId TEXT NOT NULL, environmentId TEXT, workEnvironmentIds TEXT, deletedAt INTEGER, updatedAt INTEGER)`,
   ]);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
@@ -2128,8 +2133,67 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return ids;
   }
+  function rememberThreadSnapshot(t: FinalizeThreadSnapshot): void {
+    const extra = threadEnvironmentIds(t).filter((id) => id !== t.environmentId);
+    db.prepare(
+      `INSERT INTO thread_export_snapshots (threadId, projectId, environmentId, workEnvironmentIds, deletedAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(threadId) DO UPDATE SET
+         projectId = CASE WHEN excluded.projectId != '' THEN excluded.projectId ELSE thread_export_snapshots.projectId END,
+         environmentId = COALESCE(excluded.environmentId, thread_export_snapshots.environmentId),
+         workEnvironmentIds = CASE WHEN excluded.workEnvironmentIds != '[]' THEN excluded.workEnvironmentIds ELSE thread_export_snapshots.workEnvironmentIds END,
+         deletedAt = excluded.deletedAt,
+         updatedAt = COALESCE(excluded.updatedAt, thread_export_snapshots.updatedAt)`,
+    ).run(
+      t.id,
+      t.projectId || "",
+      t.environmentId ?? null,
+      JSON.stringify(extra),
+      t.deletedAt ?? null,
+      t.updatedAt ?? null,
+    );
+  }
+  function readThreadSnapshot(
+    threadId: string,
+    fallbackProjectId = "",
+  ): FinalizeThreadSnapshot | null {
+    const row = db
+      .prepare(
+        "SELECT threadId, projectId, environmentId, workEnvironmentIds, deletedAt, updatedAt FROM thread_export_snapshots WHERE threadId=?",
+      )
+      .get(threadId) as
+      | {
+          threadId: string;
+          projectId: string;
+          environmentId: string | null;
+          workEnvironmentIds: string | null;
+          deletedAt: number | null;
+          updatedAt: number | null;
+        }
+      | undefined;
+    if (!row) return null;
+    let workEnvironmentIds: string[] = [];
+    if (row.workEnvironmentIds) {
+      try {
+        const parsed = JSON.parse(row.workEnvironmentIds);
+        if (Array.isArray(parsed)) {
+          workEnvironmentIds = parsed.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          );
+        }
+      } catch {}
+    }
+    return {
+      id: row.threadId,
+      projectId: row.projectId || fallbackProjectId,
+      environmentId: row.environmentId ?? null,
+      workEnvironmentIds,
+      deletedAt: row.deletedAt ?? null,
+      updatedAt: row.updatedAt ?? null,
+    };
+  }
   async function exportFolder(
-    t: Awaited<ReturnType<typeof bb.sdk.threads.get>>,
+    t: FinalizeThreadSnapshot,
     confirmAbsence = false,
   ) {
     const placedId = (
@@ -2241,6 +2305,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
   async function locate(threadId: string) {
     const t = await bb.sdk.threads.get({ threadId });
+    rememberThreadSnapshot(t);
     const f = await exportFolder(t);
     if (!f) {
       const noWorkspace =
@@ -4301,29 +4366,91 @@ export default async function plugin(bb: BbPluginApi) {
       if (threadMoves.blocked(thread.id) || moves.busy(thread.projectId)) throw userError("srv_export_waiting");
       return (await exportFolder(thread, true)) !== null;
     },
+    getDeletedSnapshot: (threadId, projectId) =>
+      readThreadSnapshot(threadId, projectId),
     persistFinalExport: persistPendingExport,
     enqueueFinalExport: (threadId) =>
       exportQueue.enqueue(threadId, { urgent: true }),
   });
+  const isThreadGoneForExport = (error: unknown): boolean => {
+    if (isThreadNotFoundError(error)) return true;
+    const err = error as { status?: unknown; code?: unknown };
+    return (
+      err?.status === 409 &&
+      err?.code === "thread_being_purged"
+    );
+  };
   const exportQueue = makeExportQueue({
     async run(threadId) {
       const exportStartedAt = Date.now();
       try {
         if (archives.blocked(threadId)) return;
         await threadMoves.finish(threadId);
-        const result = await sync(threadId, true);
+        let result: {
+          path: string;
+          hostId?: string;
+          sectionRoot?: string;
+          deletedAt?: number | null;
+          updatedAt?: number | null;
+        };
+        try {
+          result = await sync(threadId, true);
+        } catch (error) {
+          if (
+            !isThreadNotFoundError(error) ||
+            !historyExport.shouldExportNative(threadId)
+          ) {
+            throw error;
+          }
+          // On BB 0.51–0.52, GET /threads/:id and /timeline return 404 after soft
+          // deletion while threads.experimental_export still reads the thread.
+          const snapshot = readThreadSnapshot(threadId);
+          const f = await exportFolder(
+            snapshot ?? { id: threadId, projectId: "", environmentId: null },
+            true,
+          );
+          if (!f) {
+            const noWorkspace =
+              !snapshot ||
+              (snapshot.environmentId === null &&
+                threadEnvironmentIds(snapshot).length === 0);
+            throw userError(
+              noWorkspace ? "srv_chat_no_workspace" : "srv_chat_not_in_tree",
+            );
+          }
+          result = {
+            path: joinRemote(f.path, ".bb/chats", threadId),
+            hostId: f.hostId,
+            sectionRoot: f.path,
+            deletedAt: snapshot?.deletedAt ?? null,
+            updatedAt: snapshot?.updatedAt ?? null,
+          };
+        }
         if (!result.path)
           throw userError("srv_export_waiting");
         if (historyExport.shouldExportNative(threadId)) {
           if (!result.hostId || !result.sectionRoot) {
             throw userError("srv_export_waiting");
           }
-          const nativeResult = await historyExport.exportNative({
-            threadId,
-            hostId: result.hostId,
-            directory: result.path,
-            rootDirectory: result.sectionRoot,
-          });
+          let nativeResult: Awaited<ReturnType<typeof historyExport.exportNative>>;
+          try {
+            nativeResult = await historyExport.exportNative({
+              threadId,
+              hostId: result.hostId,
+              directory: result.path,
+              rootDirectory: result.sectionRoot,
+            });
+          } catch (nativeError) {
+            if (isThreadGoneForExport(nativeError)) {
+              historyExport.onExportDone(threadId, {
+                exportStartedAt,
+                deletedAt: result.deletedAt ?? null,
+                updatedAt: result.updatedAt ?? null,
+              });
+              return;
+            }
+            throw nativeError;
+          }
           if (!nativeResult.exported) {
             throw userError("srv_export_waiting");
           }
@@ -4372,10 +4499,12 @@ export default async function plugin(bb: BbPluginApi) {
     exportQueue.enqueue(row.threadId, row.urgent ? { urgent: true } : undefined);
   }
   bb.events.on("thread.idle", ({ thread }) => {
+    rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     enqueueExport(thread.id);
   });
   bb.events.on("thread.archived", ({ thread }) => {
+    rememberThreadSnapshot(thread);
     if (archives.blocked(thread.id)) return;
     db.transaction(() => {
       historyExport.clearCompletedFinalize(thread.id);
@@ -4385,6 +4514,7 @@ export default async function plugin(bb: BbPluginApi) {
     exportQueue.enqueue(thread.id, { urgent: true });
   });
   bb.events.on("thread.created", ({ thread }) => {
+    rememberThreadSnapshot(thread);
     historyExport.resetFinalize(thread.id);
     enqueueExport(thread.id);
     invalidate(["tree"]);
@@ -4403,11 +4533,13 @@ export default async function plugin(bb: BbPluginApi) {
     }
   });
   bb.events.on("thread.active", ({ thread }) => {
+    rememberThreadSnapshot(thread);
     historyExport.resetFinalize(thread.id);
     invalidate(["tree"]);
   });
   bb.events.on("thread.deleted", ({ thread }) => {
-    historyExport.resetFinalize(thread.id);
+    rememberThreadSnapshot(thread);
+    historyExport.clearCompletedFinalize(thread.id);
   });
   bb.events.on("experimental_environment.removed", () => invalidate(["tree"]));
   bb.events.on("experimental_host.deleted", () =>

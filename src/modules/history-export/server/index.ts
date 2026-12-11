@@ -1,5 +1,10 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { createDeleteFinalizeHandler, type DeleteFinalizeHandlerDeps } from "./handlers/delete-finalize";
+import {
+  createDeleteFinalizeHandler,
+  isThreadNotFoundError,
+  type DeleteFinalizeHandlerDeps,
+  type FinalizeThreadSnapshot,
+} from "./handlers/delete-finalize";
 import {
   createDeleteFinalizeStore,
   type DeleteFinalizeExportMeta,
@@ -34,6 +39,7 @@ export function createHistoryExportModule(args: {
   readonly isExportEnabled: () => boolean;
   readonly isExportable: (threadId: string, projectId: string) => boolean;
   readonly hasExportDestination: DeleteFinalizeHandlerDeps["hasExportDestination"];
+  readonly getDeletedSnapshot?: DeleteFinalizeHandlerDeps["getDeletedSnapshot"];
   readonly persistFinalExport?: (threadId: string) => void;
   readonly enqueueFinalExport: (threadId: string) => void;
 }): HistoryExportModule {
@@ -46,6 +52,7 @@ export function createHistoryExportModule(args: {
     isExportEnabled: args.isExportEnabled,
     isExportable: args.isExportable,
     hasExportDestination: args.hasExportDestination,
+    getDeletedSnapshot: args.getDeletedSnapshot,
     transaction: (fn) => db.transaction(fn)(),
     persistFinalExport: (threadId) => {
       store.markNativePending(threadId);
@@ -101,4 +108,6 @@ export {
   createDeleteFinalizeHandler,
   createDeleteFinalizeStore,
   exportNativeThreadFile,
+  isThreadNotFoundError,
+  type FinalizeThreadSnapshot,
 };

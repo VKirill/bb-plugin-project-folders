@@ -30,10 +30,11 @@ function pickTargetComposer(
   contextComposer: PluginComposerApi | null | undefined,
   data: InsertActionData,
 ): PluginComposerApi | null {
-  // Trust the composer BB resolves for the focused surface, including `null`
-  // when the focused pane has no composer (so we never mutate another pane).
-  if (contextComposer !== undefined) return contextComposer;
-  return data.activeComposer ?? null;
+  // In BB 0.51–0.52, thread-action `context.composer` is memoized when the
+  // collector mounts (often stale `null`), whereas `experimental_useActiveComposer()`
+  // subscribes live to the focused surface's composer (`null` when the focused
+  // pane has none). Prefer an explicit non-null context composer, else live hook.
+  return contextComposer ?? data.activeComposer ?? null;
 }
 
 function toRefTargets(

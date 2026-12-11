@@ -995,4 +995,51 @@ describe("server delete_finalize and archive queue durability", () => {
       await currentHost.harness.lifecycle.dispose();
     }
   });
+
+  it("exports .bb-thread and proceeds when BB hides a soft-deleted thread behind HTTP 404 on threads.get and timeline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const notFound = Object.assign(
+        new Error("BbHttpError: HTTP 404: Thread not found"),
+        { status: 404, code: "thread_not_found" },
+      );
+      await ctx.h.harness.behavior.emitThreadEvent("thread.deleted", {
+        thread: {
+          ...makeThreadResponse({
+            id: "t-404",
+            projectId: "p1",
+            environmentId: "e1",
+          }),
+          deletedAt: 1_500,
+          updatedAt: 1_200,
+        },
+      });
+      ctx.h.harness.inspection.sdk.stub("threads.get", async () => {
+        throw notFound;
+      });
+      ctx.h.harness.inspection.sdk.stub("threads.timeline", async () => {
+        throw notFound;
+      });
+
+      const hook =
+        ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      expect(await hook({ threadId: "t-404", projectId: "p1" })).toEqual({
+        action: "wait",
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await waitForArchive(async () => {
+        expect(await hook({ threadId: "t-404", projectId: "p1" })).toEqual({
+          action: "proceed",
+        });
+      });
+      expect(
+        await readFile(
+          path.join(ctx.rootDir, ".bb", "chats", "t-404", "t-404.bb-thread"),
+        ),
+      ).toEqual(Buffer.from([7, 8, 9]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
 });

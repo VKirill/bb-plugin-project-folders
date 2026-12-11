@@ -107,13 +107,17 @@ describe("insert-thread-ref composer targeting", () => {
     expect(newThreadComposer.focus).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a notice and does not mutate any composer when BB passes composer: null", () => {
+  it("shows a notice and does not mutate any composer when neither context nor active composer is available", () => {
     const { reg, getData, getNotice } = setupInsertAction();
+    const data = {
+      ...(getData() as Record<string, unknown>),
+      activeComposer: null,
+    };
 
     const action = reg.item({
       thread: { id: "thr_src", projectId: "proj_1" },
       composer: null,
-      data: getData(),
+      data,
     } as never);
     expect(action).not.toBeNull();
     act(() => {
@@ -121,5 +125,29 @@ describe("insert-thread-ref composer targeting", () => {
     });
 
     expect(getNotice()?.text).toBeTruthy();
+  });
+
+  it("uses live activeComposer from useData when BB passes stale context composer: null", () => {
+    const liveComposer = makeComposer("thread:thr_other", {
+      kind: "thread",
+      threadId: "thr_other",
+      projectId: "proj_1",
+      environmentId: null,
+    });
+    const { reg, getData } = setupInsertAction();
+    const data = { ...(getData() as Record<string, unknown>), activeComposer: liveComposer };
+
+    const action = reg.item({
+      thread: { id: "thr_src", projectId: "proj_1" },
+      composer: null,
+      data,
+    } as never);
+    expect(action).not.toBeNull();
+    act(() => {
+      action!.run({} as never);
+    });
+
+    expect(liveComposer.insert).toHaveBeenCalledTimes(1);
+    expect(liveComposer.focus).toHaveBeenCalledTimes(1);
   });
 });

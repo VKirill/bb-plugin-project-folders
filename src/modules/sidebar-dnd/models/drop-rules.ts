@@ -79,7 +79,10 @@ export function moveTargetForChat(
     projectId: folder.projectId,
     folderId: root ? null : folder.id,
     hostId: folder.hostId,
-    sameDevice: chat.host?.id === folder.hostId && !isGroupFolder(folder),
+    sameDevice:
+      Boolean(chat.environment) &&
+      chat.host?.id === folder.hostId &&
+      !isGroupFolder(folder),
   };
 }
 
