@@ -85,7 +85,7 @@ import {
   foreignHost,
   isGroupFolder,
   sectionLevel,
-  useTree,
+  useTreeWithThreads,
   type Modal,
 } from "./src/modules/tree-data";
 import {
@@ -398,7 +398,17 @@ function Tree(props: PluginThreadListProps) {
   const LazyDialogs = useMemo(() => getLazyTreeDialogs(), []);
   const language = useLanguage();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const { rpc, data, error, refresh } = useTree();
+  const {
+    threads,
+    projects,
+    status,
+    hasMorePages,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    fetchAllPages,
+  } = useThreadPages();
+  const { rpc, data, error, refresh } = useTreeWithThreads(threads);
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
@@ -415,16 +425,6 @@ function Tree(props: PluginThreadListProps) {
       hidden: isHidden(f, root) ? undefined : true,
     }).catch((e) => showPluginError(e));
   };
-  const {
-    threads,
-    projects,
-    status,
-    hasMorePages,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    fetchNextPage,
-    fetchAllPages,
-  } = useThreadPages();
   const splitLayout = hasRuntimeMember("useSidebarSplitLayout")
     ? useSidebarSplitLayout()
     : null;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { moveHostContract } from "../../../../../move-contract";
+import { userError } from "../../../../../user-error";
 
 const CHUNK_BINARY_BYTES = 768 * 1024;
 
@@ -21,14 +22,12 @@ export async function exportNativeThreadFile(args: {
   const { bb, threadId, hostId, directory, rootDirectory } = args;
   const exporter = bb.sdk.threads.experimental_export;
   if (typeof exporter !== "function") {
-    throw new Error(
-      `Native thread export API threads.experimental_export is unavailable for ${threadId}`,
-    );
+    throw userError("srv_export_native_unavailable");
   }
 
   const data = await exporter({ threadId });
   if (!(data instanceof Uint8Array) || data.byteLength === 0) {
-    throw new Error(`Native thread export returned empty payload for ${threadId}`);
+    throw userError("srv_export_native_empty");
   }
 
   const client = bb.hosts.experimental_client({ contract: moveHostContract });
@@ -65,7 +64,7 @@ export async function exportNativeThreadFile(args: {
   }
 
   if (!finalPath) {
-    throw new Error(`Native thread export final chunk was not confirmed for ${threadId}`);
+    throw userError("srv_export_native_unconfirmed");
   }
 
   bb.log.debug(

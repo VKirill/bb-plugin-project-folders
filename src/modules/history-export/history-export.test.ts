@@ -120,7 +120,7 @@ describe("exportNativeThreadFile", () => {
         directory: "/work/.bb/chats/t1",
         rootDirectory: "/work",
       }),
-    ).rejects.toThrow(/experimental_export/);
+    ).rejects.toThrow(/srv_export_native_unavailable/);
 
     await expect(
       exportNativeThreadFile({
@@ -178,7 +178,7 @@ describe("exportNativeThreadFile", () => {
         directory: "/work/.bb/chats/t1",
         rootDirectory: "/work",
       }),
-    ).rejects.toThrow(/not confirmed/i);
+    ).rejects.toThrow(/srv_export_native_unconfirmed/);
   });
 });
 
@@ -248,6 +248,49 @@ describe("writeFileChunk path & symlink safety", () => {
     }
     await expect(writeFileChunk({ ...input, chunkIndex: 1, final: true })).rejects.toThrow(/srv_export_file_invalid/);
     expect(await readFile(first.path, "utf8")).toBe("retain");
+  });
+
+  it.each(["expiry", "abort"])("removes untouched plugin-owned temp file on %s", async (reason) => {
+    const directory = await makeTempDir("pf-export-cleanup-");
+    const input = {
+      rootDirectory: directory,
+      directory,
+      fileName: "chat.bb-thread",
+      uploadId: `upload_cleanup_${reason}`,
+      chunkIndex: 0,
+      dataBase64: Buffer.from("partial").toString("base64"),
+      final: false,
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const first = await writeFileChunk(input);
+    expect(await readFile(first.path, "utf8")).toBe("partial");
+    if (reason === "abort") {
+      await expect(writeFileChunk({ ...input, chunkIndex: 2 })).rejects.toThrow(/srv_export_file_invalid/);
+    } else {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await vi.waitFor(async () => {
+        await expect(lstat(first.path)).rejects.toMatchObject({ code: "ENOENT" });
+      });
+    }
+    await expect(lstat(first.path)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("rejects malformed base64 chunks before writing", async () => {
+    const directory = await makeTempDir("pf-export-b64-");
+    await expect(
+      writeFileChunk({
+        rootDirectory: directory,
+        directory,
+        fileName: "chat.bb-thread",
+        uploadId: "upload_bad_b64",
+        chunkIndex: 0,
+        dataBase64: "not valid base64!!!",
+        final: true,
+      }),
+    ).rejects.toThrow(/srv_export_file_invalid/);
+    await expect(lstat(path.join(directory, ".bb-export-upload_bad_b64.tmp"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it("writes multi-chunk files inside trusted rootDirectory and rejects path escapes", async () => {
@@ -599,6 +642,58 @@ describe("server delete_finalize and archive queue durability", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(await ask()).toEqual({ action: "wait" });
       main = section;
+      expect(await ask()).toEqual({ action: "wait" });
+      await waitForArchive(async () => expect(await ask()).toEqual({ action: "proceed" }));
+      expect(await readFile(path.join(section, ".bb", "chats", "t1", "t1.bb-thread")))
+        .toEqual(Buffer.from([7, 8, 9]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("exports a linked worktree created from the project root before delete_finalize proceeds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer(() => ctx.rootDir);
+    try {
+      ctx.h.harness.inspection.sdk.stub("environments.get", async () => ({
+        id: "e1",
+        projectId: "p1",
+        hostId: "h1",
+        path: path.join(ctx.rootDir, "..", "wt-from-root"),
+        isWorktree: true,
+      }));
+      const hook = ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      const ask = () => hook({ threadId: "t1", projectId: "p1" });
+      expect(await ask()).toEqual({ action: "wait" });
+      await waitForArchive(async () => expect(await ask()).toEqual({ action: "proceed" }));
+      expect(await readFile(path.join(ctx.rootDir, ".bb", "chats", "t1", "t1.bb-thread")))
+        .toEqual(Buffer.from([7, 8, 9]));
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("exports a BB Harness thread using workEnvironmentIds before delete_finalize proceeds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      const section = path.join(ctx.rootDir, "harness-sec");
+      await mkdir(section);
+      ctx.h.bb.storage.database().prepare(
+        "INSERT INTO folders (id,projectId,hostId,name,path,sort) VALUES ('harness-sec','p1','h1','Harness',?,0)",
+      ).run(section);
+      ctx.h.harness.inspection.sdk.stub("threads.get", async () => ({
+        ...makeThreadResponse({ id: "t1", projectId: "p1", environmentId: null }),
+        workEnvironmentIds: ["e_work"],
+      }));
+      ctx.h.harness.inspection.sdk.stub("environments.get", async (input: { environmentId: string }) => {
+        if (input.environmentId === "e_work") {
+          return { id: "e_work", projectId: "p1", hostId: "h1", path: section };
+        }
+        throw new Error("Environment not found");
+      });
+      const hook = ctx.h.harness.inspection.registrations.hooks["thread.delete_finalize"]!;
+      const ask = () => hook({ threadId: "t1", projectId: "p1" });
       expect(await ask()).toEqual({ action: "wait" });
       await waitForArchive(async () => expect(await ask()).toEqual({ action: "proceed" }));
       expect(await readFile(path.join(section, ".bb", "chats", "t1", "t1.bb-thread")))

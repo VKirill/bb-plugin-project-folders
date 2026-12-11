@@ -6,7 +6,6 @@ import {
   open,
   opendir,
   realpath,
-  rename,
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -40,7 +39,11 @@ export type WriteFileChunkOutput = z.infer<typeof writeFileChunkOutput>;
 
 const SAFE_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 const SAFE_UPLOAD_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const STRICT_BASE64 =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const UPLOAD_TTL_MS = 5 * 60 * 1000;
+const MAX_ACTIVE_UPLOADS = 32;
+const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 interface PinnedDirectory {
   readonly realRoot: string;
@@ -60,9 +63,11 @@ interface PinnedDirectory {
 interface ActiveUpload {
   readonly dir: PinnedDirectory;
   readonly fileName: string;
+  readonly tempName: string;
   readonly tempDev: number | bigint;
   readonly tempIno: number | bigint;
   expectedChunkIndex: number;
+  totalBytes: number;
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
@@ -340,13 +345,44 @@ async function assertTargetAvailable(
   }
 }
 
+async function removeOwnedTempFile(
+  dir: PinnedDirectory,
+  tempName: string,
+  tempDev: number | bigint,
+  tempIno: number | bigint,
+): Promise<void> {
+  if (!tempIno) return;
+  try {
+    if (dir.windowsRoot) {
+      await windowsAt(dir.windowsRoot, {
+        op: "discard",
+        dirId: `${dir.dirDev}:${dir.dirIno}`,
+        temp: tempName,
+        tempId: `${tempDev}:${tempIno}`,
+      });
+    } else if (dir.posixHandle) {
+      await posixAt(dir.posixHandle, "discard", tempName, [
+        String(tempDev),
+        String(tempIno),
+      ]);
+    }
+  } catch {
+    // Best-effort cleanup of plugin-owned temp file; never mask original error.
+  }
+}
+
 async function discardActiveUpload(uploadId: string): Promise<void> {
   const active = activeUploads.get(uploadId);
   if (!active) return;
   activeUploads.delete(uploadId);
   clearTimeout(active.timer);
-  // No portable unlink-if-still-owned operation. On abort/expiry a name may
-  // already belong to another upload: release the pin and leave any residue.
+  // Only remove the temp file if its (dev, ino) still matches what this upload created.
+  await removeOwnedTempFile(
+    active.dir,
+    active.tempName,
+    active.tempDev,
+    active.tempIno,
+  );
   await active.dir.close();
 }
 
@@ -384,8 +420,11 @@ async function writeChunk(
     fileName.includes("..") ||
     fileName.includes("/") ||
     fileName.includes("\\") ||
-    !SAFE_UPLOAD_ID.test(uploadId)
+    !SAFE_UPLOAD_ID.test(uploadId) ||
+    dataBase64.length % 4 !== 0 ||
+    !STRICT_BASE64.test(dataBase64)
   ) {
+    if (chunkIndex > 0) await discardActiveUpload(uploadId);
     throw userError("srv_export_file_invalid");
   }
 
@@ -396,6 +435,9 @@ async function writeChunk(
   if (chunkIndex === 0) {
     if (activeUploads.has(uploadId)) {
       throw userError("srv_export_file_invalid");
+    }
+    if (!final && activeUploads.size >= MAX_ACTIVE_UPLOADS) {
+      throw userError("srv_export_chunk_failed");
     }
     pinnedDir = await resolveAndPinDirectory(rootDirectory, directory);
   } else {
@@ -454,6 +496,15 @@ async function writeChunk(
   const darwinDir = process.platform === "darwin" ? pinnedDir.posixHandle : null;
   const targetArgs = [fileName, overwriteSameName ? "1" : "0"];
   const bytes = Buffer.from(dataBase64, "base64");
+  const nextTotalBytes = (activeUpload?.totalBytes ?? 0) + bytes.byteLength;
+  if (nextTotalBytes > MAX_UPLOAD_BYTES) {
+    if (activeUpload) {
+      await discardActiveUpload(uploadId);
+    } else {
+      await pinnedDir.close();
+    }
+    throw userError("srv_export_file_invalid");
+  }
   const noFollow = fsConstants.O_NOFOLLOW ?? 0;
   const flags =
     chunkIndex === 0
@@ -537,6 +588,7 @@ async function writeChunk(
   if (!final) {
     if (activeUpload) {
       activeUpload.expectedChunkIndex = chunkIndex + 1;
+      activeUpload.totalBytes = nextTotalBytes;
       activeUpload.timer.refresh?.();
     } else {
       const timer = setTimeout(() => {
@@ -547,9 +599,11 @@ async function writeChunk(
       activeUploads.set(uploadId, {
         dir: pinnedDir,
         fileName,
+        tempName,
         tempDev,
         tempIno,
         expectedChunkIndex: 1,
+        totalBytes: nextTotalBytes,
         timer,
       });
     }
@@ -570,35 +624,24 @@ async function writeChunk(
     if (pinnedDir.windowsRoot) {
       // The write helper has already renamed the verified open file relative to
       // the verified directory. Never repeat the operation by pathname.
-    } else if (pinnedDir.posixHandle && (darwinDir || !overwriteSameName)) {
-      await posixAt(pinnedDir.posixHandle, "publish", tempName, [...targetArgs, String(tempDev), String(tempIno)]);
+    } else if (pinnedDir.posixHandle) {
+      await posixAt(pinnedDir.posixHandle, "publish", tempName, [
+        ...targetArgs,
+        String(tempDev),
+        String(tempIno),
+      ]);
       await pinnedDir.verify();
     } else {
-      await assertTargetAvailable(targetRef, overwriteSameName);
-      const tempStat = await lstat(tempRef, { bigint: true });
-      if (
-        tempStat.isSymbolicLink() ||
-        !tempStat.isFile() ||
-        !sameFileId(tempStat, { dev: tempDev, ino: tempIno })
-      ) {
-        throw userError("srv_export_file_invalid");
-      }
-      await rename(tempRef, targetRef);
-      await pinnedDir.verify();
-      const renamedStat = await lstat(targetRef, { bigint: true });
-      if (
-        renamedStat.isSymbolicLink() ||
-        !renamedStat.isFile() ||
-        !sameFileId(renamedStat, { dev: tempDev, ino: tempIno })
-      ) {
-        throw userError("srv_export_file_invalid");
-      }
+      throw userError("srv_export_file_invalid");
     }
     return {
       path: logicalTargetPath,
       bytesWritten: bytes.byteLength,
       completed: true,
     };
+  } catch (error) {
+    await removeOwnedTempFile(pinnedDir, tempName, tempDev, tempIno);
+    throw error;
   } finally {
     await pinnedDir.close();
   }

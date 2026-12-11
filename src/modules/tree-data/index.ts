@@ -9,4 +9,4 @@ export {
   type Modal,
   type Target,
 } from "./models/folder-tree";
-export { useTree } from "./ui/use-tree";
+export { useTree, useTreeWithThreads } from "./ui/use-tree";

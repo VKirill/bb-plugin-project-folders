@@ -5,6 +5,8 @@ export const DEFAULT_WINDOW_OVERSCAN = 8;
 export interface WindowRangeInput {
   readonly total: number;
   readonly rowHeight: number;
+  /** Optional per-row measured heights; unmeasured entries fall back to `rowHeight`. */
+  readonly itemHeights?: readonly (number | undefined)[];
   readonly listTop: number;
   readonly viewportTop: number;
   readonly viewportBottom: number;
@@ -25,6 +27,7 @@ export interface WindowRangeResult {
 export function computeWindowRange({
   total,
   rowHeight,
+  itemHeights,
   listTop,
   viewportTop,
   viewportBottom,
@@ -46,13 +49,57 @@ export function computeWindowRange({
     };
   }
 
+  const heightAt = (index: number): number => {
+    const measured = itemHeights?.[index];
+    return typeof measured === "number" && measured > 0
+      ? measured
+      : safeRowHeight;
+  };
+
   const visibleTop = viewportTop - listTop;
   const visibleBottom = viewportBottom - listTop;
-  const rawFrom = Math.floor(visibleTop / safeRowHeight) - overscan;
-  const rawTo = Math.ceil(visibleBottom / safeRowHeight) + overscan;
 
-  const from = Math.max(0, Math.min(total, rawFrom));
-  const to = Math.max(from, Math.min(total, rawTo));
+  let from: number;
+  let to: number;
+
+  if (!itemHeights || itemHeights.length === 0) {
+    const rawFrom = Math.floor(visibleTop / safeRowHeight) - overscan;
+    const rawTo = Math.ceil(visibleBottom / safeRowHeight) + overscan;
+    from = Math.max(0, Math.min(total, rawFrom));
+    to = Math.max(from, Math.min(total, rawTo));
+  } else {
+    let cursor = 0;
+    let firstVisible = total;
+    let lastVisibleExclusive = total;
+    let foundEnd = false;
+    for (let i = 0; i < total; i++) {
+      const h = heightAt(i);
+      const next = cursor + h;
+      if (firstVisible === total && next > visibleTop) {
+        firstVisible = i;
+      }
+      if (!foundEnd && cursor >= visibleBottom) {
+        lastVisibleExclusive = i;
+        foundEnd = true;
+      }
+      cursor = next;
+    }
+    const totalHeight = cursor;
+    if (visibleBottom <= 0) {
+      from = 0;
+      to = Math.max(
+        0,
+        Math.min(total, Math.ceil(visibleBottom / safeRowHeight) + overscan),
+      );
+    } else if (visibleTop >= totalHeight) {
+      const rowsPastEnd = Math.floor((visibleTop - totalHeight) / safeRowHeight);
+      from = Math.max(0, Math.min(total, total - Math.max(0, overscan - rowsPastEnd)));
+      to = total;
+    } else {
+      from = Math.max(0, Math.min(total, firstVisible - overscan));
+      to = Math.max(from, Math.min(total, lastVisibleExclusive + overscan));
+    }
+  }
 
   const seen = new Set<number>();
   const beforePinned: number[] = [];
@@ -66,8 +113,25 @@ export function computeWindowRange({
   beforePinned.sort((a, b) => a - b);
   afterPinned.sort((a, b) => a - b);
 
-  const hiddenBefore = Math.max(0, from - beforePinned.length);
-  const hiddenAfter = Math.max(0, total - to - afterPinned.length);
+  let topSpacerPx = 0;
+  let bottomSpacerPx = 0;
+  if (!itemHeights || itemHeights.length === 0) {
+    const hiddenBefore = Math.max(0, from - beforePinned.length);
+    const hiddenAfter = Math.max(0, total - to - afterPinned.length);
+    topSpacerPx = Math.round(hiddenBefore * safeRowHeight);
+    bottomSpacerPx = Math.round(hiddenAfter * safeRowHeight);
+  } else {
+    const beforeSet = new Set(beforePinned);
+    const afterSet = new Set(afterPinned);
+    for (let i = 0; i < from; i++) {
+      if (!beforeSet.has(i)) topSpacerPx += heightAt(i);
+    }
+    for (let i = to; i < total; i++) {
+      if (!afterSet.has(i)) bottomSpacerPx += heightAt(i);
+    }
+    topSpacerPx = Math.round(topSpacerPx);
+    bottomSpacerPx = Math.round(bottomSpacerPx);
+  }
 
   return {
     windowed: true,
@@ -75,7 +139,7 @@ export function computeWindowRange({
     to,
     beforePinned,
     afterPinned,
-    topSpacerPx: Math.round(hiddenBefore * safeRowHeight),
-    bottomSpacerPx: Math.round(hiddenAfter * safeRowHeight),
+    topSpacerPx,
+    bottomSpacerPx,
   };
 }

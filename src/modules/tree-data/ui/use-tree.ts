@@ -4,6 +4,7 @@ import {
   experimental_useRpcRefresh,
   experimental_useSidebarThreads,
   useRpc,
+  type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import { followParentPlaces } from "../../../../chat-list";
 import { errorText } from "../../../../error-text";
@@ -20,7 +21,7 @@ const EMPTY_DATA = {
   machines: [] as { id: string; name: string; connected: boolean }[],
 };
 
-export function useTree() {
+export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
   const rpc = useRpc<typeof rpcContract>();
   const query = experimental_useRpcQuery({
     contract: treeReadRpc,
@@ -40,7 +41,6 @@ export function useTree() {
   }, [refreshRpc]);
 
   // Children of a hand-filed chat sit with it; `filed` keeps the hand-filed ones.
-  const { threads } = experimental_useSidebarThreads();
   const data = useMemo(() => {
     const raw = query.data ?? EMPTY_DATA;
     const places = raw.places ?? {};
@@ -55,4 +55,9 @@ export function useTree() {
 
   const error = query.error ? errorText(query.error) : "";
   return { rpc, data, error, refresh };
+}
+
+export function useTree() {
+  const { threads } = experimental_useSidebarThreads();
+  return useTreeWithThreads(threads);
 }

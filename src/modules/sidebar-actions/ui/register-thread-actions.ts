@@ -4,8 +4,6 @@ import {
   experimental_copyToClipboard,
   experimental_useActiveComposer,
   experimental_useSidebarThreads,
-  useBbContext,
-  useComposers,
   type PluginAppBuilder,
   type PluginComposerApi,
   type PluginSidebarThread,
@@ -25,35 +23,17 @@ import { showSidebarNotice } from "./notice-store";
 interface InsertActionData {
   byId: ReadonlyMap<string, PluginSidebarThread>;
   activeComposer: PluginComposerApi | null;
-  composers: readonly PluginComposerApi[];
-  activeThreadId: string | null;
   lang: string;
 }
 
 function pickTargetComposer(
-  contextComposer: PluginComposerApi | null,
+  contextComposer: PluginComposerApi | null | undefined,
   data: InsertActionData,
 ): PluginComposerApi | null {
-  const preferred = contextComposer ?? data.activeComposer ?? null;
-  if (data.activeThreadId) {
-    if (
-      preferred &&
-      preferred.scope.kind !== "new-thread"
-    ) {
-      return preferred;
-    }
-    const matchingOpenThread = data.composers.find(
-      (item) =>
-        item.scope.kind === "thread" &&
-        item.scope.threadId === data.activeThreadId,
-    );
-    if (matchingOpenThread) return matchingOpenThread;
-    const anyThreadComposer = data.composers.find(
-      (item) => item.scope.kind === "thread",
-    );
-    if (anyThreadComposer) return anyThreadComposer;
-  }
-  return preferred ?? data.composers[0] ?? null;
+  // Trust the composer BB resolves for the focused surface, including `null`
+  // when the focused pane has no composer (so we never mutate another pane).
+  if (contextComposer !== undefined) return contextComposer;
+  return data.activeComposer ?? null;
 }
 
 function toRefTargets(
@@ -101,7 +81,7 @@ function insertPlainFallback(
 
 function insertThreadRefs(
   targets: readonly PluginThreadActionTarget[],
-  contextComposer: PluginComposerApi | null,
+  contextComposer: PluginComposerApi | null | undefined,
   data: InsertActionData,
 ): void {
   if (targets.length === 0) return;
@@ -113,8 +93,6 @@ function insertThreadRefs(
     composerScopeKind: composer?.scope.kind ?? null,
     composerThreadId:
       composer?.scope.kind === "thread" ? composer.scope.threadId : null,
-    activeThreadId: data.activeThreadId,
-    composersCount: data.composers.length,
   });
   if (!composer) {
     showSidebarNotice(
@@ -195,10 +173,6 @@ export function registerSidebarThreadActions(app: PluginAppBuilder): void {
       const activeComposer = hasRuntimeMember("experimental_useActiveComposer")
         ? experimental_useActiveComposer()
         : null;
-      const composers = hasRuntimeMember("useComposers") ? useComposers() : [];
-      const bbContext = hasRuntimeMember("useBbContext")
-        ? useBbContext()
-        : null;
       const byId = useMemo(
         () => new Map(threads.map((thread) => [thread.id, thread])),
         [threads],
@@ -206,8 +180,6 @@ export function registerSidebarThreadActions(app: PluginAppBuilder): void {
       return {
         byId,
         activeComposer,
-        composers,
-        activeThreadId: bbContext?.threadId ?? null,
         lang,
       };
     },

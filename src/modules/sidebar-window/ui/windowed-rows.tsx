@@ -28,9 +28,17 @@ export function WindowedRows<T>({
 }: WindowedRowsProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rowHeightRef = useRef(DEFAULT_ROW_HEIGHT_PX);
+  const measuredHeightsRef = useRef(new Map<string, number>());
+  const recomputeRef = useRef<(() => void) | null>(null);
   const lastLoggedRef = useRef("");
   const shouldWindow =
     items.length > WINDOW_ROW_THRESHOLD && Boolean(scrollElement);
+
+  const itemKeys = items.map((item, index) =>
+    getItemKey ? getItemKey(item) : String(index),
+  );
+  const itemKeysRef = useRef(itemKeys);
+  itemKeysRef.current = itemKeys;
 
   const resolvedPinnedIndices = (() => {
     if (pinnedKeys && getItemKey) {
@@ -64,20 +72,88 @@ export function WindowedRows<T>({
   const pinnedRef = useRef(resolvedPinnedIndices);
   pinnedRef.current = resolvedPinnedIndices;
 
-  useLayoutEffect(() => {
+  const safeFrom = Math.max(0, Math.min(items.length, range.from));
+  const safeTo = Math.max(safeFrom, Math.min(items.length, range.to));
+  const beforePinned =
+    pinnedKeys && getItemKey
+      ? resolvedPinnedIndices.filter((index) => index >= 0 && index < safeFrom)
+      : range.beforePinned.filter(
+          (index) =>
+            index >= 0 && index < safeFrom && items[index] !== undefined,
+        );
+  const afterPinned =
+    pinnedKeys && getItemKey
+      ? resolvedPinnedIndices.filter(
+          (index) => index >= safeTo && index < items.length,
+        )
+      : range.afterPinned.filter(
+          (index) =>
+            index >= safeTo &&
+            index < items.length &&
+            items[index] !== undefined,
+        );
+
+  const renderedIndices =
+    !shouldWindow || !range.windowed
+      ? Array.from({ length: items.length }, (_, i) => i)
+      : [
+          ...beforePinned,
+          ...Array.from({ length: safeTo - safeFrom }, (_, offset) => safeFrom + offset),
+          ...afterPinned,
+        ];
+  const renderedIndicesRef = useRef(renderedIndices);
+  renderedIndicesRef.current = renderedIndices;
+  const renderedSignature = `${range.windowed ? 1 : 0}:${safeFrom}:${safeTo}:${beforePinned.join(",")}:${afterPinned.join(",")}:${items.length}`;
+
+  const measureRenderedRows = (): boolean => {
     const container = containerRef.current;
-    if (!container) return;
-    const firstRow = container.querySelector<HTMLElement>(".pf-thread");
-    if (firstRow) {
-      const measured = firstRow.getBoundingClientRect().height;
-      if (measured >= 16 && measured <= 160) {
-        rowHeightRef.current = measured;
+    if (!container) return false;
+    const keys = itemKeysRef.current;
+    const indices = renderedIndicesRef.current;
+    const map = measuredHeightsRef.current;
+    if (map.size > keys.length + 64) {
+      const live = new Set(keys);
+      for (const key of map.keys()) {
+        if (!live.has(key)) map.delete(key);
       }
     }
-  }, [items.length]);
+    const rowElements = Array.from(container.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.classList.contains("pf-window-spacer"),
+    );
+    const count = Math.min(rowElements.length, indices.length);
+    const hadMeasurements = map.size > 0;
+    let changed = false;
+    let firstMeasured: number | null = null;
+    for (let i = 0; i < count; i++) {
+      const idx = indices[i]!;
+      const key = keys[idx];
+      if (key === undefined) continue;
+      const measured = rowElements[i]!.getBoundingClientRect().height;
+      if (measured >= 16 && measured <= 240) {
+        if (firstMeasured === null) firstMeasured = measured;
+        if (map.get(key) !== measured) {
+          map.set(key, measured);
+          changed = true;
+        }
+      }
+    }
+    if (!hadMeasurements && firstMeasured !== null) {
+      rowHeightRef.current = firstMeasured;
+    }
+    return changed;
+  };
+
+  useLayoutEffect(() => {
+    if (measureRenderedRows()) {
+      recomputeRef.current?.();
+    }
+  }, [renderedSignature]);
 
   useLayoutEffect(() => {
     if (!shouldWindow || !scrollElement) {
+      recomputeRef.current = null;
       setRange({
         windowed: false,
         from: 0,
@@ -96,11 +172,19 @@ export function WindowedRows<T>({
       rafId = null;
       const container = containerRef.current;
       if (!container) return;
+      measureRenderedRows();
       const viewportRect = scrollElement.getBoundingClientRect();
       const listRect = container.getBoundingClientRect();
+      const map = measuredHeightsRef.current;
+      const keys = itemKeysRef.current;
+      const itemHeights =
+        map.size > 0
+          ? keys.map((key) => map.get(key))
+          : undefined;
       const next = computeWindowRange({
         total: items.length,
         rowHeight: rowHeightRef.current,
+        itemHeights,
         listTop: listRect.top,
         viewportTop: viewportRect.top,
         viewportBottom: viewportRect.bottom,
@@ -135,6 +219,7 @@ export function WindowedRows<T>({
       }
     };
 
+    recomputeRef.current = recompute;
     recompute();
     scrollElement.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule, { passive: true });
@@ -148,11 +233,19 @@ export function WindowedRows<T>({
       observer.observe(containerRef.current);
     }
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      resizeObserver = new ResizeObserver(schedule);
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      recomputeRef.current = null;
       if (rafId !== null) cancelAnimationFrame(rafId);
       scrollElement.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       observer?.disconnect();
+      resizeObserver?.disconnect();
     };
   }, [group, items.length, pinnedKey, scrollElement, shouldWindow]);
 
@@ -163,27 +256,6 @@ export function WindowedRows<T>({
       </div>
     );
   }
-
-  const safeFrom = Math.max(0, Math.min(items.length, range.from));
-  const safeTo = Math.max(safeFrom, Math.min(items.length, range.to));
-  const beforePinned =
-    pinnedKeys && getItemKey
-      ? resolvedPinnedIndices.filter((index) => index >= 0 && index < safeFrom)
-      : range.beforePinned.filter(
-          (index) =>
-            index >= 0 && index < safeFrom && items[index] !== undefined,
-        );
-  const afterPinned =
-    pinnedKeys && getItemKey
-      ? resolvedPinnedIndices.filter(
-          (index) => index >= safeTo && index < items.length,
-        )
-      : range.afterPinned.filter(
-          (index) =>
-            index >= safeTo &&
-            index < items.length &&
-            items[index] !== undefined,
-        );
 
   return (
     <div ref={containerRef} className="pf-window-rows">

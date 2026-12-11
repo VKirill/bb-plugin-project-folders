@@ -88,7 +88,7 @@ import {
   isGroupFolder,
   reparentTargets,
   sectionLevel,
-  useTree,
+  useTreeWithThreads,
   type Modal,
 } from "../../tree-data";
 import {
@@ -102,7 +102,8 @@ import MoveToGroupDialog from "./dialogs/move-to-group-dialog";
 import ProjectDialog from "./dialogs/project-dialog";
 
 export function Panel({ subPath }: PluginNavPanelProps) {
-  const { rpc, data, error, refresh } = useTree();
+  const { threads } = experimental_useSidebarThreads();
+  const { rpc, data, error, refresh } = useTreeWithThreads(threads);
   const sessionPolicyAvailable = useSessionPolicyAvailable();
   const workingFoldersAvailable = useWorkingFoldersAvailable();
   const [submitError, setSubmitError] = useState("");
@@ -152,7 +153,6 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     };
   }, [subPath, data.folders.length, data.roots.length]);
   useLanguage();
-  const { threads } = experimental_useSidebarThreads();
   const threadActions = useThreadCommands();
   const [modal, setModal] = useState<Modal | null>(null);
   const [newProject, setNewProject] = useState(false);

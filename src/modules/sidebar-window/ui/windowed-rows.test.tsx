@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { WindowedRows } from "./windowed-rows";
 
 afterEach(() => {
@@ -97,5 +97,111 @@ describe("WindowedRows", () => {
         />,
       ),
     ).not.toThrow();
+  });
+
+  it("measures rows individually and scrolls mixed-height rows accurately", () => {
+    const scrollElement = document.createElement("div");
+    scrollElement.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 200,
+        left: 0,
+        right: 200,
+        width: 200,
+        height: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const items = Array.from({ length: 60 }, (_, i) => ({
+      id: `m${i}`,
+      height: i < 12 ? 64 : 32,
+    }));
+
+    let listTop = 0;
+    const { container } = render(
+      <WindowedRows
+        group="mixed"
+        items={items}
+        scrollElement={scrollElement}
+        getItemKey={(item) => item.id}
+        renderItem={(item) => (
+          <div
+            key={item.id}
+            className="pf-thread"
+            data-row-id={item.id}
+            ref={(el) => {
+              if (el) {
+                el.getBoundingClientRect = () =>
+                  ({
+                    top: 0,
+                    bottom: item.height,
+                    left: 0,
+                    right: 200,
+                    width: 200,
+                    height: item.height,
+                    x: 0,
+                    y: 0,
+                    toJSON: () => ({}),
+                  }) as DOMRect;
+              }
+            }}
+          >
+            {item.id}
+          </div>
+        )}
+      />,
+    );
+
+    const listEl = container.querySelector(".pf-window-rows") as HTMLElement;
+    listEl.getBoundingClientRect = () =>
+      ({
+        top: listTop,
+        bottom: listTop + 2304,
+        left: 0,
+        right: 200,
+        width: 200,
+        height: 2304,
+        x: 0,
+        y: listTop,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    };
+    try {
+      // First pass measures the initial rows (rows 0..11 are 64px tall).
+      act(() => {
+        scrollElement.dispatchEvent(new Event("scroll"));
+        while (rafCallbacks.length) rafCallbacks.shift()!(0);
+      });
+
+      // Scroll down 640px: with 10 rows * 64px = 640px, row 10 is at the top of the viewport.
+      // (A uniform 32px estimate would have jumped to row 20 and skipped rows 10..11!)
+      listTop = -640;
+      act(() => {
+        scrollElement.dispatchEvent(new Event("scroll"));
+        while (rafCallbacks.length) rafCallbacks.shift()!(0);
+      });
+
+      const renderedIds = Array.from(
+        container.querySelectorAll<HTMLElement>("[data-row-id]"),
+      ).map((el) => el.dataset.rowId);
+
+      // Overscan 8 means rows from index 2 (10 - 8) onward are mounted; rows 0..1 are hidden (2 * 64 = 128px).
+      expect(renderedIds).toContain("m10");
+      expect(renderedIds).toContain("m11");
+      expect(renderedIds).toContain("m12");
+      expect(renderedIds).not.toContain("m0");
+      const topSpacer = container.querySelector(".pf-window-spacer") as HTMLElement;
+      expect(topSpacer.style.height).toBe("128px");
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+    }
   });
 });

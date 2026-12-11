@@ -2105,12 +2105,33 @@ export default async function plugin(bb: BbPluginApi) {
     changed();
     return folder;
   }
-  async function exportFolder(t: Awaited<ReturnType<typeof bb.sdk.threads.get>>, confirmAbsence = false) {
-    if (t.environmentId === null) return null;
-    if (!t.environmentId) throw userError("srv_export_waiting");
-    const env = await bb.sdk.environments.get({
-      environmentId: t.environmentId,
-    });
+  function threadEnvironmentIds(
+    t: Pick<Awaited<ReturnType<typeof bb.sdk.threads.get>>, "environmentId"> & {
+      workEnvironmentIds?: readonly string[] | null;
+      experimental_workEnvironmentIds?: readonly string[] | null;
+    },
+  ): string[] {
+    const raw = [
+      t.environmentId,
+      ...(Array.isArray(t.workEnvironmentIds) ? t.workEnvironmentIds : []),
+      ...(Array.isArray(t.experimental_workEnvironmentIds)
+        ? t.experimental_workEnvironmentIds
+        : []),
+    ];
+    const seen = new Set<string>();
+    const ids: string[] = [];
+    for (const id of raw) {
+      if (typeof id === "string" && id.length > 0 && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+    return ids;
+  }
+  async function exportFolder(
+    t: Awaited<ReturnType<typeof bb.sdk.threads.get>>,
+    confirmAbsence = false,
+  ) {
     const placedId = (
       db
         .prepare("SELECT folderId FROM thread_places WHERE threadId=?")
@@ -2121,32 +2142,111 @@ export default async function plugin(bb: BbPluginApi) {
       : undefined;
     // A group has no folder: a chat filed there still works where it runs.
     const placed = isGroup(placedNode) ? undefined : placedNode;
-    const ownRoots = placed ? [] : (await roots()).filter(
-      (r) => r.projectId === t.projectId && r.hostId === env.hostId,
-    );
-    const section = placed ? null : sectionForEnvironment(
-      env.hostId, env.path ?? "", t.projectId, ownRoots.map((r) => r.path), env.additionalPaths,
-    );
-    const f = placed ?? (section && bindFolder(section, env.hostId)) ??
-      ownRoots.find((r) => r.path === canonicalPath(env.hostId, env.path ?? ""));
-    if (f) return f;
-    if (!env.path || !env.hostId) throw userError("srv_export_waiting");
-    // A cold sidebar cache is not proof that a linked checkout has no section.
-    if (confirmAbsence && env.isWorktree) {
-      const result = await bb.hosts.experimental_client({ contract: moveHostContract })
-        .call("worktree_origins", { paths: [env.path] }, { hostId: env.hostId });
-      const origin = result.origins.find((o) => o.path === env.path);
-      if (!origin?.main) throw userError("srv_export_waiting");
-      worktreeMains.set(worktreeCacheKey(env.hostId, env.path), { main: origin.main, at: Date.now() });
-      const resolved = sectionForEnvironment(env.hostId, env.path, t.projectId, ownRoots.map((r) => r.path), env.additionalPaths);
-      if (resolved) return bindFolder(resolved, env.hostId);
+    if (placed) return placed;
+
+    const envIds = threadEnvironmentIds(t);
+    if (envIds.length === 0) {
+      if (t.environmentId === null) return null;
+      throw userError("srv_export_waiting");
     }
+
+    const allRoots = await roots();
+    const resolveRootForPath = (
+      ownRoots: Folder[],
+      hostId: string,
+      candidatePath: string | null | undefined,
+    ) => {
+      if (!candidatePath) return undefined;
+      const normalized = canonicalPath(hostId, candidatePath);
+      return ownRoots.find((r) => r.path === normalized);
+    };
+
+    let sawWaiting = false;
+    for (const environmentId of envIds) {
+      let env: Awaited<ReturnType<typeof bb.sdk.environments.get>>;
+      try {
+        env = await bb.sdk.environments.get({ environmentId });
+      } catch (error) {
+        // A secondary linked work environment may have been removed while
+        // another attached environment still holds the thread's folder.
+        if (
+          envIds.length > 1 &&
+          environmentId !== t.environmentId &&
+          /not.found|http 404/i.test(String(error))
+        ) {
+          continue;
+        }
+        throw error;
+      }
+
+      const projectId = t.projectId || env.projectId || "";
+      const ownRoots = allRoots.filter(
+        (r) => (!projectId || r.projectId === projectId) && r.hostId === env.hostId,
+      );
+      const rootPaths = ownRoots.map((r) => r.path);
+      const section = sectionForEnvironment(
+        env.hostId,
+        env.path ?? "",
+        projectId,
+        rootPaths,
+        env.additionalPaths,
+      );
+      if (section) return bindFolder(section, env.hostId);
+
+      const directRoot =
+        resolveRootForPath(ownRoots, env.hostId, env.path) ??
+        replacedAdditionalPaths(env.additionalPaths)
+          .map((replaced) => resolveRootForPath(ownRoots, env.hostId, replaced))
+          .find((found): found is Folder => Boolean(found)) ??
+        resolveRootForPath(
+          ownRoots,
+          env.hostId,
+          env.path ? worktreeMains.get(worktreeCacheKey(env.hostId, env.path))?.main : null,
+        );
+      if (directRoot) return directRoot;
+
+      if (!env.path || !env.hostId) {
+        sawWaiting = true;
+        continue;
+      }
+      // A cold sidebar cache is not proof that a linked checkout has no section or project root.
+      if (confirmAbsence && env.isWorktree) {
+        const result = await bb.hosts
+          .experimental_client({ contract: moveHostContract })
+          .call("worktree_origins", { paths: [env.path] }, { hostId: env.hostId });
+        const origin = result.origins.find((o) => o.path === env.path);
+        if (!origin?.main) {
+          sawWaiting = true;
+          continue;
+        }
+        worktreeMains.set(worktreeCacheKey(env.hostId, env.path), {
+          main: origin.main,
+          at: Date.now(),
+        });
+        const resolved = sectionForEnvironment(
+          env.hostId,
+          env.path,
+          projectId,
+          rootPaths,
+          env.additionalPaths,
+        );
+        if (resolved) return bindFolder(resolved, env.hostId);
+        const originRoot = resolveRootForPath(ownRoots, env.hostId, origin.main);
+        if (originRoot) return originRoot;
+      }
+    }
+
+    if (sawWaiting) throw userError("srv_export_waiting");
     return null;
   }
   async function locate(threadId: string) {
     const t = await bb.sdk.threads.get({ threadId });
     const f = await exportFolder(t);
-    if (!f) throw userError(t.environmentId === null ? "srv_chat_no_workspace" : "srv_chat_not_in_tree");
+    if (!f) {
+      const noWorkspace =
+        t.environmentId === null && threadEnvironmentIds(t).length === 0;
+      throw userError(noWorkspace ? "srv_chat_no_workspace" : "srv_chat_not_in_tree");
+    }
     return { t, f };
   }
   /**
@@ -2155,16 +2255,30 @@ export default async function plugin(bb: BbPluginApi) {
    */
   async function naturalPlace(threadId: string): Promise<string | null> {
     const t = await bb.sdk.threads.get({ threadId });
-    if (!t.environmentId) return null;
-    const env = await bb.sdk.environments.get({
-      environmentId: t.environmentId,
-    });
-    const ownRoots = (await roots()).filter(
-      (r) => r.projectId === t.projectId && r.hostId === env.hostId,
-    );
-    return sectionForEnvironment(
-      env.hostId, env.path ?? "", t.projectId, ownRoots.map((r) => r.path), env.additionalPaths,
-    )?.id ?? null;
+    const envIds = threadEnvironmentIds(t);
+    if (envIds.length === 0) return null;
+    const allRoots = await roots();
+    for (const environmentId of envIds) {
+      let env: Awaited<ReturnType<typeof bb.sdk.environments.get>>;
+      try {
+        env = await bb.sdk.environments.get({ environmentId });
+      } catch {
+        continue;
+      }
+      const projectId = t.projectId || env.projectId || "";
+      const ownRoots = allRoots.filter(
+        (r) => (!projectId || r.projectId === projectId) && r.hostId === env.hostId,
+      );
+      const found = sectionForEnvironment(
+        env.hostId,
+        env.path ?? "",
+        projectId,
+        ownRoots.map((r) => r.path),
+        env.additionalPaths,
+      );
+      if (found) return found.id;
+    }
+    return null;
   }
   const syncing = new Map<
     string,

@@ -8,7 +8,7 @@ import { userError } from "../../../../user-error";
 const SCRIPT = `
 import os, stat, sys
 op, name, *args = sys.argv[1:]
-if not {os.mkdir, os.stat, os.open, os.rename} <= os.supports_dir_fd or os.stat not in os.supports_follow_symlinks or not hasattr(os, 'O_NOFOLLOW'):
+if not {os.mkdir, os.stat, os.open, os.rename, os.unlink} <= os.supports_dir_fd or os.stat not in os.supports_follow_symlinks or not hasattr(os, 'O_NOFOLLOW'):
     sys.exit(11)
 def identity(s):
     return [str(s.st_dev), str(s.st_ino)]
@@ -57,6 +57,20 @@ elif op == 'publish':
             sys.exit(12 if ctypes.get_errno() == errno.EEXIST else 11)
     if identity(entry(target)) != expected:
         sys.exit(11)
+elif op == 'discard':
+    expected = args
+    try:
+        s = entry(name)
+    except FileNotFoundError:
+        print(0, 0)
+        sys.exit(0)
+    if stat.S_ISREG(s.st_mode) and expected and identity(s) == expected:
+        try:
+            os.unlink(name, dir_fd=3)
+        except FileNotFoundError:
+            pass
+    print(0, 0)
+    sys.exit(0)
 else:
     sys.exit(11)
 print(*identity(s))
@@ -64,7 +78,7 @@ print(*identity(s))
 
 export async function posixAt(
   directory: FileHandle,
-  op: "directory" | "write" | "publish",
+  op: "directory" | "write" | "publish" | "discard",
   name: string,
   args: string[] = [],
   bytes?: Buffer,
