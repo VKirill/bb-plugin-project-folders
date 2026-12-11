@@ -404,7 +404,7 @@ it("keeps root, section and nested chat lists and Show all inside their own inde
     expect(children.style.paddingInlineStart).toBe("1px");
     const chats = children.querySelector<HTMLElement>(":scope > .pf-chats")!;
     expect(chats.style.marginInlineStart).toBe("17px");
-    expect(chats.querySelectorAll(":scope > .pf-thread")).toHaveLength(1);
+    expect(chats.querySelectorAll(".pf-thread")).toHaveLength(1);
     expect(chats.querySelector(":scope > .pf-show-more")).toBeTruthy();
     expect(chats.querySelector(".pf-folder")).toBeNull();
   }

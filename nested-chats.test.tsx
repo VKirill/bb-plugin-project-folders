@@ -137,6 +137,32 @@ async function mount(
   const props = { activeThreadId: active, onNavigate() {} };
   const view = renderSlot(app.threadLists[0]!, props, {
     sidebarThreads: { threads, projects: [] },
+    threadActions: (target, { requestRename }) => [
+      {
+        key: "bb--core/rename",
+        pluginId: "bb--core",
+        group: "2_organize",
+        action: {
+          label: "Rename",
+          icon: "Edit",
+          run: async () => {
+            requestRename(target.id);
+          },
+        },
+      },
+      {
+        key: "bb--core/pin",
+        pluginId: "bb--core",
+        group: "1_state",
+        action: { label: "Pin", icon: "Pin", run: async () => {} },
+      },
+      {
+        key: "bb--core/archive",
+        pluginId: "bb--core",
+        group: "4_lifecycle",
+        action: { label: "Archive", icon: "Archive", run: async () => {} },
+      },
+    ],
     rpc: { list: () => list } as never,
   });
   return { view, app, props };
@@ -174,10 +200,12 @@ it("draws children under their parents, each chat once, with a labelled toggle o
   expect(a.tabIndex).toBe(0);
   // The real toggle owns the chevron column; the group must not reserve it twice.
   expect(a.closest(".pf-chats")!.getAttribute("style")).toContain("margin-inline-start: 0");
-  const branch = a.closest(".pf-thread")!.nextElementSibling!;
+  const branch = a
+    .closest('[data-testid="bb-thread-actions-context-menu"]')!
+    .nextElementSibling!;
   expect(branch.classList.contains("pf-branch")).toBe(true);
   expect(
-    [...branch.querySelectorAll(":scope > .pf-thread .pf-thread-title")].map(
+    [...branch.querySelectorAll(".pf-thread .pf-thread-title")].map(
       (n) => n.textContent,
     ),
   ).toEqual(["a1"]);
@@ -620,15 +648,12 @@ it("builds the tree inside each section: a child filed elsewhere is a root of it
 it("drags only the chosen chat; the branch is neither moved nor reparented", async () => {
   const { view } = await mount(family());
   await view.findByText("a1");
-  const setData = vi.fn();
   const row = toggle(view, "a1").closest(".pf-thread")!;
-  expect(row.getAttribute("draggable")).toBe("true");
-  fireEvent.dragStart(row, { dataTransfer: { setData, effectAllowed: "" } });
-  expect(setData).toHaveBeenCalledTimes(1);
-  expect(setData).toHaveBeenCalledWith(
-    "application/x-bb-project-folders-thread",
-    "a1",
-  );
+  expect(row.getAttribute("draggable")).toBeNull();
+  fireEvent.pointerDown(row, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+  fireEvent.pointerMove(window, { clientX: 25, clientY: 25, pointerId: 1 });
+  expect(view.baseElement.querySelector(".pf-drag-ghost-label")?.textContent).toBe("a1");
+  fireEvent.pointerUp(window, { clientX: 25, clientY: 25, pointerId: 1 });
   expect(view.inspection.rpcCalls.map((c) => c.method)).not.toContain(
     "thread_place",
   );

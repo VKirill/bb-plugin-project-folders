@@ -5,7 +5,6 @@ import { usePrefs } from "./prefs-store";
 import { folderKey, projectKey } from "./preferences";
 import {
   MachineSidebar,
-  rootHostForThread,
   type MachineProjectScope,
 } from "./src/modules/machine-groups";
 import { ComposerProjectChip } from "./composer-chip";
@@ -27,7 +26,6 @@ import {
 } from "./chat-list";
 import {
   ancestorsInTree,
-  branchSummary,
   buildChatTree,
   parseCollapsedChats,
   visibleChatRows,
@@ -41,7 +39,6 @@ import {
   useMemo,
   useState,
   useRef,
-  type DragEventHandler,
 } from "react";
 import {
   definePluginApp,
@@ -49,8 +46,6 @@ import {
   useBbNavigate,
   experimental_useSidebarThreads,
   experimental_useProviders,
-  experimental_ProviderIcon as ProviderIcon,
-  type ExperimentalProviderIconProps,
   type PluginThreadListProps,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
@@ -77,11 +72,9 @@ import {
   DropdownMenuRadioItem,
 } from "./components/ui/dropdown-menu";
 import { Button } from "./components/ui/button";
-import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./src/modules/repo-hosting/ui";
-import { statusLabels, threadStatus } from "./thread-status";
 import {
   foreignHost,
   isGroupFolder,
@@ -91,10 +84,27 @@ import {
 } from "./src/modules/tree-data";
 import {
   markFolderThreadsRead,
+  registerSidebarThreadActions,
+  showSidebarNotice,
+  SidebarNotice,
   useThreadCommands,
 } from "./src/modules/sidebar-actions";
+import {
+  createSelectionStore,
+  useSelectionDismiss,
+  useSelectionState,
+} from "./src/modules/sidebar-selection";
+import {
+  DragGhost,
+  dropReasonText,
+  evaluateDrop,
+  moveChats,
+  rootForChat,
+  usePointerDrag,
+  type DropTargetEntry,
+} from "./src/modules/sidebar-dnd";
 import { showPluginError } from "./src/shared/ui/notify";
-import { ThreadStatusIcon } from "./src/modules/chat-list";
+import { ThreadRow } from "./src/modules/chat-list";
 import {
   sidebarTreeLayout,
   TREE_ROW_PADDING,
@@ -127,446 +137,6 @@ let cachedTreeDialogs: ReturnType<typeof createLazyTreeDialogs> | null = null;
 const getLazyTreeDialogs = () =>
   (cachedTreeDialogs ??= createLazyTreeDialogs());
 
-function ThreadRow({
-  thread,
-  active,
-  onNavigate,
-  onMove,
-  onUnplace,
-  worksIn,
-  onDrag,
-  threadDisplay,
-  provider,
-  branch,
-  nested,
-  reserveBranchToggle,
-}: {
-  /** Set on a chat that has chats below it. `summary` is present while collapsed. */
-  branch?: {
-    expanded: boolean;
-    onToggle: () => void;
-    summary: ReturnType<typeof branchSummary> | null;
-  };
-  /** The list contains chat branches, so rows use the tighter status layout. */
-  nested: boolean;
-  /** Keep leaves aligned with their expandable siblings at every depth. */
-  reserveBranchToggle: boolean;
-  threadDisplay: "classic" | "provider-status" | "provider-status-icon";
-  provider?: ExperimentalProviderIconProps["provider"] & { displayName: string };
-  onMove: (thread: PluginSidebarThread) => void;
-  /** Present while the chat is filed somewhere it does not work. */
-  onUnplace?: () => void;
-  /** The section the chat actually works in, shown when it sits elsewhere. */
-  worksIn?: { label: string; path: string };
-  onDrag: (thread: PluginSidebarThread | null) => void;
-  thread: PluginSidebarThread;
-  active: string | null;
-  onNavigate: () => void;
-}) {
-  const a = useThreadCommands();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [renameError, setRenameError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const renamePending = useRef(false);
-  const cancelled = useRef(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  // On phones the ⋯ button lives only on the active row; every other row
-  // opens the same menu through a 450 ms hold inside the link. The hold
-  // eats the tap that follows it so the menu does not close into a chat.
-  const compact = useIsCompactViewport();
-  const holdTimer = useRef<number | null>(null);
-  const holdOrigin = useRef({ x: 0, y: 0 });
-  const holdSwallowed = useRef(false);
-  const swallowTimer = useRef<number | null>(null);
-  const clearHold = () => {
-    if (holdTimer.current !== null) {
-      clearTimeout(holdTimer.current);
-      holdTimer.current = null;
-    }
-  };
-  const clearSwallowTimer = () => {
-    if (swallowTimer.current !== null) {
-      clearTimeout(swallowTimer.current);
-      swallowTimer.current = null;
-    }
-  };
-  /** The flag clears by itself: 700 ms after firing, or 400 ms after touchend. */
-  const armSwallowClear = (timeout: number) => {
-    clearSwallowTimer();
-    swallowTimer.current = window.setTimeout(() => {
-      swallowTimer.current = null;
-      holdSwallowed.current = false;
-    }, timeout);
-  };
-  useEffect(() => {
-    if (!compact) clearHold();
-  }, [compact]);
-  useEffect(
-    () => () => {
-      clearHold();
-      clearSwallowTimer();
-    },
-    [],
-  );
-  const beginRename = () => {
-    cancelled.current = false;
-    clearHold();
-    setDraft(thread.title || thread.titleFallback || "");
-    setRenameError("");
-    setMenuOpen(false);
-    setEditing(true);
-  };
-  useEffect(() => {
-    if (editing) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }
-  }, [editing]);
-  const saveRename = async () => {
-    if (cancelled.current || renamePending.current) return;
-    const title = draft.trim();
-    if (!title || title === thread.title) {
-      setEditing(false);
-      return;
-    }
-    renamePending.current = true;
-    setSaving(true);
-    try {
-      await a.rename(thread.id, title);
-      setEditing(false);
-    } catch (error) {
-      setRenameError(errorText(error));
-      inputRef.current?.focus();
-    } finally {
-      renamePending.current = false;
-      setSaving(false);
-    }
-  };
-  const status = threadStatus(thread);
-  const statusIconMode = threadDisplay === "provider-status-icon";
-  const touchHandlers = compact
-    ? {
-        onTouchStart: (event: React.TouchEvent<HTMLAnchorElement>) => {
-          // The tap after a fired hold opens the chat again only once a new
-          // touch (or the swallow timer) has cleared the flag.
-          holdSwallowed.current = false;
-          clearSwallowTimer();
-          const touch = event.touches[0];
-          if (!touch || event.touches.length > 1) {
-            clearHold();
-            return;
-          }
-          holdOrigin.current = { x: touch.clientX, y: touch.clientY };
-          clearHold();
-          holdTimer.current = window.setTimeout(() => {
-            holdTimer.current = null;
-            holdSwallowed.current = true;
-            armSwallowClear(700);
-            setMenuOpen(true);
-          }, 450);
-        },
-        onTouchMove: (event: React.TouchEvent<HTMLAnchorElement>) => {
-          if (holdTimer.current === null) return;
-          const touch = event.touches[0];
-          if (
-            touch &&
-            Math.hypot(
-              touch.clientX - holdOrigin.current.x,
-              touch.clientY - holdOrigin.current.y,
-            ) > 10
-          )
-            clearHold();
-        },
-        onTouchEnd: () => {
-          if (holdTimer.current !== null) clearHold();
-          else if (holdSwallowed.current) armSwallowClear(400);
-        },
-        onTouchCancel: () => clearHold(),
-      }
-    : {};
-  return (
-    <div
-      className={"pf-thread " + (active === thread.id ? "pf-active" : "")}
-      draggable={!editing}
-      onDragStart={(event) => {
-        if (menuOpen || editing) {
-          event.preventDefault();
-          return;
-        }
-        event.dataTransfer.setData(
-          "application/x-bb-project-folders-thread",
-          thread.id,
-        );
-        event.dataTransfer.effectAllowed = "move";
-        onDrag(thread);
-      }}
-      onDragEnd={() => onDrag(null)}
-      onContextMenu={(event) => {
-        if (editing) return;
-        event.preventDefault();
-        // The fired hold already opened this menu; the browser's own
-        // long-press contextmenu must not reopen what the user closed.
-        if (holdSwallowed.current) return;
-        setMenuOpen(true);
-      }}
-    >
-      {branch ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="pf-branch-toggle"
-          aria-expanded={branch.expanded}
-          aria-label={`${
-            branch.expanded ? t("Свернуть ветку") : t("Развернуть ветку")
-          }: ${thread.title || thread.titleFallback || ""}`}
-          onClick={branch.onToggle}
-        >
-          <Icon name={branch.expanded ? "ChevronDown" : "ChevronRight"} />
-        </Button>
-      ) : (
-        reserveBranchToggle && (
-          <span className="pf-branch-toggle" aria-hidden="true" />
-        )
-      )}
-      {editing ? (
-        <Input
-          ref={inputRef}
-          className="pf-thread-rename"
-          aria-label={t("Переименовать")}
-          value={draft}
-          disabled={saving}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => void saveRename()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void saveRename();
-            }
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              cancelled.current = true;
-              setEditing(false);
-            }
-          }}
-        />
-      ) : (
-        <a
-          href={"#" + thread.id}
-          data-sidebar-thread-shortcut-target=""
-          data-sidebar-thread-id={thread.id}
-          onClick={(e) => {
-            e.preventDefault();
-            if (holdSwallowed.current) return;
-            a.open(thread.id, { split: e.metaKey || e.ctrlKey });
-            onNavigate();
-          }}
-          className={[nested && "pf-nested-link", branch?.summary && "pf-branch-link"].filter(Boolean).join(" ") || undefined}
-          data-extras={
-            branch?.summary
-              ? Number(
-                  threadDisplay === "provider-status" &&
-                    !compact &&
-                    status !== "inactive",
-                ) + Number(!!worksIn)
-              : undefined
-          }
-          title={statusIconMode ? undefined : thread.indicatorLabel ?? undefined}
-          {...touchHandlers}
-        >
-          {threadDisplay === "classic" &&
-            (thread.hasPendingInteraction || thread.indicator === "runtime") && (
-              <span
-                className="pf-status"
-                aria-label={thread.indicatorLabel ?? t(statusLabels[thread.hasPendingInteraction ? "waiting" : "working"])}
-              >
-                {thread.hasPendingInteraction ? "◉" : "●"}
-              </span>
-            )}
-          {threadDisplay !== "classic" && (
-            <span
-              className="pf-provider"
-              data-provider-id={thread.providerId}
-              title={provider?.displayName ?? thread.providerId}
-              aria-label={provider?.displayName ?? thread.providerId}
-            >
-              <ProviderIcon
-                providerKind="agent"
-                provider={provider ?? { id: thread.providerId }}
-                className="pf-provider-icon"
-              />
-              {threadDisplay === "provider-status" &&
-                (compact || nested) &&
-                status !== "inactive" && (
-                  <span
-                    className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
-                    role="img"
-                    aria-label={t(statusLabels[status])}
-                  />
-                )}
-            </span>
-          )}
-          {thread.isPinned && <Icon name="Pin" />}
-          <span
-            onDoubleClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              beginRename();
-            }}
-            className={"pf-thread-title" + (thread.isUnread ? " pf-unread" : "")}
-          >
-            {thread.title || thread.titleFallback}
-          </span>
-          {branch?.summary && !statusIconMode && (
-            <>
-              {/* Both forms are in the row; the row's own width picks one (see
-                  .pf-branch-link in style.css), so a narrow sidebar on a wide
-                  window gets markers and a wide one gets words. */}
-              {branch.summary.unread && (
-                <>
-                  <span
-                    className="pf-thread-state pf-branch-sign pf-state-unread"
-                    title={t("Есть непрочитанное")}
-                  >
-                    {t("Есть непрочитанное")}
-                  </span>
-                  <span
-                    className="pf-branch-flag pf-state-unread"
-                    role="img"
-                    aria-label={t("Есть непрочитанное")}
-                    title={t("Есть непрочитанное")}
-                  />
-                </>
-              )}
-              {(branch.summary.busy || branch.summary.attention) && (
-                <>
-                  <span
-                    className={`pf-thread-state pf-branch-sign pf-state-${branch.summary.attention ?? "working"}`}
-                    title={t(statusLabels[branch.summary.attention ?? "working"])}
-                  >
-                    {t(statusLabels[branch.summary.attention ?? "working"])}
-                  </span>
-                  <span
-                    className={`pf-branch-flag pf-branch-busy pf-state-${branch.summary.attention ?? "working"}`}
-                    role="img"
-                    aria-label={t(statusLabels[branch.summary.attention ?? "working"])}
-                    title={t(statusLabels[branch.summary.attention ?? "working"])}
-                  />
-                </>
-              )}
-            </>
-          )}
-          {branch?.summary && (
-            <span
-              className="pf-branch-count"
-              role="img"
-              aria-label={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-              title={`${t("Скрытых вложенных чатов")}: ${branch.summary.count}`}
-            >
-              {branch.summary.count}
-            </span>
-          )}
-          {threadDisplay === "provider-status" &&
-            !compact &&
-            status !== "inactive" && (
-              <span
-                className={`pf-thread-state pf-thread-own-state pf-state-${status}`}
-                title={thread.indicatorLabel ?? t(statusLabels[status])}
-              >
-                {t(statusLabels[status])}
-              </span>
-            )}
-          {worksIn && (
-            <span className="pf-host-badge" title={worksIn.path}>
-              {worksIn.label}
-            </span>
-          )}
-        </a>
-      )}
-      {renameError && (
-        <span role="alert" className="text-destructive text-xs">
-          {renameError}
-        </span>
-      )}
-      <div
-        className="pf-thread-trailing"
-        data-indicator-mode={statusIconMode || undefined}
-        data-compact={compact || undefined}
-        data-menu-open={menuOpen || undefined}
-      >
-        {statusIconMode && !editing && (
-          <ThreadStatusIcon thread={thread} ownStatus={status} branch={branch} />
-        )}
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          {(!compact || active === thread.id) && (
-            <DropdownMenuTrigger asChild>
-              <button
-                className="pf-icon pf-thread-menu-trigger"
-                aria-label={t("Действия чата")}
-              >
-                <Icon name="MoreHorizontal" />
-              </button>
-            </DropdownMenuTrigger>
-          )}
-          {/* Other rows on a phone open this menu through the row hold. */}
-          <DropdownMenuContent
-            align="end"
-            onCloseAutoFocus={(event) => {
-              if (editing) {
-                event.preventDefault();
-                inputRef.current?.focus();
-              }
-            }}
-          >
-            <DropdownMenuItem onSelect={beginRename}>
-              <Icon name="Pencil" />
-              {t("Переименовать")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setPinned(thread.id, !thread.isPinned)}
-            >
-              <Icon name="Pin" />
-              {thread.isPinned ? t("Открепить") : t("Закрепить")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => void a.setRead(thread.id, thread.isUnread)}
-            >
-              <Icon name="Check" />
-              {thread.isUnread
-                ? t("Отметить прочитанным")
-                : t("Отметить непрочитанным")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onMove(thread)}>
-              <Icon name="Folder" />
-              {t("Переместить в подраздел…")}
-            </DropdownMenuItem>
-            {onUnplace && (
-              <DropdownMenuItem onSelect={onUnplace}>
-                <Icon name="FolderSync" />
-                {t("Вернуть в рабочую папку")}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => a.archive(thread.id)}>
-              <Icon name="Archive" />
-              {t("В архив")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => a.requestDelete(thread.id)}
-            >
-              <Icon name="Trash2" />
-              {t("Удалить…")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
-  );
-}
 function RowSortMenu() {
   const [settings, update] = useChatSettings();
   return (
@@ -625,9 +195,7 @@ function FolderHeading({
   onDeleteGroup,
   onToggle,
   onNewChat,
-  onDragOver,
-  onDragLeave,
-  onDrop,
+  dropKey,
   onNewProject,
   onCreate,
   onConfigure,
@@ -661,9 +229,7 @@ function FolderHeading({
   onDeleteGroup: () => void;
   onToggle: () => void;
   onNewChat: () => void;
-  onDragOver: DragEventHandler<HTMLDivElement>;
-  onDragLeave: DragEventHandler<HTMLDivElement>;
-  onDrop: DragEventHandler<HTMLDivElement>;
+  dropKey: string;
   onNewProject: () => void;
   onCreate?: () => void;
   onConfigure?: () => void;
@@ -686,15 +252,13 @@ function FolderHeading({
         (highlighted ? " pf-drop-target" : "") +
         (highlighted && refused ? " pf-drop-refused" : "")
       }
+      data-pf-drop-key={dropKey}
       style={row.style}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
         setMenuOpen(true);
       }}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
     >
       <button
         className={"pf-label" + (unread ? " pf-unread" : "")}
@@ -839,18 +403,35 @@ function Tree(props: PluginThreadListProps) {
   );
   const actions = useThreadCommands();
   const nav = useBbNavigate();
+  const selectionStore = useMemo(() => createSelectionStore(), []);
+  const selection = useSelectionState(selectionStore);
+  useSelectionDismiss(selectionStore, props.experimental_scrollElement);
+  const selectedIdSet = useMemo(() => new Set(selection.ids), [selection.ids]);
+  const threadsById = useMemo(
+    () => new Map(threads.map((item) => [item.id, item])),
+    [threads],
+  );
+  const bulkTargets = useMemo(() => {
+    if (selection.ids.length < 2) return undefined;
+    const resolved = selection.ids
+      .map((id) => threadsById.get(id))
+      .filter((item): item is PluginSidebarThread => Boolean(item));
+    return resolved.length >= 2 ? resolved : undefined;
+  }, [selection.ids, threadsById]);
+  const visibleOrderRef = useRef<string[]>([]);
+  visibleOrderRef.current = [];
+  const dropTargetsRef = useRef<Map<string, DropTargetEntry>>(new Map());
+  dropTargetsRef.current = new Map();
+  useEffect(() => {
+    if (selectionStore.getState().ids.length === 0) return;
+    selectionStore.prune(new Set(visibleOrderRef.current));
+  });
   const [modal, setModal] = useState<Modal | null>(null);
   const [newProject, setNewProject] = useState(false);
   const [movingProject, setMovingProject] = useState<Folder | null>(null);
-  const [movingChat, setMovingChat] = useState<PluginSidebarThread | null>(
-    null,
+  const [movingChats, setMovingChats] = useState<readonly PluginSidebarThread[]>(
+    [],
   );
-  const [draggedChat, setDraggedChat] = useState<PluginSidebarThread | null>(
-    null,
-  );
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
-  /** Why the row under the pointer refuses the drag; null while it accepts. */
-  const [dropReason, setDropReason] = useState<string | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState("");
   /** The chat was asked to switch its own working folder; it answers in a turn. */
@@ -862,63 +443,23 @@ function Tree(props: PluginThreadListProps) {
   const [moveCollapsed, setMoveCollapsed] = useState<Record<string, boolean>>(
     {},
   );
+  const movingChatsKey = movingChats.map((chat) => chat.id).join(",");
   useEffect(() => {
     setSelectedMove(null);
     setMoveCollapsed({});
-  }, [movingChat?.id]);
+  }, [movingChatsKey]);
   /** Where a chat sits in the tree: its filed place, else its working folder. */
   const place = (chat: PluginSidebarThread) =>
     placeOf(chat, data.bindings, data.places);
-  /**
-   * Where a chat goes when filed into a tree node, or null when the node
-   * cannot hold chats. Only the place in the tree changes: BB keeps a chat on
-   * the environment it was created with, so its working folder stays put.
-   */
-  const rootForChat = (chat: PluginSidebarThread) => {
-    const roots = data.roots.filter((root) => root.projectId === chat.projectId);
-    return prefs.view.groupByMachine
-      ? roots.find((root) => root.hostId === rootHostForThread(chat, roots))
-      : roots[0];
-  };
-  const wrongRoot = (chat: PluginSidebarThread, folder: Folder, root: boolean) => {
-    if (!root || !prefs.view.groupByMachine) return false;
-    const chatRoot = rootForChat(chat);
-    return !!chatRoot && chatRoot.hostId !== folder.hostId;
-  };
-  const moveTarget = (
-    chat: PluginSidebarThread | null,
-    folder: Folder,
-    root: boolean,
-  ) => {
-    if (!chat || chat.projectId !== folder.projectId || wrongRoot(chat, folder, root))
-      return null;
-    return {
-      threadId: chat.id,
-      projectId: folder.projectId,
-      folderId: root ? null : folder.id,
-    };
-  };
-  const canMove = (
-    chat: PluginSidebarThread | null,
-    folder: Folder,
-    root = false,
-  ) => !!moveTarget(chat, folder, root);
+  const dropContext = useMemo(
+    () => ({
+      roots: data.roots,
+      groupByMachine: prefs.view.groupByMachine,
+    }),
+    [data.roots, prefs.view.groupByMachine],
+  );
   const deviceName = (hostId: string) =>
     data.machines.find((m) => m.id === hostId)?.name ?? hostId;
-  /**
-   * Why a node refuses the chat, or null when it takes it. A refusal is said
-   * out loud: a row that only greys out reads as a broken drag.
-   */
-  const moveBlock = (
-    chat: PluginSidebarThread | null,
-    folder: Folder,
-    root: boolean,
-  ): string | null => {
-    if (!chat || moveTarget(chat, folder, root)) return null;
-    return chat.projectId === folder.projectId
-      ? t("Чат остаётся на своём устройстве.")
-      : t("Чат остаётся в своём проекте.");
-  };
   /**
    * The machine a chat runs on, when it sits in a section of another one.
    *
@@ -948,69 +489,109 @@ function Tree(props: PluginThreadListProps) {
       path: `${t("Работает в")} ${folder.path}`,
     };
   };
-  const moveChat = async (
-    chat: PluginSidebarThread,
+  const performMoveChats = async (
+    chatsToMove: readonly PluginSidebarThread[],
     folder: Folder,
     root: boolean,
     fromDrop = false,
   ) => {
-    const target = moveTarget(chat, folder, root);
-    if (moveBusy || !target) return;
+    if (moveBusy || chatsToMove.length === 0) return;
     setMoveBusy(true);
     setMoveError("");
     setMoveNotice("");
-    setDraggedChat(null);
-    setDropTarget(null);
-    setDropReason(null);
     try {
-      // Same machine: the chat's working folder follows it. BB has no plugin
-      // API for that (get-bb/bb#3904), so the server asks the chat itself —
-      // it owns `update_environment_directory`. Another device can only take
-      // the place in the tree, because a chat cannot change machine.
-      // A group has no folder: filing there changes only the tree.
-      const sameDevice =
-        chat.host?.id === folder.hostId && !isGroupFolder(folder);
-      if (sameDevice) {
-        const moved = await rpc.call("thread_move", {
-          ...target,
-          hostId: folder.hostId,
-        });
-        setMoveNotice(
-          moved.asked
-            ? `${t("Чат сам переключает рабочую папку:")} ${moved.path}`
-            : "",
-        );
-      } else await rpc.call("thread_place", target);
-      setMovingChat(null);
-      const expandKey =
-        root && prefs.view.groupByMachine
-          ? `${folder.id}@${folder.hostId}`
-          : folder.id;
-      setCollapseRecords((old) => {
-        const next = {
-          ...old,
-          [expandKey]: { collapsed: false, at: Date.now() },
-        };
-        localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
-        return next;
+      const result = await moveChats({
+        rpc: rpc as Parameters<typeof moveChats>[0]["rpc"],
+        chats: chatsToMove,
+        folder,
+        root,
+        context: dropContext,
       });
-      refresh();
-    } catch (error) {
-      setMoveError(errorText(error));
-      if (!fromDrop) setMovingChat(chat);
+      if (result.moved === 0 && result.failures.length === 0) {
+        if (result.refusalReason) setMoveError(result.refusalReason);
+        return;
+      }
+      if (result.moved > 0) {
+        const expandKey =
+          root && prefs.view.groupByMachine
+            ? `${folder.id}@${folder.hostId}`
+            : folder.id;
+        setCollapseRecords((old) => {
+          const next = {
+            ...old,
+            [expandKey]: { collapsed: false, at: Date.now() },
+          };
+          localStorage.setItem(
+            "project-folders:collapsed",
+            JSON.stringify(next),
+          );
+          return next;
+        });
+        setMovingChats([]);
+        if (chatsToMove.length >= 2) {
+          selectionStore.clear();
+          showSidebarNotice(
+            t("Перемещено {moved} из {total}")
+              .replace("{moved}", String(result.moved))
+              .replace("{total}", String(result.total)),
+          );
+        } else if (result.askedPaths[0]) {
+          setMoveNotice(
+            `${t("Чат сам переключает рабочую папку:")} ${result.askedPaths[0]}`,
+          );
+        }
+        refresh();
+      }
+      if (result.failures.length > 0) {
+        const first = result.failures[0]!;
+        setMoveError(first.error);
+        if (!fromDrop && result.moved === 0) setMovingChats(chatsToMove);
+      }
     } finally {
       setMoveBusy(false);
     }
   };
-  const unplaceChat = async (chat: PluginSidebarThread) => {
+  const unplaceChats = async (chatsToUnplace: readonly PluginSidebarThread[]) => {
     setMoveError("");
-    try {
-      await rpc.call("thread_place_clear", { threadId: chat.id });
-      refresh();
-    } catch (error) {
-      setMoveError(errorText(error));
+    const filed = chatsToUnplace.filter(
+      (chat) => data.filed[chat.id] !== undefined,
+    );
+    if (filed.length === 0) return;
+    let firstError: unknown = null;
+    let cleared = 0;
+    for (const chat of filed) {
+      try {
+        await rpc.call("thread_place_clear", { threadId: chat.id });
+        cleared += 1;
+      } catch (error) {
+        firstError ??= error;
+      }
     }
+    if (cleared > 0) {
+      if (chatsToUnplace.length >= 2) selectionStore.clear();
+      refresh();
+    }
+    if (firstError) setMoveError(errorText(firstError));
   };
+  const pointerDrag = usePointerDrag({
+    scrollElement: props.experimental_scrollElement,
+    disabled: moveBusy,
+    context: dropContext,
+    getDropTarget: (key) => dropTargetsRef.current.get(key),
+    onDrop: (draggedThreads, target, evaluation) => {
+      if (evaluation.status === "none") {
+        const reason = dropReasonText(evaluation.reasonCode);
+        if (reason) setMoveError(reason);
+        return;
+      }
+      void performMoveChats(draggedThreads, target.folder, target.root, true);
+    },
+  });
+  const activeDropKey = pointerDrag.activeDrag?.outsideSidebar
+    ? null
+    : (pointerDrag.activeDrag?.dropKey ?? null);
+  const activeDropRefused =
+    pointerDrag.activeDrag?.evaluation?.status === "none";
 
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -1195,8 +776,14 @@ function Tree(props: PluginThreadListProps) {
       ...listOpts,
       expanded: !!expanded[group],
     });
+    for (const item of shown.rows) {
+      visibleOrderRef.current.push(item.node.thread.id);
+    }
     const hasHidden = !!expanded[group] || shown.hasHidden;
     const nested = roots.some((root) => root.children.length > 0);
+    const bulkHasFiled = Boolean(
+      bulkTargets?.some((item) => data.filed[item.id] !== undefined),
+    );
     const renderNode = ({
       node,
       depth,
@@ -1205,12 +792,44 @@ function Tree(props: PluginThreadListProps) {
     }: ChatRow<PluginSidebarThread>): React.ReactNode => {
       const thread = node.thread;
       const branch = node.children.length > 0;
+      const rowSelected = selectedIdSet.has(thread.id);
       const row = (
         <ThreadRow
           thread={thread}
           threadDisplay={listSettings.threadDisplay}
           provider={providersById.get(thread.providerId)}
           active={props.activeThreadId}
+          selected={rowSelected}
+          bulkTargets={rowSelected ? bulkTargets : undefined}
+          dragging={pointerDrag.isDragging}
+          onRowPointerDown={(event, rowThread) => {
+            const dragged =
+              selectionStore.isSelected(rowThread.id) &&
+              selectionStore.getState().ids.length >= 2
+                ? selectionStore
+                    .ordered(visibleOrderRef.current)
+                    .map((id) => threadsById.get(id))
+                    .filter((item): item is PluginSidebarThread =>
+                      Boolean(item),
+                    )
+                : [rowThread];
+            pointerDrag.onPointerDown(
+              event,
+              dragged.length > 0 ? dragged : [rowThread],
+            );
+          }}
+          shouldSuppressClick={pointerDrag.shouldSuppressClick}
+          onSelectClick={(rowThread, event) => {
+            selectionStore.click(
+              rowThread.id,
+              {
+                shift: event.shiftKey,
+                mod: event.metaKey || event.ctrlKey,
+                activeThreadId: props.activeThreadId,
+              },
+              visibleOrderRef.current,
+            );
+          }}
           onNavigate={props.onNavigate}
           nested={nested}
           // Every row of a nested list keeps the toggle column, at any depth:
@@ -1226,23 +845,22 @@ function Tree(props: PluginThreadListProps) {
                 }
               : undefined
           }
-          onMove={(chat) => {
+          onMove={(chatsToMove) => {
             setMoveError("");
-            setMovingChat(chat);
+            setMovingChats(chatsToMove);
           }}
           worksIn={worksIn(thread)}
           onUnplace={
             data.filed[thread.id] === undefined
               ? undefined
-              : () => void unplaceChat(thread)
+              : () => void unplaceChats([thread])
           }
-          onDrag={(chat) => {
-            setDraggedChat(chat);
-            if (!chat) {
-              setDropTarget(null);
-              setDropReason(null);
-            }
-          }}
+          onBulkUnplace={
+            bulkHasFiled && bulkTargets
+              ? () => void unplaceChats(bulkTargets)
+              : undefined
+          }
+          onClearSelection={() => selectionStore.clear()}
         />
       );
       return depth ? (
@@ -1349,6 +967,7 @@ function Tree(props: PluginThreadListProps) {
       threads: scopedThreads,
     });
     const folderLook = look(f.projectId, root ? null : f, hostScope);
+    dropTargetsRef.current.set(nodeKey, { key: nodeKey, folder: f, root });
     return (
       <div
         key={nodeKey}
@@ -1364,8 +983,8 @@ function Tree(props: PluginThreadListProps) {
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
-          highlighted={dropTarget === nodeKey}
-          refused={dropTarget === nodeKey && !!dropReason}
+          highlighted={activeDropKey === nodeKey}
+          refused={activeDropKey === nodeKey && activeDropRefused}
           look={folderLook}
           group={group}
           device={(() => {
@@ -1400,49 +1019,7 @@ function Tree(props: PluginThreadListProps) {
           }
           onToggle={() => toggle(nodeKey, folderClosed)}
           onNewChat={() => open(f, root, hostScope)}
-          onDragOver={(event) => {
-            // A refusing row still takes the drop: the reason is worth more
-            // than a dead cursor over the row the user aimed at.
-            if (
-              moveBusy ||
-              !draggedChat ||
-              draggedChat.projectId !== f.projectId
-            )
-              return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "move";
-            setDropTarget(nodeKey);
-            setDropReason(moveBlock(draggedChat, f, root));
-          }}
-          onDragLeave={(event) => {
-            if (
-              !(event.relatedTarget instanceof Node) ||
-              !event.currentTarget.contains(event.relatedTarget)
-            ) {
-              setDropTarget(null);
-              setDropReason(null);
-            }
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (
-              !draggedChat ||
-              event.dataTransfer.getData(
-                "application/x-bb-project-folders-thread",
-              ) !== draggedChat.id
-            )
-              return;
-            const blocked = moveBlock(draggedChat, f, root);
-            if (blocked) {
-              setDraggedChat(null);
-              setDropTarget(null);
-              setDropReason(null);
-              setMoveError(blocked);
-              return;
-            }
-            void moveChat(draggedChat, f, root, true);
-          }}
+          dropKey={nodeKey}
           onNewProject={() => setNewProject(true)}
           onCreate={
             root || data.roots.some((r) => r.projectId === f.projectId)
@@ -1512,6 +1089,7 @@ function Tree(props: PluginThreadListProps) {
         <Icon name="FolderPlus" />
         {!compact && t("Новый проект")}
       </Button>
+      <SidebarNotice />
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -1571,55 +1149,22 @@ function Tree(props: PluginThreadListProps) {
           const rootThreads = threads.filter(
             (t) => t.projectId === p.id && !place(t),
           );
+          dropTargetsRef.current.set(p.id, {
+            key: p.id,
+            folder: syntheticRoot,
+            root: true,
+          });
           return (
             <div className="pf-project" key={p.id}>
               <div
                 className={
                   "pf-heading" +
-                  (dropTarget === p.id ? " pf-drop-target" : "") +
-                  (dropTarget === p.id && dropReason ? " pf-drop-refused" : "")
+                  (activeDropKey === p.id ? " pf-drop-target" : "") +
+                  (activeDropKey === p.id && activeDropRefused
+                    ? " pf-drop-refused"
+                    : "")
                 }
-                onDragOver={(event) => {
-                  if (
-                    moveBusy ||
-                    !draggedChat ||
-                    draggedChat.projectId !== p.id
-                  )
-                    return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                  setDropTarget(p.id);
-                  setDropReason(moveBlock(draggedChat, syntheticRoot, true));
-                }}
-                onDragLeave={(event) => {
-                  if (
-                    !(event.relatedTarget instanceof Node) ||
-                    !event.currentTarget.contains(event.relatedTarget)
-                  ) {
-                    setDropTarget(null);
-                    setDropReason(null);
-                  }
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (
-                    !draggedChat ||
-                    event.dataTransfer.getData(
-                      "application/x-bb-project-folders-thread",
-                    ) !== draggedChat.id
-                  )
-                    return;
-                  const blocked = moveBlock(draggedChat, syntheticRoot, true);
-                  if (blocked) {
-                    setDraggedChat(null);
-                    setDropTarget(null);
-                    setDropReason(null);
-                    setMoveError(blocked);
-                    return;
-                  }
-                  void moveChat(draggedChat, syntheticRoot, true, true);
-                }}
+                data-pf-drop-key={p.id}
               >
                 <button
                   className={"pf-label" + (projectUnread ? " pf-unread" : "")}
@@ -1660,7 +1205,8 @@ function Tree(props: PluginThreadListProps) {
       >
         {t("Управление разделами")}
       </button>
-      {moveError && !movingChat && (
+      <DragGhost drag={pointerDrag.activeDrag} />
+      {moveError && movingChats.length === 0 && (
         <div role="alert" className="pf-error pf-move-notice">
           {moveError}
           <button aria-label={t("Отмена")} onClick={() => setMoveError("")}>
@@ -1678,22 +1224,35 @@ function Tree(props: PluginThreadListProps) {
         </div>
       )}
       <Dialog
-        open={!!movingChat}
+        open={movingChats.length > 0}
         onOpenChange={(open) => {
-          if (!open && !moveBusy) setMovingChat(null);
+          if (!open && !moveBusy) setMovingChats([]);
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("Переместить в подраздел…")}</DialogTitle>
+            <DialogTitle>
+              {movingChats.length > 1
+                ? t("Переместить выбранные в раздел…")
+                : t("Переместить в подраздел…")}
+            </DialogTitle>
             <DialogDescription>
-              {movingChat?.title || movingChat?.titleFallback}
+              {movingChats.length > 1
+                ? t("Выбрано чатов: {n}").replace(
+                    "{n}",
+                    String(movingChats.length),
+                  )
+                : movingChats[0]?.title || movingChats[0]?.titleFallback}
             </DialogDescription>
           </DialogHeader>
           <p>
-            {t(
-              "Выберите подраздел этого проекта. Меняется только место в дереве: чат продолжит работать в своей папке.",
-            )}
+            {movingChats.length > 1
+              ? t(
+                  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.",
+                )
+              : t(
+                  "Выберите подраздел этого проекта. Меняется только место в дереве: чат продолжит работать в своей папке.",
+                )}
           </p>
           {moveError && (
             <p role="alert" className="pf-error">
@@ -1702,21 +1261,30 @@ function Tree(props: PluginThreadListProps) {
           )}
           <div className="pf-move-targets" aria-busy={moveBusy}>
             {(() => {
-              // One tree per project, exactly as the sidebar draws it: a
-              // section on another device still hangs under its tree parent.
-              const current = movingChat ? place(movingChat) : null;
+              const singleChat =
+                movingChats.length === 1 ? movingChats[0]! : null;
+              const current = singleChat ? place(singleChat) : null;
               const render = (
                 folder: Folder,
                 root: boolean,
                 depth: number,
               ): React.ReactNode => {
-                const target = moveTarget(movingChat, folder, root);
+                const evaluation = evaluateDrop(
+                  movingChats,
+                  folder,
+                  root,
+                  dropContext,
+                );
+                const canAccept = evaluation.accepted.length > 0;
+                const blocked =
+                  evaluation.status === "none"
+                    ? dropReasonText(evaluation.reasonCode)
+                    : null;
                 const device = root
                   ? null
                   : foreignHost(data.folders, data.roots, folder)
                     ? deviceName(folder.hostId)
                     : null;
-                const blocked = moveBlock(movingChat, folder, root);
                 const selected = selectedMove?.folder.id === folder.id;
                 return (
                   <div key={folder.id}>
@@ -1750,7 +1318,7 @@ function Tree(props: PluginThreadListProps) {
                         className={
                           "pf-move-target" + (selected ? " pf-selected" : "")
                         }
-                        disabled={moveBusy || !target}
+                        disabled={moveBusy || !canAccept}
                         onClick={() => {
                           setSelectedMove({ folder, root });
                         }}
@@ -1761,11 +1329,12 @@ function Tree(props: PluginThreadListProps) {
                         {device && (
                           <span className="pf-host-badge">{device}</span>
                         )}
-                        {(root ? !current : current === folder.id) && (
-                          <span className="pf-host-badge">
-                            {t("Сейчас здесь")}
-                          </span>
-                        )}
+                        {singleChat &&
+                          (root ? !current : current === folder.id) && (
+                            <span className="pf-host-badge">
+                              {t("Сейчас здесь")}
+                            </span>
+                          )}
                         {selected && <Icon name="Check" />}
                       </button>
                     </div>
@@ -1780,25 +1349,30 @@ function Tree(props: PluginThreadListProps) {
                   </div>
                 );
               };
-              const root =
-                (movingChat ? rootForChat(movingChat) : undefined) ??
-                (() => {
-                  const p = projects.find(
-                    (x) => x.id === movingChat?.projectId,
-                  );
-                  return p
-                    ? {
-                        id: p.id,
-                        projectId: p.id,
-                        hostId: "",
-                        parentId: null,
-                        name: p.isPersonal ? t("Без проекта") : p.name,
-                        path: `@group/${p.id}`,
-                        kind: "group" as const,
-                      }
-                    : undefined;
-                })();
-              return root ? render(root, true, 0) : null;
+              const seenProjects = new Set<string>();
+              const rootNodes: Folder[] = [];
+              for (const chat of movingChats) {
+                if (seenProjects.has(chat.projectId)) continue;
+                seenProjects.add(chat.projectId);
+                const resolvedRoot =
+                  rootForChat(chat, data.roots, prefs.view.groupByMachine) ??
+                  (() => {
+                    const p = projects.find((x) => x.id === chat.projectId);
+                    return p
+                      ? {
+                          id: p.id,
+                          projectId: p.id,
+                          hostId: "",
+                          parentId: null,
+                          name: p.isPersonal ? t("Без проекта") : p.name,
+                          path: `@group/${p.id}`,
+                          kind: "group" as const,
+                        }
+                      : undefined;
+                  })();
+                if (resolvedRoot) rootNodes.push(resolvedRoot);
+              }
+              return rootNodes.map((rootNode) => render(rootNode, true, 0));
             })()}
           </div>
           {selectedMove && !selectedMove.root && (
@@ -1808,22 +1382,26 @@ function Tree(props: PluginThreadListProps) {
             <Button
               variant="outline"
               disabled={moveBusy}
-              onClick={() => setMovingChat(null)}
+              onClick={() => setMovingChats([])}
             >
               {t("Отмена")}
             </Button>
             <Button
               disabled={moveBusy || !selectedMove}
               onClick={() => {
-                if (movingChat && selectedMove)
-                  void moveChat(
-                    movingChat,
+                if (movingChats.length > 0 && selectedMove)
+                  void performMoveChats(
+                    movingChats,
                     selectedMove.folder,
                     selectedMove.root,
                   );
               }}
             >
-              {moveBusy ? t("Перенос чата…") : t("Перенести")}
+              {moveBusy
+                ? movingChats.length > 1
+                  ? t("Перенос чатов…")
+                  : t("Перенос чата…")
+                : t("Перенести")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1857,6 +1435,7 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  registerSidebarThreadActions(app);
   const LazyPanel = experimental_lazy(
     () => import("./src/modules/management/ui/panel-page"),
   );

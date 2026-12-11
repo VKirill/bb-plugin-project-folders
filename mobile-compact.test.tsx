@@ -98,6 +98,20 @@ function mountTree(
     { activeThreadId, onNavigate() {} },
     {
       sidebarThreads: { threads, projects: [] },
+      threadActions: (target, { requestRename }) => [
+        {
+          key: "bb--core/rename",
+          pluginId: "bb--core",
+          group: "2_organize",
+          action: {
+            label: "Rename",
+            icon: "Edit",
+            run: async () => {
+              requestRename(target.id);
+            },
+          },
+        },
+      ],
       rpc: {
         list: () => ({
           roots: [root],
@@ -111,7 +125,6 @@ function mountTree(
   );
 }
 
-const touchAt = (x: number, y: number) => [{ clientX: x, clientY: y }];
 const openCalls = (view: ReturnType<typeof renderSlot>) =>
   view.inspection.navigateCalls.filter((c) => c.method === "toThread");
 
@@ -214,142 +227,16 @@ it("keeps the active chat's menu button alongside its status on a phone", async 
   view.lifecycle.unmount();
 });
 
-it("opens the row menu by a 450 ms hold, not at 449 ms, and never opens the chat", async () => {
+it("delegates compact row context menus to BB's native context menu without opening the chat", async () => {
   state.display = "classic";
   setCompactViewport(true);
   const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  act(() => {
-    vi.advanceTimersByTime(449);
-  });
-  expect(view.queryByRole("menuitem")).toBeNull();
-  expect(openCalls(view)).toHaveLength(0);
-  act(() => {
-    vi.advanceTimersByTime(1);
-  });
-  act(() => {
-    vi.advanceTimersByTime(200);
-  });
-  expect(view.getAllByRole("menuitem").length).toBeGreaterThan(0);
+  const row = (await view.findByText("Beta chat")).closest(".pf-thread")!;
+  fireEvent.contextMenu(row);
+  expect(await view.findByRole("menuitem", { name: "Move to section…" })).toBeTruthy();
+  expect(view.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
   expect(openCalls(view)).toHaveLength(0);
   view.lifecycle.unmount();
-});
-
-it("cancels the hold when the finger moves more than 10px", async () => {
-  state.display = "classic";
-  setCompactViewport(true);
-  const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  fireEvent.touchMove(link, { touches: touchAt(25, 10) });
-  act(() => {
-    vi.advanceTimersByTime(600);
-  });
-  expect(view.queryByRole("menuitem")).toBeNull();
-  expect(openCalls(view)).toHaveLength(0);
-  view.lifecycle.unmount();
-});
-
-it("swallows the tap after a fired hold; a tap after 700 ms opens the chat once", async () => {
-  state.display = "classic";
-  setCompactViewport(true);
-  const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  act(() => {
-    vi.advanceTimersByTime(450);
-  });
-  act(() => {
-    vi.advanceTimersByTime(200);
-  });
-  expect(view.getAllByRole("menuitem").length).toBeGreaterThan(0);
-  fireEvent.click(link);
-  expect(openCalls(view)).toHaveLength(0);
-  act(() => {
-    vi.advanceTimersByTime(700);
-  });
-  fireEvent.click(link);
-  const opens = openCalls(view);
-  expect(opens).toHaveLength(1);
-  expect(opens[0].threadId).toBe("t2");
-  view.lifecycle.unmount();
-});
-
-it("re-arms the swallow window for 400 ms on touchend", async () => {
-  state.display = "classic";
-  setCompactViewport(true);
-  const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  act(() => {
-    vi.advanceTimersByTime(450);
-  });
-  fireEvent.touchEnd(link, { touches: [] });
-  act(() => {
-    vi.advanceTimersByTime(399);
-  });
-  fireEvent.click(link);
-  expect(openCalls(view)).toHaveLength(0);
-  act(() => {
-    vi.advanceTimersByTime(1);
-  });
-  fireEvent.click(link);
-  expect(openCalls(view)).toHaveLength(1);
-  view.lifecycle.unmount();
-});
-
-it("clears the swallow flag on the next touchstart", async () => {
-  state.display = "classic";
-  setCompactViewport(true);
-  const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  act(() => {
-    vi.advanceTimersByTime(450);
-  });
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  fireEvent.click(link);
-  expect(openCalls(view)).toHaveLength(1);
-  view.lifecycle.unmount();
-});
-
-it("clears the hold and swallow timers on unmount", async () => {
-  state.display = "classic";
-  setCompactViewport(true);
-  const view = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const link = (await view.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  const clearSpy = vi.spyOn(globalThis, "clearTimeout");
-  fireEvent.touchStart(link, { touches: touchAt(10, 10) });
-  view.lifecycle.unmount();
-  cleanup();
-  expect(clearSpy).toHaveBeenCalled();
-  act(() => {
-    vi.advanceTimersByTime(1000);
-  });
-  expect(view.queryByRole("menu")).toBeNull();
-
-  // A fired hold leaves the swallow timer pending; unmount clears it too.
-  clearSpy.mockRestore();
-  vi.useRealTimers();
-  const fired = mountTree([thread({ id: "t2", title: "Beta chat" })], "t1");
-  const firedLink = (await fired.findByText("Beta chat")).closest("a")!;
-  vi.useFakeTimers();
-  const clearSpy2 = vi.spyOn(globalThis, "clearTimeout");
-  fireEvent.touchStart(firedLink, { touches: touchAt(10, 10) });
-  act(() => {
-    vi.advanceTimersByTime(450);
-  });
-  fired.lifecycle.unmount();
-  cleanup();
-  expect(clearSpy2).toHaveBeenCalled();
-  clearSpy2.mockRestore();
 });
 
 it("collapses the child indent to an 8px level step on a phone", async () => {

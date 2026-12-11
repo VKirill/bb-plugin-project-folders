@@ -563,5 +563,19 @@
   "Подключить проекты с других машин": "Conectar proyectos de otros dispositivos",
   "Привяжите существующий проект с другого устройства: папка создастся при необходимости, и проект сразу появится в дереве этой машины.": "Vincula un proyecto existente de otro dispositivo: la carpeta se creará si hace falta y el proyecto aparecerá de inmediato bajo este dispositivo.",
   "Подключить": "Conectar",
-  "Подключаю…": "Conectando…"
+  "Подключаю…": "Conectando…",
+  "Скопировать @thread:ID": "Copiar @thread:ID",
+  "Вставить в текущий чат": "Insertar en el chat actual",
+  "Скопировано: {n}": "Copiado: {n}",
+  "Не удалось скопировать в буфер обмена": "No se pudo copiar al portapapeles",
+  "Откройте чат или поле ввода, чтобы вставить ссылку": "Abre un chat o un campo de entrada para insertar el enlace",
+  "Переместить выбранные в раздел…": "Mover seleccionados a una sección…",
+  "Вернуть выбранные в рабочую папку": "Devolver seleccionados a su carpeta de trabajo",
+  "Снять выделение": "Quitar selección",
+  "Выбрано чатов: {n}": "Chats seleccionados: {n}",
+  "Перемещено {moved} из {total}": "Movidos {moved} de {total}",
+  "Часть чатов останется на месте": "Algunos chats permanecerán en su sitio",
+  "Ни один из выбранных чатов нельзя перенести сюда.": "Ninguno de los chats seleccionados se puede mover aquí.",
+  "Перенос чатов…": "Moviendo chats…",
+  "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Elige una sección de este proyecto para los chats seleccionados. En los chats de otros dispositivos o grupos solo cambia su posición en el árbol."
 }

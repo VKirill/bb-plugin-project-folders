@@ -65,6 +65,30 @@ function mount(failMove = false) {
     { activeThreadId: null, onNavigate() {} },
     {
       sidebarThreads: { threads: [thread], projects: [] },
+      threadActions: (target, { requestRename }) => [
+        {
+          key: "bb--core/rename",
+          pluginId: "bb--core",
+          group: "2_organize",
+          action: {
+            label: "Rename",
+            icon: "Edit",
+            run: async () => {
+              requestRename(target.id);
+            },
+          },
+        },
+        {
+          key: "bb--core/pin",
+          pluginId: "bb--core",
+          group: "1_state",
+          action: {
+            label: "Pin",
+            icon: "Pin",
+            run: async () => {},
+          },
+        },
+      ],
       sdk: {
         threads: {
           update: async () => ({}) as never,
@@ -92,6 +116,19 @@ function mount(failMove = false) {
       },
     },
   );
+}
+function pointerDrop(source: Element, target: Element) {
+  const original = document.elementFromPoint;
+  (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+    () => target;
+  try {
+    fireEvent.pointerDown(source, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, clientY: 20, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20, pointerId: 1 });
+  } finally {
+    (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+      original;
+  }
 }
 it("opens the project menu on right-click with the same actions as the ellipsis", async () => {
   const view = mount();
@@ -183,16 +220,7 @@ it("drops a chat onto a section on its own device and moves its folder", async (
   const view = mount();
   const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
   const target = (await view.findByText("Section")).closest(".pf-heading")!;
-  const data = new Map<string, string>();
-  const dataTransfer = {
-    effectAllowed: "",
-    dropEffect: "",
-    setData: (k: string, v: string) => data.set(k, v),
-    getData: (k: string) => data.get(k) || "",
-  };
-  fireEvent.dragStart(chat, { dataTransfer });
-  fireEvent.dragOver(target, { dataTransfer });
-  fireEvent.drop(target, { dataTransfer });
+  pointerDrop(chat, target);
   await waitFor(() =>
     expect(
       view.inspection.rpcCalls.some((call) => call.method === "thread_move"),
@@ -243,15 +271,7 @@ it("reports a rejected drop without opening the destination dialog", async () =>
   const view = mount(true);
   const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
   const target = (await view.findByText("Section")).closest(".pf-heading")!;
-  const values = new Map<string, string>();
-  const dataTransfer = {
-    effectAllowed: "",
-    dropEffect: "",
-    setData: (k: string, v: string) => values.set(k, v),
-    getData: (k: string) => values.get(k) || "",
-  };
-  fireEvent.dragStart(chat, { dataTransfer });
-  fireEvent.drop(target, { dataTransfer });
+  pointerDrop(chat, target);
   expect(await view.findByRole("alert")).toBeTruthy();
   expect(view.queryByRole("dialog")).toBeNull();
   view.lifecycle.unmount();
@@ -644,17 +664,19 @@ it("files a dropped chat under a group without moving its folder", async () => {
   );
   const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
   const target = (await view.findByText("Group")).closest(".pf-heading")!;
-  const values = new Map<string, string>();
-  const dataTransfer = {
-    effectAllowed: "",
-    dropEffect: "",
-    setData: (k: string, v: string) => values.set(k, v),
-    getData: (k: string) => values.get(k) || "",
-  };
-  fireEvent.dragStart(chat, { dataTransfer });
-  fireEvent.dragOver(target, { dataTransfer });
-  expect(target.className).not.toContain("pf-drop-refused");
-  fireEvent.drop(target, { dataTransfer });
+  const original = document.elementFromPoint;
+  (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+    () => target;
+  try {
+    fireEvent.pointerDown(chat, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, clientY: 20, pointerId: 1 });
+    expect(target.className).toContain("pf-drop-target");
+    expect(target.className).not.toContain("pf-drop-refused");
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20, pointerId: 1 });
+  } finally {
+    (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+      original;
+  }
   await waitFor(() =>
     expect(
       view.inspection.rpcCalls.some((c) => c.method === "thread_place"),

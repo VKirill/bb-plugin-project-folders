@@ -487,16 +487,17 @@ describe("machine grouping UI", () => {
 
     const chat = within(homeGroup).getByText("Home chat").closest(".pf-thread")!;
     const otherRoot = within(ffGroup).getByText("z1y1x1").closest(".pf-heading")!;
-    const transferred = new Map<string, string>();
-    const dataTransfer = {
-      effectAllowed: "",
-      dropEffect: "",
-      setData: (key: string, value: string) => transferred.set(key, value),
-      getData: (key: string) => transferred.get(key) ?? "",
-    };
-    fireEvent.dragStart(chat, { dataTransfer });
-    fireEvent.dragOver(otherRoot, { dataTransfer });
-    fireEvent.drop(otherRoot, { dataTransfer });
+    const originalElementFromPoint = document.elementFromPoint;
+    (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+      () => otherRoot;
+    try {
+      fireEvent.pointerDown(chat, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 20, clientY: 20, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 20, clientY: 20, pointerId: 1 });
+    } finally {
+      (document as { elementFromPoint: typeof document.elementFromPoint }).elementFromPoint =
+        originalElementFromPoint;
+    }
     expect(await view.findByText("The chat stays on its current device.")).toBeTruthy();
     expect(view.inspection.rpcCalls.some(({ method }) => method === "thread_place" || method === "thread_move")).toBe(false);
 
