@@ -332,7 +332,7 @@ export function parseItemStyles(value: unknown): ItemStyles {
   for (const [key, style] of Object.entries(value)) {
     const parsed = itemStyleSchema.safeParse(style);
     if (
-      /^[pfm]:.{1,200}$/.test(key) &&
+      /^[pfmg]:.{1,200}$/.test(key) &&
       parsed.success &&
       !isEmptyItem(parsed.data)
     )
@@ -344,6 +344,7 @@ export const isEmptyItem = (s: ItemStyle) =>
   Object.values(s).every((v) => v === undefined);
 
 export const machineKey = (hostId: string) => `m:${hostId}`;
+export const projectGroupKey = (groupId: string) => `g:${groupId}`;
 export const projectKey = (projectId: string) => `p:${projectId}`;
 export const folderKey = (folderId: string) => `f:${folderId}`;
 export const levelKey = (level: number): LevelKey =>

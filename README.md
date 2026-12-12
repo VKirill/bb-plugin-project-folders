@@ -59,7 +59,7 @@ Then:
 
 ### Sidebar tree, view switcher & Needs attention tray
 
-- **Real folders & logical groups:** Nest sections to any depth on disk or organize sections across different paths and machines inside logical **Groups** without moving files.
+- **Top-level project groups, real folders & logical groups:** Organize projects inside top-level groups (Work, Clients, Personal) with their own icons, colors, hide toggles, and cascading notifications, nest real folder sections to any depth on disk, or group sections across paths and machines without moving files.
 - **Opt-in View Switcher (`Tree`, `Machines`, `Chats`):** Keep the classic folder tree untouched by default, or enable **Show view switcher in sidebar** under **Chat list** settings to switch instantly between folder view, machine-grouped view, and a flat list of the 30 newest active chats (with nested sub-chats and **Show all**).
 - **Smart folding & auto-collapse:** Idle sections collapse automatically (2 hours by default), and inactive sections fold behind **Show sections (N)** based on inactivity days and/or per-level section limits — while always keeping sections with open, unread, pinned, waiting, or running threads visible.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's sidebar footer opens an upward dropdown over your current chat showing failed, waiting, and finished unread threads with each chat's **Project / Section** path, relative timestamp, and **Mark all as read**.
@@ -109,7 +109,7 @@ Then:
 - **Non-destructive section archives:** Archive a section together with all nested sections, files, and chats into `<project>/.bb/archive/sections/<archiveId>/folder`. Active chats block archiving, interrupted operations can be retried safely, and **Restore** returns everything to its original path without overwriting occupied folders.
 - **Smart auto-archive for quiet chats:** Automatically archive idle or failed chats after `N` days of real conversation inactivity (ignoring simple opens or **Mark all as read**) while never touching pinned, nested, working, or waiting threads.
 - **Automatic JSON + `.bb-thread` history export:** A durable background queue exports paginated JSON transcripts to `.bb/chats/<threadId>/` and writes a native `<threadId>.bb-thread` snapshot on archive or delete (`thread.delete_finalize`), restorable via `bb thread import`.
-- **Safe same-device moves:** Relocate entire projects or sections on the same device and volume with retryable journals and compatibility symlinks left at the old path.
+- **Clean or symlinked folder moves + live chat migration:** Relocate entire projects or sections on the same device and volume either with a compatibility symlink (default, so existing chats keep running immediately) or cleanly without a symlink (`Keep a symlink` off / `--no-symlink`). A **Links left after folder moves** card lets you batch-migrate active chats to the new path and safely remove leftover symlinks.
 - **Opt-in prompt-cache keepalive:** Keep Anthropic prompt caches warm for pinned Claude chats on configurable schedules.
 
 ---
@@ -128,7 +128,7 @@ Then:
 
 | Area | Highlights |
 | --- | --- |
-| **Projects, sections & groups** | Real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
+| **Projects, sections & groups** | Top-level project groups (Work/Clients/Personal), real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
 | **Sidebar & navigation** | `Tree` / `Machines` / `Chats` switcher, inactive section folding, auto-collapse, windowed rendering, pagination |
 | **Attention & notifications** | Footer **Needs attention** dropdown with urgency bell badge, hierarchical mute/filter modes per project/section/group |
 | **Multi-select & DnD** | `Shift + click` / `Shift + Cmd/Ctrl + click`, batch move to sections, drag out to split/composer, Bulk Reply, `@thread:ID` |
@@ -145,10 +145,14 @@ Then:
 bb project-folders list [--project <project-id>]
 bb project-folders create <project-id> <parent-id-or-dash> <name> <relative-path> [host-id]
 bb project-folders rename <folder-id> <name>
+bb project-folders project-group-create <name>
+bb project-folders project-group-rename <group-id> <name>
+bb project-folders project-group-delete <group-id>
+bb project-folders project-group-assign <project-id> <group-id-or-dash>
 bb project-folders group-create <project-id> <parent-id-or-dash> <name> [host-id]
 bb project-folders group-delete <folder-id>
 bb project-folders reparent <folder-id> <parent-id-or-dash>
-bb project-folders move-section <folder-id> <absolute-path>
+bb project-folders move-section <folder-id> <absolute-path> [--no-symlink]
 bb project-folders rules show|set <project-id> <folder-id-or-dash> [flags]
 bb project-folders rules apply
 bb project-folders place-chat <thread-id> <project-id> <folder-id-or-dash>

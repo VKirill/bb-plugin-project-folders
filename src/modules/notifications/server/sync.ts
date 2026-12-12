@@ -4,6 +4,7 @@ import { z } from "zod";
 import { listAll } from "../../../../list-all";
 import {
   NOTIFICATION_LEVELS,
+  projectKey,
   type FolderNotificationChoice,
   type ItemStyles,
   type NotificationLevel,
@@ -52,6 +53,7 @@ export interface FolderNotificationsSyncDeps {
   readonly log: BbPluginApi["log"];
   readonly folders: () => readonly FolderNodeRef[];
   readonly readItemStyles: () => ItemStyles;
+  readonly projectGroupMembers?: () => Readonly<Record<string, string>>;
   readonly resolvePlaces: () => Readonly<Record<string, string>>;
   readonly resolveBindings: () => Promise<Readonly<Record<string, string>>>;
   readonly resolveNaturalFolder: (threadId: string) => Promise<string | null>;
@@ -105,6 +107,7 @@ export function createFolderNotificationsSync(
     log,
     folders,
     readItemStyles,
+    projectGroupMembers,
     resolvePlaces,
     resolveBindings,
     resolveNaturalFolder,
@@ -300,7 +303,8 @@ export function createFolderNotificationsSync(
   ): Promise<NotificationSyncResult> {
     const allFolders = folders();
     const items = readItemStyles();
-    const resolved = resolveFolderNotification(target, allFolders, items);
+    const members = projectGroupMembers?.();
+    const resolved = resolveFolderNotification(target, allFolders, items, members);
     const subtreeFolderIds = collectCascadeSubtreeFolderIds(
       allFolders,
       target,
@@ -380,6 +384,7 @@ export function createFolderNotificationsSync(
       { projectId: thread.projectId, folderId },
       folders(),
       readItemStyles(),
+      projectGroupMembers?.(),
     );
     // Avoid remote RPC noise when nothing is configured and nothing was managed.
     if (resolved.effective === null && getManagedLevel(thread.id) === null) {
@@ -404,16 +409,28 @@ export function createFolderNotificationsSync(
   async function syncAllConfigured(): Promise<void> {
     const items = readItemStyles();
     const allFolders = folders();
+    const members = projectGroupMembers?.() ?? {};
+    const projectGroupIds = new Set<string>();
     const projects = new Set<string>();
     const explicitFolders: FolderNodeRef[] = [];
 
     for (const [key, style] of Object.entries(items)) {
       if (style.notifications === undefined) continue;
-      if (key.startsWith("p:")) {
+      if (key.startsWith("g:")) {
+        projectGroupIds.add(key.slice(2));
+      } else if (key.startsWith("p:")) {
         projects.add(key.slice(2));
       } else if (key.startsWith("f:")) {
         const folder = allFolders.find((f) => f.id === key.slice(2));
         if (folder) explicitFolders.push(folder);
+      }
+    }
+
+    for (const groupId of projectGroupIds) {
+      for (const [projectId, memberGroupId] of Object.entries(members)) {
+        if (memberGroupId === groupId && items[projectKey(projectId)]?.notifications === undefined) {
+          projects.add(projectId);
+        }
       }
     }
 
@@ -428,12 +445,44 @@ export function createFolderNotificationsSync(
     }
   }
 
+  /**
+   * Re-applies a top-level project group's effective notification rule to all
+   * member projects that do not explicitly override notifications themselves.
+   */
+  async function syncProjectGroup(
+    groupId: string,
+    explicitProjectIds?: readonly string[],
+  ): Promise<NotificationSyncResult> {
+    const items = readItemStyles();
+    const members = projectGroupMembers?.() ?? {};
+    const projectIds =
+      explicitProjectIds ??
+      Object.entries(members)
+        .filter(([, memberGroupId]) => memberGroupId === groupId)
+        .map(([projectId]) => projectId);
+    let available = typeof sdk.plugins?.callRpc === "function";
+    let applied = 0;
+    let preserved = 0;
+    for (const projectId of projectIds) {
+      if (items[projectKey(projectId)]?.notifications !== undefined) continue;
+      const result = await syncTarget({ projectId, folderId: null });
+      if (!result.available) {
+        available = false;
+        break;
+      }
+      applied += result.applied;
+      preserved += result.preserved;
+    }
+    return { available, applied, preserved };
+  }
+
   function cleanupThread(threadId: string): void {
     setManagedLevel(threadId, null);
   }
 
   return {
     syncTarget,
+    syncProjectGroup,
     syncThread,
     syncAllConfigured,
     cleanupThread,

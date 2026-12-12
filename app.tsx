@@ -4,6 +4,7 @@ import { Glyph, rowDecoration, useFolderLook } from "./appearance";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,
+  projectGroupKey,
   projectKey,
   type FolderNotificationChoice,
 } from "./preferences";
@@ -120,8 +121,20 @@ import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
 import {
   resolveFolderNotification,
+  resolveProjectGroupNotification,
   type ResolvedFolderNotification,
 } from "./src/modules/notifications/models/cascade";
+import {
+  AssignProjectGroupDialog,
+  isProjectGroupHidden,
+  partitionProjectsByGroup,
+  ProjectGroupAppearanceDialog,
+  ProjectGroupFormDialog,
+  ProjectGroupHeading,
+  resolveProjectGroupStyle,
+  type ProjectGroup,
+  type ProjectGroupFormTarget,
+} from "./src/modules/project-groups";
 import {
   FolderMutedBadge,
   FolderNotificationsMenu,
@@ -236,6 +249,7 @@ function FolderHeading({
   onNewChat,
   dropKey,
   onNewProject,
+  onAssignProjectGroup,
   onCreate,
   onConfigure,
   onMove,
@@ -272,6 +286,7 @@ function FolderHeading({
   onNewChat: () => void;
   dropKey: string;
   onNewProject: () => void;
+  onAssignProjectGroup?: () => void;
   onCreate?: () => void;
   onConfigure?: () => void;
   onMove: () => void;
@@ -403,6 +418,12 @@ function FolderHeading({
               {t("Настройка")}
             </DropdownMenuItem>
           )}
+          {root && onAssignProjectGroup && (
+            <DropdownMenuItem onSelect={onAssignProjectGroup}>
+              <Icon name="MoveTo" />
+              {t("Переместить в группу проектов…")}
+            </DropdownMenuItem>
+          )}
           {root && (
             <DropdownMenuItem onSelect={onMove}>
               <Icon name="Folder" />
@@ -457,7 +478,13 @@ function Tree(props: PluginThreadListProps) {
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
-  const { items, savePrefs, saveItem, saveFolderNotifications } = usePrefs();
+  const {
+    items,
+    savePrefs,
+    saveItem,
+    saveFolderNotifications,
+    saveProjectGroupNotifications,
+  } = usePrefs();
   const activeViewMode = resolveSidebarViewMode(prefs.view);
   const handleViewModeChange = (mode: SidebarViewMode) => {
     void savePrefs({
@@ -550,6 +577,16 @@ function Tree(props: PluginThreadListProps) {
   });
   const [modal, setModal] = useState<Modal | null>(null);
   const [newProject, setNewProject] = useState(false);
+  const [projectGroupForm, setProjectGroupForm] =
+    useState<ProjectGroupFormTarget | null>(null);
+  const [assigningProject, setAssigningProject] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [stylingProjectGroup, setStylingProjectGroup] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [movingProject, setMovingProject] = useState<Folder | null>(null);
   const [movingChats, setMovingChats] = useState<readonly PluginSidebarThread[]>(
     [],
@@ -1070,6 +1107,41 @@ function Tree(props: PluginThreadListProps) {
       </div>
     );
   };
+  const deleteProjectGroup = async (group: ProjectGroup) => {
+    if (
+      !confirm(
+        t(
+          "Удалить группу проектов «{name}»? Проекты останутся на месте и вернутся на верхний уровень.",
+        ).replace("{name}", group.name),
+      )
+    )
+      return;
+    try {
+      await rpc.call("project_group_delete", { groupId: group.id });
+      refresh();
+    } catch (e) {
+      showPluginError(e);
+    }
+  };
+  const toggleProjectGroupHidden = (groupId: string) => {
+    const key = projectGroupKey(groupId);
+    void saveItem(key, {
+      ...(items[key] ?? {}),
+      hidden: isProjectGroupHidden(groupId, items) ? undefined : true,
+    }).catch((e) => showPluginError(e));
+  };
+  const updateProjectGroupNotifications = (
+    groupId: string,
+    level: FolderNotificationChoice,
+  ) => {
+    const key = projectGroupKey(groupId);
+    setBusyNotificationKey(key);
+    void saveProjectGroupNotifications(groupId, level)
+      .catch((e) => showPluginError(e))
+      .finally(() => {
+        setBusyNotificationKey((current) => (current === key ? null : current));
+      });
+  };
   const deleteGroup = async (g: Folder) => {
     if (data.folders.some((c) => c.parentId === g.id)) {
       showPluginError(
@@ -1172,6 +1244,7 @@ function Tree(props: PluginThreadListProps) {
             { projectId: f.projectId, folderId: root ? null : f.id },
             data.folders,
             items,
+            data.projectGroupMembers,
           ),
           busy: busyNotificationKey === folderNotifKey,
           onSelect: (level: FolderNotificationChoice) =>
@@ -1234,6 +1307,9 @@ function Tree(props: PluginThreadListProps) {
           onNewChat={() => open(f, root, hostScope)}
           dropKey={nodeKey}
           onNewProject={() => setNewProject(true)}
+          onAssignProjectGroup={() =>
+            setAssigningProject({ id: f.projectId, name: f.name })
+          }
           onCreate={
             root || data.roots.some((r) => r.projectId === f.projectId)
               ? () => setModal({ action: "create", target, folder: f, level })
@@ -1367,6 +1443,7 @@ function Tree(props: PluginThreadListProps) {
           places={data.places}
           items={items}
           showHidden={showHidden}
+          projectGroupMembers={data.projectGroupMembers}
           renderRows={(visible, group, limit) =>
             rows(visible, group, "activity", limit, group, {
               priorityMode: "recent-first",
@@ -1398,7 +1475,88 @@ function Tree(props: PluginThreadListProps) {
               }
             />
           ) : (
-            visibleRoots.map((f) => node(f, true))
+            (() => {
+              const { grouped, ungrouped } = partitionProjectsByGroup(
+                visibleRoots,
+                data.projectGroups,
+                data.projectGroupMembers,
+              );
+              return (
+                <>
+                  {grouped.map(({ group, roots: groupRoots }) => {
+                    const groupHidden = isProjectGroupHidden(group.id, items);
+                    if (groupHidden && !showHidden) return null;
+                    const groupKey = `pg:${group.id}`;
+                    const groupClosed = isProjectClosed(groupKey);
+                    const groupUnread =
+                      listSettings.boldUnread &&
+                      groupRoots.some((r) =>
+                        hasFolderUnread({
+                          folderId: r.id,
+                          projectId: r.projectId,
+                          root: true,
+                          folders: data.folders,
+                          bindings: data.bindings,
+                          places: data.places,
+                          threads,
+                        }),
+                      );
+                    const groupNotifications = pushNotificationsAvailable
+                      ? {
+                          resolved: resolveProjectGroupNotification(
+                            group.id,
+                            items,
+                          ),
+                          busy: busyNotificationKey === projectGroupKey(group.id),
+                          onSelect: (level: FolderNotificationChoice) =>
+                            updateProjectGroupNotifications(group.id, level),
+                        }
+                      : undefined;
+                    return (
+                      <div
+                        className={
+                          "pf-project-group" + (groupHidden ? " pf-hidden" : "")
+                        }
+                        key={groupKey}
+                        data-project-group-id={group.id}
+                      >
+                        <ProjectGroupHeading
+                          name={group.name}
+                          closed={groupClosed}
+                          unread={groupUnread}
+                          hidden={groupHidden}
+                          look={resolveProjectGroupStyle(group.id, items)}
+                          notifications={groupNotifications}
+                          onToggle={() => toggle(groupKey, groupClosed)}
+                          onCreateGroup={() =>
+                            setProjectGroupForm({ mode: "create" })
+                          }
+                          onRename={() =>
+                            setProjectGroupForm({ mode: "rename", group })
+                          }
+                          onStyle={() =>
+                            setStylingProjectGroup({
+                              id: group.id,
+                              name: group.name,
+                            })
+                          }
+                          onToggleHidden={() =>
+                            toggleProjectGroupHidden(group.id)
+                          }
+                          onDelete={() => void deleteProjectGroup(group)}
+                        />
+                        {!groupClosed && groupRoots.length > 0 && (
+                          <div className="pf-children" style={childrenStyle}>
+                            {groupRoots.map((f) => node(f, true))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {ungrouped.map((f) => node(f, true))}
+                </>
+              );
+            })()
           )}
           {projects
             .filter((p) => !data.roots.some((r) => r.projectId === p.id))
@@ -1831,6 +1989,26 @@ function Tree(props: PluginThreadListProps) {
           />
         )}
       </Suspense>
+      <ProjectGroupFormDialog
+        target={projectGroupForm}
+        onClose={() => setProjectGroupForm(null)}
+        onSaved={refresh}
+      />
+      <AssignProjectGroupDialog
+        project={assigningProject}
+        groups={data.projectGroups}
+        currentGroupId={
+          assigningProject
+            ? (data.projectGroupMembers[assigningProject.id] ?? null)
+            : null
+        }
+        onClose={() => setAssigningProject(null)}
+        onSaved={refresh}
+      />
+      <ProjectGroupAppearanceDialog
+        target={stylingProjectGroup}
+        onClose={() => setStylingProjectGroup(null)}
+      />
     </div>
   );
 }

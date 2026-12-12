@@ -1,6 +1,7 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { itemStyleSchema, prefsSchema } from "../../../preferences";
+import { projectGroupSchema } from "../project-groups/contract";
 import { repoProviderSchema } from "../repo-hosting/models/hosting";
 
 export const folderSchema = z.object({
@@ -40,6 +41,10 @@ export const treeReadRpc = defineRpcContract({
       machines: z.array(
         z.object({ id: z.string(), name: z.string(), connected: z.boolean() }),
       ),
+      /** Top-level project groups organizing projects above root level. */
+      projectGroups: z.array(projectGroupSchema).optional(),
+      /** Project id -> top-level project group id membership map. */
+      projectGroupMembers: z.record(z.string(), z.string()).optional(),
     }),
     tags: () => ["tree"],
   },
@@ -49,6 +54,10 @@ export const treeReadRpc = defineRpcContract({
       machines: z.array(
         z.object({ id: z.string(), name: z.string(), connected: z.boolean() }),
       ),
+      /** Top-level project groups organizing projects above root level. */
+      projectGroups: z.array(projectGroupSchema).optional(),
+      /** Project id -> top-level project group id membership map. */
+      projectGroupMembers: z.record(z.string(), z.string()).optional(),
     }),
     tags: () => ["machines"],
   },

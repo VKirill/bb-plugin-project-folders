@@ -2,6 +2,7 @@ export {
   collectCascadeSubtreeFolderIds,
   decideThreadNotificationUpdate,
   resolveFolderNotification,
+  resolveProjectGroupNotification,
   selectCascadeTargetThreads,
   type CascadeThreadCandidate,
   type FolderNodeRef,

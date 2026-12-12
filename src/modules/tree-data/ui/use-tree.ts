@@ -10,6 +10,7 @@ import { followParentPlaces } from "../../../../chat-list";
 import { errorText } from "../../../../error-text";
 import type { rpcContract } from "../../../../server";
 import { pfDebug } from "../../../shared/ui/debug-log";
+import type { ProjectGroup } from "../../project-groups/contract";
 import { treeReadRpc, type Folder } from "../contract";
 
 const EMPTY_DATA = {
@@ -19,6 +20,8 @@ const EMPTY_DATA = {
   places: {} as Record<string, string>,
   errors: [] as string[],
   machines: [] as { id: string; name: string; connected: boolean }[],
+  projectGroups: [] as ProjectGroup[],
+  projectGroupMembers: {} as Record<string, string>,
 };
 
 export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
@@ -45,11 +48,15 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
     const raw = query.data ?? EMPTY_DATA;
     const places = raw.places ?? {};
     const machines = raw.machines ?? [];
+    const projectGroups = raw.projectGroups ?? [];
+    const projectGroupMembers = raw.projectGroupMembers ?? {};
     return {
       ...raw,
       places: followParentPlaces(threads, places),
       filed: places,
       machines,
+      projectGroups,
+      projectGroupMembers,
     };
   }, [query.data, threads]);
 

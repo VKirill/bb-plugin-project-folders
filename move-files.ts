@@ -1,4 +1,4 @@
-import { lstat, realpath, rename, symlink, readlink } from "node:fs/promises";
+import { lstat, realpath, rename, symlink, readlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { userError } from "./user-error";
@@ -63,11 +63,15 @@ export async function inspectMove(input: {
 export async function moveDirectory(input: {
   source: string;
   destination: string;
+  leaveSymlink?: boolean;
 }) {
   const plan = await inspectMove(input);
   if (plan.moved) return plan;
   // rename is same-volume; all files, including dotfiles and internal symlinks, move together.
   await rename(plan.source, plan.destination);
+  if (input.leaveSymlink === false) {
+    return { ...plan, moved: true };
+  }
   try {
     await symlink(plan.destination, plan.source, "dir");
   } catch (e) {
@@ -110,4 +114,53 @@ export async function linkDirectory(input: {
     throw userError("file_link_failed", { source, destination });
   }
   return { source, destination, moved: true };
+}
+
+/** True only when `source` is still a compatibility symlink pointing to `destination`. */
+export async function checkCompatibilityLink(input: {
+  source: string;
+  destination: string;
+}): Promise<{ isLink: boolean }> {
+  if (
+    !path.isAbsolute(input.source) ||
+    !path.isAbsolute(input.destination) ||
+    /[\x00-\x1f]/.test(input.source + input.destination)
+  ) {
+    return { isLink: false };
+  }
+  const source = path.resolve(input.source);
+  const destination = path.resolve(input.destination);
+  const src = await stat(source);
+  if (!src?.isSymbolicLink()) return { isLink: false };
+  const dst = await stat(destination);
+  if (!dst?.isDirectory() || dst.isSymbolicLink()) return { isLink: false };
+  try {
+    const rawTarget = await readlink(source);
+    const resolvedTarget = path.resolve(path.dirname(source), rawTarget);
+    return { isLink: resolvedTarget === destination };
+  } catch {
+    return { isLink: false };
+  }
+}
+
+/** Safely removes only a verified compatibility symlink pointing to `destination`. */
+export async function unlinkCompatibilityLink(input: {
+  source: string;
+  destination: string;
+}): Promise<{ removed: boolean }> {
+  if (
+    !path.isAbsolute(input.source) ||
+    !path.isAbsolute(input.destination) ||
+    /[\x00-\x1f]/.test(input.source + input.destination)
+  ) {
+    throw userError("file_paths_not_absolute");
+  }
+  const source = path.resolve(input.source);
+  const destination = path.resolve(input.destination);
+  const { isLink } = await checkCompatibilityLink({ source, destination });
+  if (!isLink) {
+    throw userError("file_not_compat_link", { source, destination });
+  }
+  await unlink(source);
+  return { removed: true };
 }

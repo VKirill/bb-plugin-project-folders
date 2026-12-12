@@ -14,6 +14,8 @@ type Move = {
   destination: string;
   complete: boolean;
   error: string | null;
+  leaveSymlink?: boolean;
+  symlinkRemoved?: boolean;
 };
 export function makeProjectMoves(
   bb: BbPluginApi,
@@ -49,6 +51,8 @@ export function makeProjectMoves(
     source: string;
     destination: string;
     keepId?: string;
+    leaveSymlink?: boolean;
+    symlinkRemoved?: boolean;
   }) => {
     if (input.source === input.destination) return;
     const remapDest = (q: string) =>
@@ -84,6 +88,8 @@ export function makeProjectMoves(
       destination: input.destination,
       complete: true,
       error: null,
+      ...(input.leaveSymlink === false ? { leaveSymlink: false } : {}),
+      ...(input.symlinkRemoved ? { symlinkRemoved: true } : {}),
     });
   };
   const host = bb.hosts.experimental_client({ contract: moveHostContract });
@@ -92,6 +98,7 @@ export function makeProjectMoves(
     projectId: string;
     hostId: string;
     destination: string;
+    leaveSymlink?: boolean;
   }) {
     if (running) throw userError("sec_project_move_running");
     running = true;
@@ -105,7 +112,10 @@ export function makeProjectMoves(
       if (!project) throw userError("sec_project_not_found");
       if (!source)
         throw userError("sec_project_source_missing", { project: project.name });
-      m = list().find((m) => m.projectId === input.projectId && !m.complete);
+      const savedMove = list().find(
+        (x) => x.projectId === input.projectId && !x.complete,
+      );
+      m = savedMove;
       if (
         m &&
         (m.destination !== input.destination || m.hostId !== input.hostId)
@@ -114,6 +124,8 @@ export function makeProjectMoves(
           project: project.name,
           destination: m.destination,
         });
+      const leaveSymlink =
+        m?.leaveSymlink ?? (input.leaveSymlink !== false);
       if (!m)
         m = {
           id: randomUUID(),
@@ -124,6 +136,7 @@ export function makeProjectMoves(
           destination: resolveRemote(input.destination),
           complete: false,
           error: null,
+          ...(leaveSymlink ? {} : { leaveSymlink: false }),
         };
       if (
         projects.some(
@@ -174,11 +187,26 @@ export function makeProjectMoves(
         )
       )
         throw userError("sec_archives_pending_project", { project: project.name });
-      await host.call(
-        "inspect",
-        { source: m.source, destination: m.destination },
-        { hostId: m.hostId },
-      );
+      // Resuming a clean move (leaveSymlink: false) whose rename already landed on disk.
+      let alreadyRenamedWithoutLink = false;
+      if (savedMove && !leaveSymlink && bb.sdk.hosts?.pathsExist) {
+        const ex = (
+          await bb.sdk.hosts.pathsExist({
+            hostId: m.hostId,
+            paths: [m.source, m.destination],
+          })
+        ).existence;
+        if (!ex[m.source] && ex[m.destination]) {
+          alreadyRenamedWithoutLink = true;
+        }
+      }
+      if (!alreadyRenamedWithoutLink) {
+        await host.call(
+          "inspect",
+          { source: m.source, destination: m.destination },
+          { hostId: m.hostId },
+        );
+      }
       async function checkThreads(stop: boolean) {
         for (const archived of [false, true])
           for (let offset = 0; ; offset += 200) {
@@ -212,11 +240,17 @@ export function makeProjectMoves(
       changed();
       await pending();
       await checkThreads(true);
-      await host.call(
-        "move",
-        { source: m.source, destination: m.destination },
-        { hostId: m.hostId },
-      );
+      if (!alreadyRenamedWithoutLink) {
+        await host.call(
+          "move",
+          {
+            source: m.source,
+            destination: m.destination,
+            ...(leaveSymlink ? {} : { leaveSymlink: false }),
+          },
+          { hostId: m.hostId },
+        );
+      }
       await bb.sdk.projects.sources.update({
         projectId: m.projectId,
         sourceId: m.sourceId,
@@ -310,6 +344,9 @@ export function makeProjectMoves(
           source: m!.source,
           destination: m!.destination,
           keepId: m!.id,
+          ...(leaveSymlink
+            ? {}
+            : { leaveSymlink: false, symlinkRemoved: true }),
         });
       })();
       changed();

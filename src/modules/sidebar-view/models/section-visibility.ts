@@ -9,6 +9,7 @@ import {
 } from "../../../../chat-list";
 import {
   folderKey,
+  projectGroupKey,
   projectKey,
   type ItemStyles,
   type Prefs,
@@ -183,9 +184,11 @@ export function filterVisibleRecentThreads<
     places?: Record<string, string>;
     items: ItemStyles;
     showHidden: boolean;
+    projectGroupMembers?: Readonly<Record<string, string>>;
   },
 ): TThread[] {
-  const { folders, bindings, places, items, showHidden } = params;
+  const { folders, bindings, places, items, showHidden, projectGroupMembers } =
+    params;
   const folderById = new Map(folders.map((folder) => [folder.id, folder]));
 
   const isFolderChainHidden = (folderId: string | null): boolean => {
@@ -204,6 +207,8 @@ export function filterVisibleRecentThreads<
     if (showHidden) return true;
     const projectId = displayProjectOf(thread, folders, bindings, places);
     if (projectId && items[projectKey(projectId)]?.hidden === true) return false;
+    const groupId = projectId ? projectGroupMembers?.[projectId] : undefined;
+    if (groupId && items[projectGroupKey(groupId)]?.hidden === true) return false;
     const placed = placeOf(thread, bindings, places);
     if (isFolderChainHidden(placed)) return false;
     return true;

@@ -1,5 +1,6 @@
 import {
   folderKey,
+  projectGroupKey,
   projectKey,
   type FolderNotificationChoice,
   type ItemStyles,
@@ -33,20 +34,49 @@ export type ThreadNotificationDecision =
   | { readonly action: "noop" };
 
 /**
+ * Resolves the effective notification rule for a top-level project group.
+ */
+export function resolveProjectGroupNotification(
+  groupId: string,
+  items: ItemStyles,
+): ResolvedFolderNotification {
+  const ownLevel = items[projectGroupKey(groupId)]?.notifications;
+  if (ownLevel !== undefined) {
+    return {
+      own: ownLevel,
+      inheritedFrom: null,
+      effective: ownLevel,
+      source: "self",
+    };
+  }
+  return {
+    own: "inherit",
+    inheritedFrom: null,
+    effective: null,
+    source: "none",
+  };
+}
+
+/**
  * Resolves the effective notification rule for a project root (`folderId: null`)
  * or a section/group (`folderId: string`) by walking up the folder hierarchy to
- * the project root.
+ * the project root and (when assigned) its top-level project group.
  */
 export function resolveFolderNotification(
   target: NotificationTarget,
   folders: readonly FolderNodeRef[],
   items: ItemStyles,
+  projectGroupMembers?: Readonly<Record<string, string>>,
 ): ResolvedFolderNotification {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const ownLevel =
     target.folderId === null
       ? items[projectKey(target.projectId)]?.notifications
       : items[folderKey(target.folderId)]?.notifications;
+  const projectGroupId = projectGroupMembers?.[target.projectId];
+  const projectGroupLevel = projectGroupId
+    ? (items[projectGroupKey(projectGroupId)]?.notifications ?? null)
+    : null;
 
   let inheritedFrom: NotificationLevel | null = null;
   if (target.folderId !== null) {
@@ -62,8 +92,11 @@ export function resolveFolderNotification(
       cursor = byId.get(cursor)?.parentId ?? null;
     }
     if (inheritedFrom === null) {
-      inheritedFrom = items[projectKey(target.projectId)]?.notifications ?? null;
+      inheritedFrom =
+        items[projectKey(target.projectId)]?.notifications ?? projectGroupLevel;
     }
+  } else {
+    inheritedFrom = projectGroupLevel;
   }
 
   if (ownLevel !== undefined) {

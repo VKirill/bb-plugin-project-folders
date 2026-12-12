@@ -3148,3 +3148,33 @@
     font-size: 14px;
   }
 }
+
+.pf-side-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pf-side-heading-row .pf-side-heading {
+  margin: 0;
+  flex: 1 1 auto;
+}
+.pf-project-group {
+  margin-bottom: 2px;
+}
+.pf-project-group-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-inline-start: 4px;
+}
+.pf-compat-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

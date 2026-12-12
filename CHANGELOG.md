@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.16.2
+## 0.17.0
 
+- Add **top-level project groups** above projects (e.g., Work, Clients, Personal) with collapsible headers in both the sidebar tree and management page, custom icon/color/fill styling, hide/show toggles, drag-and-drop project assignment, hierarchical notification cascading to member projects, full backup/restore support, CLI commands (`project-group-create|rename|delete|assign`), and 11-language localization.
+- Add **clean folder moves without symlinks** (`leaveSymlink: false` option in Move Project, Change Section Path, and `move-section --no-symlink`) plus a **Links left after folder moves** card on the management page to batch-migrate active chats onto the new path (`update_environment_directory`) and safely remove leftover compatibility symlinks.
 - Refresh BB Marketplace listing metadata (`bbMarketplace` primary/secondary categories, search tags, `bb.description`, and `PLUGIN_OVERVIEW.md`) for self-service crawler updates.
-- Replace legacy screenshots with six cohesive 16:9 showcase visuals (`chat-list.webp`, `appearance.webp`, `agents-rules.webp`, `batch-workflow.webp`, `section-archive.webp`, `language.webp`) and update `README.md` and `README.ru.md` with full `v0.16` feature coverage.
+- Replace legacy screenshots with six cohesive 16:9 showcase visuals (`chat-list.webp`, `appearance.webp`, `agents-rules.webp`, `batch-workflow.webp`, `section-archive.webp`, `language.webp`) and update `README.md` and `README.ru.md` with full `v0.17` feature coverage.
 
 ## 0.16.1
 

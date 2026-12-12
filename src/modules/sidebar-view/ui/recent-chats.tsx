@@ -17,6 +17,7 @@ export interface RecentChatsViewProps {
   places?: Record<string, string>;
   items: ItemStyles;
   showHidden: boolean;
+  projectGroupMembers?: Readonly<Record<string, string>>;
   renderRows: (
     threads: readonly PluginSidebarThread[],
     group: string,
@@ -31,6 +32,7 @@ export function RecentChatsView({
   places,
   items,
   showHidden,
+  projectGroupMembers,
   renderRows,
 }: RecentChatsViewProps) {
   const visible = filterVisibleRecentThreads(threads, {
@@ -39,6 +41,7 @@ export function RecentChatsView({
     places,
     items,
     showHidden,
+    projectGroupMembers,
   });
 
   if (visible.length === 0) {

@@ -34,6 +34,7 @@ export function MoveDialog({
   const [destination, setDestination] = useState("");
   /** true when the picked folder already exists: then nothing is moved. */
   const [adopt, setAdopt] = useState(false);
+  const [leaveSymlink, setLeaveSymlink] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [listing, setListing] = useState<{
@@ -44,6 +45,7 @@ export function MoveDialog({
   useEffect(() => {
     setDestination("");
     setAdopt(false);
+    setLeaveSymlink(true);
     setError("");
     setListing(null);
   }, [folder]);
@@ -82,6 +84,7 @@ export function MoveDialog({
           projectId: folder.projectId,
           hostId: folder.hostId,
           destination,
+          ...(leaveSymlink ? {} : { leaveSymlink: false }),
         });
       onMoved();
       onClose();
@@ -192,11 +195,31 @@ export function MoveDialog({
               </p>
             ) : (
               <>
-                <p className="text-sm text-muted-foreground mb-3">
-                  {t(
-                    "Вся папка переедет вместе со скрытыми файлами и архивом. Старый путь останется ссылкой для существующих чатов. История в базе BB остаётся в BB.",
-                  )}
-                </p>
+                <label className="flex items-start gap-2 text-sm cursor-pointer mb-3">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={leaveSymlink}
+                    disabled={busy}
+                    onChange={(e) => setLeaveSymlink(e.target.checked)}
+                  />
+                  <span>
+                    {t("Оставить ссылку на старом пути для существующих чатов")}
+                  </span>
+                </label>
+                {leaveSymlink ? (
+                  <p className="text-sm text-muted-foreground mb-3">
+                    {t(
+                      "Вся папка переедет вместе со скрытыми файлами и архивом. Старый путь останется ссылкой для существующих чатов. История в базе BB остаётся в BB.",
+                    )}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground mb-3">
+                    {t(
+                      "Папка переедет без ярлыка на старом пути. Новые чаты заработают сразу; старые чаты останутся читаемыми, но продолжить их в BB без ссылки нельзя.",
+                    )}
+                  </p>
+                )}
                 <p className="text-sm text-muted-foreground mb-3">
                   {t(
                     "Выберите новый, ещё не существующий путь на том же диске. Работающие чаты нужно завершить.",
@@ -242,6 +265,7 @@ export function SectionMoveDialog({
   const [destination, setDestination] = useState("");
   /** true when the picked folder already exists: the section re-links to it. */
   const [adopt, setAdopt] = useState(false);
+  const [leaveSymlink, setLeaveSymlink] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [hostId, setHostId] = useState("");
@@ -256,6 +280,7 @@ export function SectionMoveDialog({
   useEffect(() => {
     setDestination("");
     setAdopt(false);
+    setLeaveSymlink(true);
     setError("");
     setListing(null);
     setHostId(presetHost || folder?.hostId || "");
@@ -299,7 +324,12 @@ export function SectionMoveDialog({
           hostId,
           path: destination,
         });
-      else await rpc.call("section_move", { folderId: folder.id, destination });
+      else
+        await rpc.call("section_move", {
+          folderId: folder.id,
+          destination,
+          ...(leaveSymlink ? {} : { leaveSymlink: false }),
+        });
       onMoved();
       onClose();
     } catch (e) {
@@ -427,11 +457,31 @@ export function SectionMoveDialog({
                 )}
               </p>
             ) : (
-              <p className="text-sm text-muted-foreground mb-3">
-                {t(
-                  "Папка раздела переедет целиком, со скрытыми файлами и историей чатов. Старый путь останется ссылкой. Работающие чаты нужно завершить.",
+              <>
+                {hostId === folder?.hostId && (
+                  <label className="flex items-start gap-2 text-sm cursor-pointer mb-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={leaveSymlink}
+                      disabled={busy}
+                      onChange={(e) => setLeaveSymlink(e.target.checked)}
+                    />
+                    <span>
+                      {t("Оставить ссылку на старом пути для существующих чатов")}
+                    </span>
+                  </label>
                 )}
-              </p>
+                <p className="text-sm text-muted-foreground mb-3">
+                  {leaveSymlink
+                    ? t(
+                        "Папка раздела переедет целиком, со скрытыми файлами и историей чатов. Старый путь останется ссылкой. Работающие чаты нужно завершить.",
+                      )
+                    : t(
+                        "Папка раздела переедет без ярлыка на старом пути. Новые чаты заработают сразу; старые чаты останутся читаемыми, но продолжить их в BB без ссылки нельзя.",
+                      )}
+                </p>
+              </>
             )}
             <DialogFooter>
               <Button

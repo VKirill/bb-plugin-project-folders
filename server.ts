@@ -70,6 +70,10 @@ import {
   threadContextUsageRpc,
 } from "./src/modules/chat-list/server";
 import { createFolderNotificationsSync } from "./src/modules/notifications";
+import { projectGroupsRpc } from "./src/modules/project-groups/contract";
+import { createProjectGroupsRepo } from "./src/modules/project-groups/server";
+import { cleanMoveRpc } from "./src/modules/clean-move/contract";
+import { createCleanMoveService } from "./src/modules/clean-move/server";
 import {
   resolvedSessionPolicySchema,
   sessionPolicySchema,
@@ -98,6 +102,7 @@ import {
   parsePrefs,
   prefsSaveSchema,
   prefsSchema,
+  projectGroupKey,
   projectKey,
   type ItemStyles,
 } from "./preferences";
@@ -276,6 +281,7 @@ export const rpcContract = defineRpcContract({
       projectId: z.string(),
       hostId: z.string(),
       destination: z.string().min(1),
+      leaveSymlink: z.boolean().optional(),
     }),
     output: z.object({ destination: z.string(), complete: z.boolean() }),
   },
@@ -323,6 +329,7 @@ export const rpcContract = defineRpcContract({
     input: z.object({
       folderId: z.string().min(1),
       destination: z.string().min(1),
+      leaveSymlink: z.boolean().optional(),
     }),
     output: z.object({ destination: z.string(), complete: z.boolean() }),
   },
@@ -713,11 +720,13 @@ export const rpcContract = defineRpcContract({
   },
   item_style_save: {
     input: z.object({
-      key: z.string().regex(/^[pfm]:.{1,200}$/),
+      key: z.string().regex(/^[pfmg]:.{1,200}$/),
       style: itemStyleSchema.nullable(),
     }),
     output: z.object({ ok: z.literal(true) }),
   },
+  ...projectGroupsRpc,
+  ...cleanMoveRpc,
   folder_notifications_set: {
     input: z.object({
       projectId: z.string().min(1),
@@ -932,7 +941,10 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE pending_native_exports (threadId TEXT PRIMARY KEY)`,
     `CREATE TABLE thread_export_snapshots (threadId TEXT PRIMARY KEY, projectId TEXT NOT NULL, environmentId TEXT, workEnvironmentIds TEXT, deletedAt INTEGER, updatedAt INTEGER)`,
     `CREATE TABLE managed_thread_notifications (threadId TEXT PRIMARY KEY, level TEXT NOT NULL)`,
+    `CREATE TABLE project_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE TABLE project_group_members (projectId TEXT PRIMARY KEY, groupId TEXT NOT NULL)`,
   ]);
+  const projectGroupsRepo = createProjectGroupsRepo(db);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
     const row = db
@@ -2411,11 +2423,13 @@ export default async function plugin(bb: BbPluginApi) {
     log: bb.log,
     folders,
     readItemStyles: readStoredItemStyles,
+    projectGroupMembers: () => projectGroupsRepo.listMembers(),
     resolvePlaces: readThreadPlaces,
     resolveBindings: resolveEnvironmentBindings,
     resolveNaturalFolder: naturalPlace,
     threadEnvironmentIds,
   });
+  const cleanMoves = createCleanMoveService(bb, { changed });
   const syncing = new Map<
     string,
     Promise<{
@@ -2637,6 +2651,7 @@ export default async function plugin(bb: BbPluginApi) {
     db.prepare("DELETE FROM folders WHERE projectId=?").run(projectId);
     bbSectionSync.deleteProjectLinks(projectId);
     db.prepare("DELETE FROM project_order WHERE projectId=?").run(projectId);
+    projectGroupsRepo.removeProjectMembership(projectId);
     db.prepare("DELETE FROM thread_places WHERE projectId=?").run(projectId);
     db.prepare("DELETE FROM project_rules WHERE projectId=?").run(projectId);
     db.prepare("DELETE FROM item_styles WHERE key=?").run(`p:${projectId}`);
@@ -3157,6 +3172,8 @@ export default async function plugin(bb: BbPluginApi) {
           name: h.name,
           connected: h.status === "connected",
         })),
+        projectGroups: projectGroupsRepo.listGroups(),
+        projectGroupMembers: projectGroupsRepo.listMembers(),
         errors: (
           db
             .prepare(
@@ -4336,6 +4353,82 @@ export default async function plugin(bb: BbPluginApi) {
       });
       return { ok: true as const, ...result };
     },
+    project_group_create: ({ name }) => {
+      const created = projectGroupsRepo.createGroup(name);
+      changed();
+      return created;
+    },
+    project_group_rename: ({ groupId, name }) => {
+      projectGroupsRepo.renameGroup(groupId, name);
+      changed();
+      return { ok: true as const };
+    },
+    project_group_delete: async ({ groupId }) => {
+      const hadNotificationRule =
+        readStoredItemStyles()[projectGroupKey(groupId)]?.notifications !==
+        undefined;
+      const affectedProjects = projectGroupsRepo.deleteGroup(groupId);
+      prefsChanged();
+      changed();
+      if (hadNotificationRule && affectedProjects.length > 0) {
+        await folderNotifications
+          .syncProjectGroup(groupId, affectedProjects)
+          .catch(() => {});
+      }
+      return { ok: true as const };
+    },
+    project_group_assign: async ({ projectId, groupId }) => {
+      const prevGroupId = projectGroupsRepo.assignProject(projectId, groupId);
+      changed();
+      if (prevGroupId !== groupId) {
+        const stored = readStoredItemStyles();
+        const prevRule = prevGroupId
+          ? stored[projectGroupKey(prevGroupId)]?.notifications
+          : undefined;
+        const nextRule = groupId
+          ? stored[projectGroupKey(groupId)]?.notifications
+          : undefined;
+        if (
+          prevRule !== nextRule &&
+          stored[projectKey(projectId)]?.notifications === undefined
+        ) {
+          await folderNotifications
+            .syncTarget({ projectId, folderId: null })
+            .catch(() => {});
+        }
+      }
+      return { ok: true as const };
+    },
+    project_group_reorder: ({ ids }) => {
+      projectGroupsRepo.reorderGroups(ids);
+      changed();
+      return { ok: true as const };
+    },
+    project_group_notifications_set: async ({ groupId, level }) => {
+      if (!projectGroupsRepo.getGroup(groupId)) {
+        throw userError("srv_project_group_not_found");
+      }
+      const key = projectGroupKey(groupId);
+      const current = readStoredItemStyles()[key] ?? {};
+      const next = {
+        ...current,
+        notifications: level === "inherit" ? undefined : level,
+      };
+      const clean = parseItemStyles({ [key]: next })[key];
+      if (clean) {
+        db.prepare(
+          "INSERT INTO item_styles (key, data) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",
+        ).run(key, JSON.stringify(clean));
+      } else {
+        db.prepare("DELETE FROM item_styles WHERE key=?").run(key);
+      }
+      prefsChanged();
+      const result = await folderNotifications.syncProjectGroup(groupId);
+      return { ok: true as const, ...result };
+    },
+    move_links_list: (input) => cleanMoves.listLinks(input),
+    move_migrate_chats: (input) => cleanMoves.migrateChats(input),
+    move_unlink_symlink: (input) => cleanMoves.unlinkSymlink(input),
     backup_export: () => ({
       kind: BACKUP_KIND,
       version: BACKUP_VERSION,
@@ -4926,13 +5019,19 @@ export default async function plugin(bb: BbPluginApi) {
           });
           await sync(input.threadId);
         } else if (args[0] === "move-section") {
+          const leaveSymlink = !argv.includes("--no-symlink");
           value = await handlers.section_move(
             z
               .object({
                 folderId: z.string().min(1),
                 destination: z.string().min(1),
+                leaveSymlink: z.boolean().optional(),
               })
-              .parse({ folderId: args[1], destination: args[2] }),
+              .parse({
+                folderId: args[1],
+                destination: args[2],
+                ...(leaveSymlink ? {} : { leaveSymlink: false }),
+              }),
           );
         } else if (args[0] === "list") {
           const hasProjectFlag = argv.includes("--project");
@@ -5007,6 +5106,39 @@ export default async function plugin(bb: BbPluginApi) {
             z.object({ folderId: z.string().min(1) }).parse({
               folderId: args[1],
             }),
+          );
+        } else if (args[0] === "project-group-create") {
+          value = handlers.project_group_create(
+            z.object({ name: z.string().trim().min(1).max(120) }).parse({
+              name: args[1],
+            }),
+          );
+        } else if (args[0] === "project-group-rename") {
+          value = handlers.project_group_rename(
+            z
+              .object({
+                groupId: z.string().min(1),
+                name: z.string().trim().min(1).max(120),
+              })
+              .parse({ groupId: args[1], name: args[2] }),
+          );
+        } else if (args[0] === "project-group-delete") {
+          value = await handlers.project_group_delete(
+            z.object({ groupId: z.string().min(1) }).parse({
+              groupId: args[1],
+            }),
+          );
+        } else if (args[0] === "project-group-assign") {
+          value = await handlers.project_group_assign(
+            z
+              .object({
+                projectId: z.string().min(1),
+                groupId: z.string().min(1).nullable(),
+              })
+              .parse({
+                projectId: args[1],
+                groupId: args[2] === "-" ? null : args[2],
+              }),
           );
         } else if (args[0] === "reparent") {
           value = await handlers.section_reparent(

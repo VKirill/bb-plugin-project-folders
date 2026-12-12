@@ -95,6 +95,13 @@ describe("full backup export and import", () => {
         startup: "Read the registry.",
       });
       await call("reorder", { kind: "projects", ids: ["p1"] });
+      const projectGroup = (await call("project_group_create", {
+        name: "Work",
+      })) as { id: string };
+      await call("project_group_assign", {
+        projectId: "p1",
+        groupId: projectGroup.id,
+      });
       await call("execution_save", {
         scope: { kind: "global" },
         value: { providerId: "codex", model: "gpt-6" },

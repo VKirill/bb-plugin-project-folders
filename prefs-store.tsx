@@ -12,6 +12,7 @@ import {
   isEmptyItem,
   parseItemStyles,
   parsePrefs,
+  projectGroupKey,
   projectKey,
   type FolderNotificationChoice,
   type ItemStyle,
@@ -193,5 +194,39 @@ export function usePrefs() {
     [rpc],
   );
 
-  return { prefs, items, loaded, savePrefs, saveItem, saveFolderNotifications };
+  const saveProjectGroupNotifications = useCallback(
+    async (groupId: string, level: FolderNotificationChoice) => {
+      const key = projectGroupKey(groupId);
+      const prev = optimistic;
+      const cur = currentRef.current;
+      const nextStyle = stripUndefined({
+        ...(cur.items[key] ?? {}),
+        notifications: level === "inherit" ? undefined : level,
+      });
+      const nextItems = { ...cur.items };
+      if (!isEmptyItem(nextStyle)) nextItems[key] = nextStyle;
+      else delete nextItems[key];
+      setOptimistic({ base: cur.base, prefs: cur.prefs, items: nextItems });
+      try {
+        return await rpc.call("project_group_notifications_set", {
+          groupId,
+          level,
+        });
+      } catch (e) {
+        setOptimistic(prev);
+        throw e;
+      }
+    },
+    [rpc],
+  );
+
+  return {
+    prefs,
+    items,
+    loaded,
+    savePrefs,
+    saveItem,
+    saveFolderNotifications,
+    saveProjectGroupNotifications,
+  };
 }

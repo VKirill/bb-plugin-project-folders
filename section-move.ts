@@ -13,6 +13,8 @@ type SectionMove = {
   destination: string;
   complete: boolean;
   error: string | null;
+  leaveSymlink?: boolean;
+  symlinkRemoved?: boolean;
 };
 
 type ArchiveManifest = {
@@ -52,7 +54,11 @@ export function makeSectionMoves(
   const busyProject = (projectId: string) =>
     list().some((m) => m.projectId === projectId && !m.complete);
   let running = false;
-  async function move(input: { folderId: string; destination: string }) {
+  async function move(input: {
+    folderId: string;
+    destination: string;
+    leaveSymlink?: boolean;
+  }) {
     if (running) throw userError("sec_move_running");
     running = true;
     let m: SectionMove | undefined;
@@ -77,6 +83,8 @@ export function makeSectionMoves(
           section: folder.name,
           destination: saved.destination,
         });
+      const leaveSymlink =
+        saved?.leaveSymlink ?? (input.leaveSymlink !== false);
       m = saved ?? {
         folderId: folder.id,
         projectId: folder.projectId,
@@ -85,6 +93,7 @@ export function makeSectionMoves(
         destination,
         complete: false,
         error: null,
+        ...(leaveSymlink ? {} : { leaveSymlink: false }),
       };
       if (folder.path === destination) {
         // The section already points here: a failed move whose path was fixed
@@ -300,10 +309,14 @@ export function makeSectionMoves(
         );
         await host.call(
           "move",
-          { source: folder.path, destination },
+          {
+            source: folder.path,
+            destination,
+            ...(leaveSymlink ? {} : { leaveSymlink: false }),
+          },
           { hostId: folder.hostId },
         );
-      } else {
+      } else if (leaveSymlink) {
         await host.call(
           "link",
           { source: folder.path, destination },
@@ -359,6 +372,10 @@ export function makeSectionMoves(
         }
         m!.complete = true;
         m!.error = null;
+        if (!leaveSymlink) {
+          m!.leaveSymlink = false;
+          m!.symlinkRemoved = true;
+        }
         put(m!);
       })();
       deps.changed();

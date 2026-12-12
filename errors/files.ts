@@ -353,4 +353,17 @@ export const filesErrors = errorTexts({
     hi: "सेक्शन नहीं मिला — शायद उसे पहले ही हटा दिया गया है। सूची ताज़ा करें और फिर कोशिश करें।",
     ar: "لم يُعثر على القسم — ربما حُذف بالفعل. حدّث القائمة وأعد المحاولة.",
   },
+  file_not_compat_link: {
+    ru: "По пути «{source}» нет ссылки совместимости на «{destination}» — удалять нечего.",
+    en: "“{source}” is not a compatibility symlink pointing to “{destination}”, so nothing was removed.",
+    es: "«{source}» no es un enlace simbólico de compatibilidad hacia «{destination}», por lo que no se eliminó nada.",
+    fr: "« {source} » n’est pas un lien symbolique de compatibilité vers « {destination} » ; rien n’a été supprimé.",
+    de: "„{source}“ ist kein Kompatibilitäts-Symlink auf „{destination}“, daher wurde nichts entfernt.",
+    pt: "«{source}» não é um link simbólico de compatibilidade para «{destination}», portanto nada foi removido.",
+    zh: "“{source}”不是指向“{destination}”的兼容符号链接，未执行删除。",
+    ja: "「{source}」は「{destination}」を指す互換シンボリックリンクではないため、削除しませんでした。",
+    ko: "“{source}”은(는) “{destination}”을(를) 가리키는 호환 심볼릭 링크가 아니므로 삭제하지 않았습니다.",
+    hi: "“{source}”, “{destination}” की ओर संकेत करने वाला संगतता लिंक नहीं है, इसलिए कुछ नहीं हटाया गया।",
+    ar: "المسار «{source}» ليس رابطًا رمزيًا متوافقًا يشير إلى «{destination}»، لذا لم يُحذف شيء.",
+  },
 });

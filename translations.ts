@@ -806,4 +806,40 @@ export const english = {
   "Сейчас ничего не требует внимания.": "Nothing needs your attention right now.",
   "Здесь появятся чаты с вопросом агента, ошибкой или новым ответом.":
     "Chats waiting for your reply, failed runs, or new unread answers will appear here.",
+  "Группа проектов": "Project group",
+  "Новая группа проектов": "New project group",
+  "Переименовать группу проектов": "Rename project group",
+  "Группы объединяют проекты на верхнем уровне дерева и не создают папок на диске.":
+    "Groups organize projects at the top level of the tree and do not create folders on disk.",
+  "Например: Работа, Клиенты, Личное": "e.g. Work, Clients, Personal",
+  "Переместить в группу проектов": "Move to project group",
+  "Переместить в группу проектов…": "Move to project group…",
+  "Меняется только расположение проекта в списке: папки и чаты на диске не затрагиваются.":
+    "Only the project’s position in the list changes: folders and chats on disk stay untouched.",
+  "Без группы (верхний уровень)": "No group (top level)",
+  "Создать новую группу…": "Create new group…",
+  "Удалить группу проектов «{name}»? Проекты останутся на месте и вернутся на верхний уровень.":
+    "Delete project group “{name}”? Projects stay untouched and return to the top level.",
+  "Оставить ссылку на старом пути для существующих чатов":
+    "Keep a symlink at the old path for existing chats",
+  "Папка переедет без ярлыка на старом пути. Новые чаты заработают сразу; старые чаты останутся читаемыми, но продолжить их в BB без ссылки нельзя.":
+    "The folder will move without a symlink at the old path. New chats work immediately; older chats remain readable, but cannot continue in BB without the link.",
+  "Папка раздела переедет без ярлыка на старом пути. Новые чаты заработают сразу; старые чаты останутся читаемыми, но продолжить их в BB без ссылки нельзя.":
+    "The section folder will move without a symlink at the old path. New chats work immediately; older chats remain readable, but cannot continue in BB without the link.",
+  "Ссылки после переезда": "Links left after folder moves",
+  "Ярлыки на старых путях позволяют продолжать прежние чаты после переноса папки. Когда все нужные чаты переведены на новый путь, ссылку можно удалить.":
+    "Symlinks at old paths let existing chats continue after a folder move. Once the active chats you need have switched to the new path, you can remove the link.",
+  "Живых чатов на старом пути: {count}": "Active chats on old path: {count}",
+  "Живых чатов на старом пути не осталось": "No active chats remain on the old path",
+  "Перевести чаты ({count})": "Migrate chats ({count})",
+  "Удалить ссылку": "Remove link",
+  "Отправить служебный запрос на смену пути в {count} живых чатов? В каждом чате выполнится 1 ход модели.":
+    "Send an internal directory-update request to {count} active chat(s)? Each chat will run one model turn.",
+  "Запрос на перевод пути отправлен в чатов: {count}.":
+    "Directory-update requests sent to {count} chat(s).",
+  "На старом пути ещё остаются активные чаты ({count}). Удалить ссылку? Их нельзя будет продолжить в BB без ссылки.":
+    "{count} active chat(s) still point to the old path. Remove the link anyway? They will not be able to continue in BB without it.",
+  "Удалить ссылку совместимости по старому пути «{path}»?":
+    "Remove the compatibility symlink at “{path}”?",
+  "Ссылка на старом пути удалена.": "The compatibility symlink at the old path has been removed.",
 } as const;

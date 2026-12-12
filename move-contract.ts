@@ -10,7 +10,11 @@ import {
   writeFileChunkOutput,
 } from "./src/modules/history-export";
 export const moveInput = z
-  .object({ source: z.string().min(1), destination: z.string().min(1) })
+  .object({
+    source: z.string().min(1),
+    destination: z.string().min(1),
+    leaveSymlink: z.boolean().optional(),
+  })
   .strict();
 export const moveHostContract = defineRpcContract({
   folder_edit: {
@@ -45,6 +49,18 @@ export const moveHostContract = defineRpcContract({
       destination: z.string(),
       moved: z.boolean(),
     }),
+  },
+  link_status: {
+    input: z
+      .object({ source: z.string().min(1), destination: z.string().min(1) })
+      .strict(),
+    output: z.object({ isLink: z.boolean() }),
+  },
+  unlink_link: {
+    input: z
+      .object({ source: z.string().min(1), destination: z.string().min(1) })
+      .strict(),
+    output: z.object({ removed: z.boolean() }),
   },
   session_inventory: {
     input: sessionInventoryInput,
