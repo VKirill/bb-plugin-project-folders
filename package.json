@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "type": "module",
   "engines": {
     "bb": ">=0.51.0",
@@ -8,13 +8,29 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Group BB projects by device, organize chats into sections, and manage launch defaults, worktrees, rules, and archives.",
+    "description": "Organize BB projects into real folder sections with per-section AGENTS.md rules, pinned models, attention tray, archives, and 11 locales.",
     "branding": {
       "icon": "Folder"
     },
     "server": "./server.ts",
     "app": "./app.tsx",
     "host": "./host.ts"
+  },
+  "bbMarketplace": {
+    "category": "thread-management",
+    "secondaryCategories": [
+      "themes-and-appearance",
+      "memory-and-context",
+      "notifications"
+    ],
+    "screenshots": [
+      "./docs/images/chat-list.webp",
+      "./docs/images/appearance.webp",
+      "./docs/images/agents-rules.webp",
+      "./docs/images/batch-workflow.webp",
+      "./docs/images/section-archive.webp",
+      "./docs/images/language.webp"
+    ]
   },
   "dependencies": {
     "@get-bb/plugin-sdk": "0.6.255",
@@ -54,15 +70,18 @@
     "vaul": "^1.1.2",
     "vitest": "^5.0.0"
   },
-  "description": "Real project sections, per-project working folders, per-folder chats and restorable archives for BB. Multi-language workspace organization with 11 locales.",
+  "description": "Essential workspace organization for BB: folder-backed project sections, per-section AGENTS.md rules, pinned models, multi-device trees, attention tray, restorable archives, and 11 locales.",
   "keywords": [
-    "bb",
     "bb-plugin",
-    "project-folders",
+    "folders",
     "sections",
-    "workspace-organization",
-    "file-manager",
-    "developer-tools",
+    "workspace",
+    "sidebar-tree",
+    "agents-md",
+    "multi-device",
+    "worktrees",
+    "notifications",
+    "archive",
     "i18n"
   ],
   "license": "MIT",

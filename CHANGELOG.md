@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.2
+
+- Refresh BB Marketplace listing metadata (`bbMarketplace` primary/secondary categories, search tags, `bb.description`, and `PLUGIN_OVERVIEW.md`) for self-service crawler updates.
+- Replace legacy screenshots with six cohesive 16:9 showcase visuals (`chat-list.webp`, `appearance.webp`, `agents-rules.webp`, `batch-workflow.webp`, `section-archive.webp`, `language.webp`) and update `README.md` and `README.ru.md` with full `v0.16` feature coverage.
+
 ## 0.16.1
 
 - Move **Needs attention** from a full-page left-rail `navPanel` to BB's native sidebar-footer dropdown disclosure (`experimental_sidebarFooter`, `kind: "disclosure"`) with a live urgency-colored bell badge (`project-folders/Bell`), opening upward over the current chat without navigating away while showing each chat's **Project / Section** path, relative time, and **Mark all as read**.

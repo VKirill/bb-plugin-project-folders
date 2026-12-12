@@ -1,50 +1,197 @@
-# Projects & Sections
+# Projects & Sections for BB
 
-Projects & Sections is a BB plugin that organizes project chats into sections backed by folders on connected devices. It also provides per-place rules and chat defaults, section archives, automatic archiving of quiet chats, history exports, appearance controls, optional session-context filtering and opt-in prompt-cache keepalive for pinned Claude chats.
+[![BB](https://img.shields.io/badge/BB-%3E%3D0.51-blue.svg)](https://getbb.app)
+[![Plugin SDK](https://img.shields.io/badge/Plugin%20SDK-%3E%3D0.6.216-green.svg)](https://getbb.app)
+[![BB Marketplace](https://img.shields.io/badge/BB%20Marketplace-project--folders-6366f1.svg)](https://getbb.app/marketplace/project-folders)
+[![Languages](https://img.shields.io/badge/Languages-11-8b5cf6.svg)](#built-for-scale--11-languages)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![GitHub release](https://img.shields.io/github/v/release/VKirill/bb-plugin-project-folders?color=orange)](https://github.com/VKirill/bb-plugin-project-folders/releases)
+
+> The essential workspace upgrade for BB. Turn BB's flat chat list into a folder-backed tree of projects, sections, and groups across all connected devices — with per-section `AGENTS.md` rules, pinned models and agents, an inline Needs attention tray, multi-select drag-and-drop, hierarchical notifications, restorable archives, and 11 UI locales.
+
+[Русский](README.ru.md) · [BB Marketplace](https://getbb.app/marketplace/project-folders) · [Releases](https://github.com/VKirill/bb-plugin-project-folders/releases) · [Documentation](docs/overview.md) · [Report an issue](https://github.com/VKirill/bb-plugin-project-folders/issues)
+
+![Projects & Sections — folder-backed sidebar for BB with Tree/Machines/Chats switcher, inactive section folding, PR badges, context usage rings, and footer Needs attention tray.](docs/images/chat-list.webp)
+
+---
+
+## Why Projects & Sections is a must-have for BB
+
+BB organizes threads by project. Once you manage monorepos, client workspaces, multiple services, research folders, and several connected machines, a flat list quickly turns into noise — and every new chat opens in the project root even when the task belongs in a nested subdirectory.
+
+**Projects & Sections** gives BB a real filesystem-backed workspace structure:
+
+```text
+Workspace                         Project (root folder)
+├── Quarterly planning            Chat in project root
+├── research/                     Section = real folder on disk
+│   └── Compare vendor APIs       Agent runs inside research/
+└── core-app/                     Section with its own AGENTS.md & model
+    ├── Auth refactor             Agent runs inside core-app/ (or Git worktree)
+    └── design-ui/                Nested section
+        └── Audit token spacing   Agent runs inside core-app/design-ui/
+```
+
+- **Every agent starts in the right folder.** Creating a chat inside a section launches the coding agent directly in that folder (or an isolated Git worktree).
+- **Rules live beside the code.** Maintain per-section `AGENTS.md` and `CLAUDE.md` templates without touching your handwritten notes above the managed block.
+- **Zero sidebar clutter at scale.** Idle sections auto-collapse, long-inactive sections fold behind **Show sections (N)**, quiet chats can auto-archive, and finished work archives cleanly with one-click restore.
+- **Built for daily multi-agent work.** Track failed, waiting, and unread threads from the footer **Needs attention** dropdown, multi-select chats for **Bulk Reply** or batch moves, and mute noisy folders with hierarchical notifications.
+
+---
 
 ## Install
+
+Install from the **[BB Marketplace](https://getbb.app/marketplace/project-folders)** or run:
 
 ```sh
 bb plugin install https://github.com/VKirill/bb-plugin-project-folders.git --yes
 ```
 
-In BB, choose Projects & Sections as the sidebar thread list if it is not selected automatically. Open the management page to create a project.
+Then:
 
-To see each project copy under its device, turn on **Chat list → Tree view → Group projects by machine**. Devices display automatic OS and device-type icons by default while keeping custom appearance overrides. The **Machines** section lets you link project copies and set each device’s appearance, chat sorting and limits, starting folder, and launch defaults. New chats inherit device defaults from the machine that will run them.
+1. Select **Projects & Sections** as your BB sidebar thread list if BB does not activate it automatically.
+2. Open **Projects & Sections** from plugin navigation or **Manage sections** at the bottom of the sidebar.
+3. Click **New project** to bind an existing folder or create a new one on any connected device.
 
-Select multiple chats in the sidebar with `Shift + click` (range) or `Shift + Cmd/Ctrl + click` (toggle), while `Cmd/Ctrl + click` keeps opening splits. Drag one chat or a selected batch onto a section/project root inside the sidebar, or drag out of the sidebar to open a split or insert `@thread:` mentions into the chat composer. Right-clicking opens BB's native thread menu (including bulk actions and Bulk Reply on BB 0.52) with **Copy `@thread:ID`**, **Insert into current chat**, and section move controls.
+---
 
-Chats started from a project or section preserve the session options and service tier selected in BB’s native composer. Session-option controls depend on the BB version and provider; older BB versions can continue creating chats without them.
+## Feature tour
 
-When a section starts a chat in a new Git worktree, BB uses an isolated copy of the project and the chat still appears in the section. In folder mode, the chat works in the section folder.
+### Sidebar tree, view switcher & Needs attention tray
 
-On BB 0.51.0 and later, open **Working folders** in the project card to view the root and add or remove additional folders on the selected device. BB shares the additional folders with project and section chats; a section keeps its own workspace. The tab edits the same saved list as BB's native project settings. BB does not allow registering folders inside the project root separately.
+- **Real folders & logical groups:** Nest sections to any depth on disk or organize sections across different paths and machines inside logical **Groups** without moving files.
+- **Opt-in View Switcher (`Tree`, `Machines`, `Chats`):** Keep the classic folder tree untouched by default, or enable **Show view switcher in sidebar** under **Chat list** settings to switch instantly between folder view, machine-grouped view, and a flat list of the 30 newest active chats (with nested sub-chats and **Show all**).
+- **Smart folding & auto-collapse:** Idle sections collapse automatically (2 hours by default), and inactive sections fold behind **Show sections (N)** based on inactivity days and/or per-level section limits — while always keeping sections with open, unread, pinned, waiting, or running threads visible.
+- **Footer Needs attention tray:** A live urgency-colored bell badge in BB's sidebar footer opens an upward dropdown over your current chat showing failed, waiting, and finished unread threads with each chat's **Project / Section** path, relative timestamp, and **Mark all as read**.
+- **Native BB 0.52 row indicators:** Supports mention titles, PR/branch metadata lines (enabled by default with a Chat list toggle), provider logos + context-usage rings, draft dots, command shortcut pills, and split mini-maps across all three row styles.
+- **Nested child chats & windowing:** Forks and child threads indent cleanly beneath their parent; folding a branch preserves unread/running/error/input markers, and large trees render smoothly with windowed rows and feature-tested pagination.
 
-Forks and child chats appear beneath their parent in the same project or section. Each level is indented 12 px under its parent by default; the arrows, guide lines and icons of chats and sections share columns. In Classic style, only running chats and chats that need input show a dot. Use the arrow to fold a branch; its hidden count and status markers keep unread replies, running work, input requests and failures visible. Recent activity and pinned chats promote the whole branch. Short lists count visible rows, with important chats and their parents kept reachable; **Show all** or an explicit branch expansion reveals more. Folding is remembered in this browser and never changes chat relationships.
+---
 
-Under **Thread status display**, choose **Provider, status, and context** to keep provider icons beside chat titles and show status at the end of each row. When BB reports context usage, a ring shows how much the chat is using. All three row styles render native mention titles, optional metadata lines (PR/branch badges, on by default), draft dots, plugin row statuses, command shortcut pills, and split mini-maps. A folded branch still shows the most important status among the parent and its hidden chats, without showing the parent’s context usage for a hidden chat.
+### Visual hierarchy, presets & multi-machine grouping
 
-Requires **BB 0.51.0 or later** (`bbPluginSdk >= 0.6.216`), with soft feature detection for BB 0.52 APIs (machine auto-icons, sidebar pagination, Bulk Reply, and server-run `bb harness` chats). Chat history is exported as JSON pages into `.bb/chats/<threadId>/`, and archiving or deleting a chat also writes a native `<threadId>.bb-thread` file (restorable via `bb thread import`).
+![Visual Hierarchy — 4 appearance presets, adaptive colors, automatic OS/device icons, and device-grouped project tree.](docs/images/appearance.webp)
 
-On Windows devices, section session-context rules match Windows workspace paths even when BB runs on Linux or macOS. To remove a Windows section, use **Remove from tree** to keep its files; permanent deletion of Windows section folders is unavailable. Moving project folders works only on macOS and Linux devices.
+- **4 built-in presets & per-level styling:** Switch between **Default**, **Monochrome**, **By Level**, and **By Project**, or customize every depth (`Projects`, `Level 1`, `Level 2`, `Level 3+`) with native BB icons, emoji, 12+ light/dark-adaptive colors (or custom hex), and 4 fills (none, icon badge, left stripe, row background).
+- **Per-item overrides with cascading inheritance:** Give any project, section, or group its own icon, color, fill, chat sort order, and visible chat limit — optionally cascading down to nested sections.
+- **Group projects by machine:** Turn on **Chat list → Tree view → Group projects by machine** to view every project copy under its host. Devices display automatic OS and hardware icons by default while honoring custom overrides, with per-device sorting, chat limits, starting folders, and launch defaults.
+- **Git hosting links:** Link repositories directly from the sidebar for GitHub, GitLab.com, Bitbucket, or custom self-hosted Git servers and SSH aliases with built-in or uploaded SVG/PNG icons.
 
-In **Git hosting services**, configure links from the sidebar to your repositories. GitHub, GitLab.com and Bitbucket are preconfigured. Add your own Git server or SSH alias and choose a built-in icon or upload an SVG or PNG. Finding repository links does not contact the hosting service. The optional visibility check is limited to direct remotes on the supported public services.
+---
+
+### Folder-scoped AGENTS.md rules, pinned models & worktrees
+
+![Rules & Defaults — managed AGENTS.md blocks, per-section model and permission pinning, and isolated Git worktrees.](docs/images/agents-rules.webp)
+
+- **Safe managed `AGENTS.md` & `CLAUDE.md` blocks:** Auto-generate project and section templates strictly between `<!-- bb-project-folders:agents:start -->` and `<!-- bb-project-folders:agents:end -->`. Your handwritten instructions above the markers are never altered, and any folder can switch to **Custom template** or **Custom file** (direct editing).
+- **One-shot startup instructions:** Attach a kickoff request to the first message of every new chat in a project or section without writing it to disk.
+- **Inherited execution defaults:** Pin **Provider & Model** (with reasoning effort and service tier), **Permission mode** (`accept-edits`, `auto`, `full`), and — when [CLI Agents](https://github.com/VKirill/bb-plugin-cli-agents) is installed — the **Session agent** (Claude Code, Codex, OpenCode) at plugin, project, or section level. Each group inherits independently and seeds the composer without locking it.
+- **Native BB New thread integration:** The section tree integrates directly into BB's native New thread project chip and **Project section** environment picker (including **Hand off to new thread**). Choose **Folder mode** or an isolated **Git worktree**, and manage BB 0.51+ **Working folders** right from the project card.
+- **Optional session context filtering:** On BB builds exposing `experimental_vkSessionPolicy`, narrow BB plugins, skills, MCP servers, and CLI plugins per plugin, project, or section.
+
+---
+
+### Batch control, drag-and-drop & hierarchical notifications
+
+![Batch Control — sidebar multi-select, batch drag-and-drop, native BB context menu with Bulk Reply and Copy @thread:ID, and folder-level muted notifications.](docs/images/batch-workflow.webp)
+
+- **Multi-select & pointer drag-and-drop:** Select ranges with `Shift + click` or toggle individual chats with `Shift + Cmd/Ctrl + click` while keeping `Cmd/Ctrl + click` for splits. Drag 1 or N selected chats onto any section or project root inside the sidebar, or drag outside the sidebar to open a split or insert `@thread:` mentions into the composer.
+- **Native BB context menu + quick actions:** Right-click any chat or selection to open BB's native thread menu (including bulk actions and **Bulk Reply** on BB 0.52) enriched with **Copy `@thread:ID`**, **Insert into current chat**, and **Move to section…**.
+- **Hierarchical notifications:** Set **Same as default / parent**, **All activity**, **Only when input is needed**, or **Muted** on any project, section, or group. Rules cascade to existing, new, and moved chats through BB's built-in `push-notifications` plugin while preserving lower-level overrides and per-chat choices, showing a subtle muted-bell icon beside silenced branches.
+- **One-turn chat folder moves:** Moving a chat to another section on the same device moves both its tree placement and its `.bb/chats/<id>` history folder.
+
+---
+
+### Safe archives, auto-archive & portable exports
+
+![Safe Archives — one-click restorable section archives, automatic archiving of quiet chats, and JSON + .bb-thread history exports.](docs/images/section-archive.webp)
+
+- **Non-destructive section archives:** Archive a section together with all nested sections, files, and chats into `<project>/.bb/archive/sections/<archiveId>/folder`. Active chats block archiving, interrupted operations can be retried safely, and **Restore** returns everything to its original path without overwriting occupied folders.
+- **Smart auto-archive for quiet chats:** Automatically archive idle or failed chats after `N` days of real conversation inactivity (ignoring simple opens or **Mark all as read**) while never touching pinned, nested, working, or waiting threads.
+- **Automatic JSON + `.bb-thread` history export:** A durable background queue exports paginated JSON transcripts to `.bb/chats/<threadId>/` and writes a native `<threadId>.bb-thread` snapshot on archive or delete (`thread.delete_finalize`), restorable via `bb thread import`.
+- **Safe same-device moves:** Relocate entire projects or sections on the same device and volume with retryable journals and compatibility symlinks left at the old path.
+- **Opt-in prompt-cache keepalive:** Keep Anthropic prompt caches warm for pinned Claude chats on configurable schedules.
+
+---
+
+### Built for scale — 11 languages & cross-OS sync
+
+![Built for Scale — 11 localized UI languages including RTL Arabic, macOS/Linux/Windows device support, and server-synced JSON settings.](docs/images/language.webp)
+
+- **11 localized UI languages:** English, Russian, Spanish, French, German, Portuguese, Simplified Chinese, Japanese, Korean, Hindi, and Arabic (full RTL layout), including localized native BB chat menus and cache settings. The plugin signals BB-wide Russian translators to leave your chosen language intact.
+- **Cross-platform multi-device support:** Manage projects across connected **macOS**, **Linux**, and **Windows** machines from a single sidebar. Windows sections work from any server OS (macOS, Linux, or Windows).
+- **Server-synced settings & JSON backup:** Every setting except browser locale syncs across all devices and browser tabs in real time, with one-click JSON export and selective import.
+
+---
+
+## Capabilities at a glance
+
+| Area | Highlights |
+| --- | --- |
+| **Projects, sections & groups** | Real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
+| **Sidebar & navigation** | `Tree` / `Machines` / `Chats` switcher, inactive section folding, auto-collapse, windowed rendering, pagination |
+| **Attention & notifications** | Footer **Needs attention** dropdown with urgency bell badge, hierarchical mute/filter modes per project/section/group |
+| **Multi-select & DnD** | `Shift + click` / `Shift + Cmd/Ctrl + click`, batch move to sections, drag out to split/composer, Bulk Reply, `@thread:ID` |
+| **Rules & defaults** | Managed `AGENTS.md` / `CLAUDE.md` blocks, startup prompts, inherited model/permissions/CLI Agents, Git worktrees, Working folders |
+| **Appearance & Git links** | 4 presets, native BB icons & emoji, 12+ colors, 4 fills, auto OS/device icons, custom Git host/SSH icons |
+| **Archive, export & cache** | One-click restorable section archives, smart chat auto-archive, `.bb/chats/` JSON + `.bb-thread` export, Claude cache keepalive |
+| **Sync & localization** | BB server-synced settings, JSON export/import, 11 UI locales (incl. RTL Arabic), full CLI (`bb project-folders …`) |
+
+---
+
+## CLI commands
+
+```sh
+bb project-folders list [--project <project-id>]
+bb project-folders create <project-id> <parent-id-or-dash> <name> <relative-path> [host-id]
+bb project-folders rename <folder-id> <name>
+bb project-folders group-create <project-id> <parent-id-or-dash> <name> [host-id]
+bb project-folders group-delete <folder-id>
+bb project-folders reparent <folder-id> <parent-id-or-dash>
+bb project-folders move-section <folder-id> <absolute-path>
+bb project-folders rules show|set <project-id> <folder-id-or-dash> [flags]
+bb project-folders rules apply
+bb project-folders place-chat <thread-id> <project-id> <folder-id-or-dash>
+bb project-folders unplace-chat <thread-id>
+bb project-folders move-chat <thread-id> <project-id> <folder-id-or-dash> <host-id>
+bb project-folders archive <folder-id>
+bb project-folders remove-section <folder-id> archive|unbind|purge
+bb project-folders archives
+bb project-folders restore <archive-id|file> [--merge]
+bb project-folders backup [--out file]
+bb project-folders copy-add|copy-remove <project-id> <host-id> [path]
+bb project-folders path-set|path-remove <folder-id> <host-id> [path]
+bb project-folders home-set <folder-id> <host-id>
+bb project-folders delete-project <project-id> keep|archive
+bb project-folders sync <thread-id>
+```
+
+---
+
+## Requirements & limitations
+
+- **BB 0.51.0 or later** (`bbPluginSdk >= 0.6.216`) with automatic runtime feature detection for BB 0.52 APIs (machine auto-icons, pagination, Bulk Reply, server-run `bb harness` chats).
+- Connected **macOS**, **Linux**, or **Windows** devices with local-path project sources.
+- **Windows notes:** Sections accept full Windows paths even when BB runs on Linux or macOS. Use **Remove from tree** to unbind a Windows section without deleting files; permanent deletion and moving of Windows project/section folders are currently unavailable.
+- **Zero external dependencies:** No account, API key, paid subscription, or external server is required. All plugin data stays in your BB server SQLite storage; only UI language is stored in the browser.
+
+---
 
 ## Documentation
 
-- [Overview](docs/overview.md) — purpose, stack and starting points.
-- [Architecture](docs/architecture.md) — runtime parts and BB integration.
-- [Features](docs/features/project-tree.md) — user-facing capabilities.
-- [Chat list](docs/features/chat-list.md) · [Starting chats in sections](docs/features/section-chats.md) · [Agent rules](docs/features/agent-rules.md)
-- [Execution defaults](docs/features/execution-settings.md) · [Session context](docs/features/session-context.md) · [Appearance](docs/features/appearance-settings.md)
-- [Prompt cache keepalive](docs/features/cache-keepalive.md)
-- [Archive and restore](docs/features/archive-and-restore.md) · [Device copies and moves](docs/features/devices-and-moves.md) · [Chat history export](docs/features/chat-history-export.md) · [Language](docs/features/language.md)
-- [API](docs/api.md) — RPC, host operations and CLI commands.
-- [Data model](docs/data-model.md) — plugin-owned storage.
-- [Deployment](docs/deployment.md) — installation and development commands.
-- [Gotchas](docs/gotchas.md) — constraints and failure behavior.
-- [Decisions](docs/decisions.md) — implementation choices supported by code and history.
+- [Overview](docs/overview.md) · [Architecture](docs/architecture.md) · [Data model](docs/data-model.md) · [API & CLI](docs/api.md)
+- [Project tree](docs/features/project-tree.md) · [Chat list](docs/features/chat-list.md) · [Starting chats in sections](docs/features/section-chats.md) · [Agent rules](docs/features/agent-rules.md)
+- [Execution defaults](docs/features/execution-settings.md) · [Session context](docs/features/session-context.md) · [Appearance](docs/features/appearance-settings.md) · [Prompt cache keepalive](docs/features/cache-keepalive.md)
+- [Archive & restore](docs/features/archive-and-restore.md) · [Devices & moves](docs/features/devices-and-moves.md) · [Chat history export](docs/features/chat-history-export.md) · [Language](docs/features/language.md)
+- [Deployment](docs/deployment.md) · [Gotchas](docs/gotchas.md) · [Decisions](docs/decisions.md)
 
-The interface, including the pinned-chat cache settings, is available in English, Russian, Spanish, French, German, Portuguese, Simplified Chinese, Japanese, Korean, Hindi and Arabic (`i18n.tsx:13-37`). The plugin asks BB-wide Russian translators to leave its selected language unchanged.
+## Development
 
-See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
