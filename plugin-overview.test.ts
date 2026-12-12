@@ -8,6 +8,8 @@ describe("PLUGIN_OVERVIEW.md", () => {
 
   it("fits the marketplace overview limit", () => {
     expect(text.length).toBeLessThanOrEqual(4000);
+    // Keep headroom for Windows checkouts where Git expands LF to CRLF.
+    expect(text.replace(/\r?\n/g, "\r\n").length).toBeLessThanOrEqual(4000);
   });
 
   it("does not claim Windows paths are unsupported", () => {
