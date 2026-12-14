@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+
+- Show an animated `Spinner` icon for running sessions in **Provider and status** (`provider-status`) mode too: replace the static blue dot on narrow desktop sidebars and compact/mobile rows with a spinning accent icon beside the title, and include a spinning icon inside the **Working** pill on wide rows (honoring `prefers-reduced-motion: reduce`).
+
 ## 0.17.1
 
 - Replace the static bullet (`●`) next to running chats in the default (`classic`) chat-list style with an animated `Spinner` icon colored with the theme's working-status accent (honoring `prefers-reduced-motion: reduce`), covering runtime turns as well as active workflows, background agents, background commands, and plan mode while keeping `◉` for sessions waiting on input.

@@ -265,6 +265,10 @@ export function ThreadRow({
           statusForIndicator(thread.indicator) === classicStatus
         ? thread.indicatorLabel
         : t(statusLabels[classicStatus]);
+  const workingLabel =
+    thread.indicatorLabel && statusForIndicator(thread.indicator) === "working"
+      ? thread.indicatorLabel
+      : t(statusLabels.working);
 
   return (
     <LocalizedThreadActionsContextMenu
@@ -418,7 +422,8 @@ export function ThreadRow({
                   />
                   {threadDisplay === "provider-status" &&
                     (compact || nested) &&
-                    status !== "inactive" && (
+                    status !== "inactive" &&
+                    status !== "working" && (
                       <span
                         className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
                         role="img"
@@ -498,12 +503,35 @@ export function ThreadRow({
                 </span>
               )}
               {threadDisplay === "provider-status" &&
+                (compact || nested) &&
+                status === "working" && (
+                  <span
+                    className={`pf-thread-state-spinner pf-state-working${compact ? "" : " pf-desktop-state-spinner"}`}
+                    role="img"
+                    aria-label={workingLabel}
+                    title={workingLabel}
+                  >
+                    <Icon
+                      name="Spinner"
+                      className="pf-status-spinner"
+                      aria-hidden="true"
+                    />
+                  </span>
+                )}
+              {threadDisplay === "provider-status" &&
                 !compact &&
                 status !== "inactive" && (
                   <span
                     className={`pf-thread-state pf-thread-own-state pf-state-${status}`}
                     title={thread.indicatorLabel ?? t(statusLabels[status])}
                   >
+                    {status === "working" && (
+                      <Icon
+                        name="Spinner"
+                        className="pf-status-spinner pf-thread-state-pill-spinner"
+                        aria-hidden="true"
+                      />
+                    )}
                     {t(statusLabels[status])}
                   </span>
                 )}
