@@ -410,7 +410,11 @@ export function ThreadRow({
               )}
               {threadDisplay !== "classic" && (
                 <span
-                  className="pf-provider"
+                  className={
+                    threadDisplay === "provider-status" && status === "working"
+                      ? "pf-provider pf-provider-working"
+                      : "pf-provider"
+                  }
                   data-provider-id={thread.providerId}
                   title={provider?.displayName ?? thread.providerId}
                   aria-label={provider?.displayName ?? thread.providerId}
@@ -420,6 +424,15 @@ export function ThreadRow({
                     provider={provider ?? { id: thread.providerId }}
                     className="pf-provider-icon"
                   />
+                  {threadDisplay === "provider-status" &&
+                    status === "working" && (
+                      <span
+                        className="pf-provider-spinner-ring pf-state-working"
+                        role="img"
+                        aria-label={workingLabel}
+                        title={workingLabel}
+                      />
+                    )}
                   {threadDisplay === "provider-status" &&
                     (compact || nested) &&
                     status !== "inactive" &&
@@ -503,35 +516,12 @@ export function ThreadRow({
                 </span>
               )}
               {threadDisplay === "provider-status" &&
-                (compact || nested) &&
-                status === "working" && (
-                  <span
-                    className={`pf-thread-state-spinner pf-state-working${compact ? "" : " pf-desktop-state-spinner"}`}
-                    role="img"
-                    aria-label={workingLabel}
-                    title={workingLabel}
-                  >
-                    <Icon
-                      name="Spinner"
-                      className="pf-status-spinner"
-                      aria-hidden="true"
-                    />
-                  </span>
-                )}
-              {threadDisplay === "provider-status" &&
                 !compact &&
                 status !== "inactive" && (
                   <span
                     className={`pf-thread-state pf-thread-own-state pf-state-${status}`}
                     title={thread.indicatorLabel ?? t(statusLabels[status])}
                   >
-                    {status === "working" && (
-                      <Icon
-                        name="Spinner"
-                        className="pf-status-spinner pf-thread-state-pill-spinner"
-                        aria-hidden="true"
-                      />
-                    )}
                     {t(statusLabels[status])}
                   </span>
                 )}

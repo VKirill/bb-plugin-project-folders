@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.3
+
+- Orbit the animated working spinner ring directly around the provider icon (`.pf-provider-spinner-ring`) in **Provider and status** (`provider-status`) mode instead of taking extra space beside the title, keeping the provider glyph centered inside the spinning accent ring across narrow, wide, and compact rows (honoring `prefers-reduced-motion: reduce`).
+
 ## 0.17.2
 
 - Show an animated `Spinner` icon for running sessions in **Provider and status** (`provider-status`) mode too: replace the static blue dot on narrow desktop sidebars and compact/mobile rows with a spinning accent icon beside the title, and include a spinning icon inside the **Working** pill on wide rows (honoring `prefers-reduced-motion: reduce`).

@@ -144,7 +144,7 @@ it("renders no status element for an inactive thread on compact and desktop", as
   compact.lifecycle.unmount();
 });
 
-it("shows a working thread as a spinner on compact and a spinner pill on desktop, keeping dots for attention states", async () => {
+it("shows a spinning ring around the provider icon for working threads and keeps dots for attention states", async () => {
   state.display = "provider-status";
   setCompactViewport(true);
   const compact = mountTree([
@@ -153,15 +153,12 @@ it("shows a working thread as a spinner on compact and a spinner pill on desktop
   ]);
   await compact.findByText("Running chat");
   const runningRow = compact.getByText("Running chat").closest("a")!;
-  const spinners = runningRow.querySelectorAll(
-    ".pf-thread-state-spinner.pf-state-working",
+  const rings = runningRow.querySelectorAll(
+    ".pf-provider.pf-provider-working > .pf-provider-spinner-ring.pf-state-working",
   );
-  expect(spinners).toHaveLength(1);
-  expect(spinners[0].getAttribute("role")).toBe("img");
-  expect(spinners[0].getAttribute("aria-label")).toBe("Working");
-  expect(
-    spinners[0].querySelector('[data-icon="Spinner"].pf-status-spinner'),
-  ).toBeTruthy();
+  expect(rings).toHaveLength(1);
+  expect(rings[0].getAttribute("role")).toBe("img");
+  expect(rings[0].getAttribute("aria-label")).toBe("Working");
   expect(runningRow.querySelector(".pf-thread-state-dot")).toBeNull();
   expect(runningRow.querySelector(".pf-thread-state")).toBeNull();
 
@@ -177,13 +174,14 @@ it("shows a working thread as a spinner on compact and a spinner pill on desktop
   setCompactViewport(false);
   const desktop = mountTree([thread({ indicator: "runtime" })]);
   await desktop.findByText("Example chat");
+  const desktopRings = desktop.baseElement.querySelectorAll(
+    ".pf-provider.pf-provider-working > .pf-provider-spinner-ring.pf-state-working",
+  );
+  expect(desktopRings).toHaveLength(1);
   const pill = desktop.baseElement.querySelector(
     ".pf-thread-state.pf-state-working",
   );
   expect(pill?.textContent).toBe("Working");
-  expect(
-    pill?.querySelector('[data-icon="Spinner"].pf-thread-state-pill-spinner'),
-  ).toBeTruthy();
   expect(
     desktop.baseElement.querySelector(".pf-provider > .pf-thread-state-dot"),
   ).toBeNull();

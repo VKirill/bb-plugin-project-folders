@@ -2312,13 +2312,22 @@
   color: var(--pk-muted, var(--muted-foreground));
 }
 .pf-provider-icon { width: 14px; height: 14px; }
+.pf-provider-working .pf-provider-icon { width: 11px; height: 11px; }
+.pf-provider-spinner-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  animation: pf-spin 0.9s linear infinite;
+}
 .pf-thread-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   flex: none;
   min-width: 0;
-  max-width: 96px;
+  max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2328,26 +2337,6 @@
   line-height: 1.4;
   color: var(--pk-muted, var(--muted-foreground));
   background: color-mix(in srgb, currentColor 12%, transparent);
-}
-.pf-thread-state-spinner {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-.pf-thread-state-spinner .pf-status-spinner {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  animation: pf-spin 1s linear infinite;
-}
-.pf-thread-state .pf-thread-state-pill-spinner {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  animation: pf-spin 1s linear infinite;
 }
 .pf-state-working { color: var(--pk-info, var(--timeline-accent)); }
 .pf-state-waiting { color: var(--pk-warning, var(--warning-text)); }
@@ -2422,8 +2411,7 @@
 @media (prefers-reduced-motion: reduce) {
   .pf-loading-dots > span,
   .pf-status .pf-status-spinner,
-  .pf-thread-state-spinner .pf-status-spinner,
-  .pf-thread-state .pf-thread-state-pill-spinner {
+  .pf-provider-spinner-ring {
     animation: none;
   }
 }
@@ -2645,11 +2633,9 @@
 .pf-tree .pf-nested-link {
   container: pf-branch-link / inline-size;
 }
-.pf-desktop-state-dot,
-.pf-desktop-state-spinner { display: none; }
+.pf-desktop-state-dot { display: none; }
 @container pf-branch-link (max-width: 319px) {
   .pf-nested-link .pf-desktop-state-dot { display: block; }
-  .pf-nested-link .pf-desktop-state-spinner { display: inline-flex; }
   .pf-nested-link .pf-thread-own-state { display: none; }
 }
 .pf-branch-link .pf-branch-sign {
