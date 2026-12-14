@@ -265,10 +265,13 @@ export function ThreadRow({
           statusForIndicator(thread.indicator) === classicStatus
         ? thread.indicatorLabel
         : t(statusLabels[classicStatus]);
-  const workingLabel =
-    thread.indicatorLabel && statusForIndicator(thread.indicator) === "working"
-      ? thread.indicatorLabel
-      : t(statusLabels.working);
+  const statusLabel =
+    status === "inactive"
+      ? undefined
+      : thread.indicatorLabel &&
+          statusForIndicator(thread.indicator) === status
+        ? thread.indicatorLabel
+        : t(statusLabels[status]);
 
   return (
     <LocalizedThreadActionsContextMenu
@@ -411,8 +414,8 @@ export function ThreadRow({
               {threadDisplay !== "classic" && (
                 <span
                   className={
-                    threadDisplay === "provider-status" && status === "working"
-                      ? "pf-provider pf-provider-working"
+                    threadDisplay === "provider-status" && status !== "inactive"
+                      ? "pf-provider pf-provider-ringed"
                       : "pf-provider"
                   }
                   data-provider-id={thread.providerId}
@@ -425,22 +428,12 @@ export function ThreadRow({
                     className="pf-provider-icon"
                   />
                   {threadDisplay === "provider-status" &&
-                    status === "working" && (
+                    status !== "inactive" && (
                       <span
-                        className="pf-provider-spinner-ring pf-state-working"
+                        className={`pf-provider-status-ring pf-state-${status}`}
                         role="img"
-                        aria-label={workingLabel}
-                        title={workingLabel}
-                      />
-                    )}
-                  {threadDisplay === "provider-status" &&
-                    (compact || nested) &&
-                    status !== "inactive" &&
-                    status !== "working" && (
-                      <span
-                        className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
-                        role="img"
-                        aria-label={t(statusLabels[status])}
+                        aria-label={statusLabel}
+                        title={statusLabel}
                       />
                     )}
                 </span>

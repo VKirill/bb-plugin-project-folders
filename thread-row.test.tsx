@@ -197,7 +197,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
     );
   const expectNoPill = (view: ReturnType<typeof mount>) => {
     expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
-    expect(view.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+    expect(view.baseElement.querySelector(".pf-provider-status-ring")).toBeNull();
     expect(view.baseElement.querySelector(".pf-branch-flag")).toBeNull();
   };
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.4
+
+- Use status-colored rings around the provider icon (`.pf-provider-status-ring`) for all active chat states in **Provider and status** (`provider-status`) mode: spinning blue arc while working, solid amber ring when waiting for input, solid red ring on failure, solid green ring for unread replies, and a clean icon without a ring when idle.
+
 ## 0.17.3
 
 - Orbit the animated working spinner ring directly around the provider icon (`.pf-provider-spinner-ring`) in **Provider and status** (`provider-status`) mode instead of taking extra space beside the title, keeping the provider glyph centered inside the spinning accent ring across narrow, wide, and compact rows (honoring `prefers-reduced-motion: reduce`).
