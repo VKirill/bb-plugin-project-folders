@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1
+
+- Replace the static bullet (`●`) next to running chats in the default (`classic`) chat-list style with an animated `Spinner` icon colored with the theme's working-status accent (honoring `prefers-reduced-motion: reduce`), covering runtime turns as well as active workflows, background agents, background commands, and plan mode while keeping `◉` for sessions waiting on input.
+
 ## 0.17.0
 
 - Add **top-level project groups** above projects (e.g., Work, Clients, Personal) with collapsible headers in both the sidebar tree and management page, custom icon/color/fill styling, hide/show toggles, drag-and-drop project assignment, hierarchical notification cascading to member projects, full backup/restore support, CLI commands (`project-group-create|rename|delete|assign`), and 11-language localization.

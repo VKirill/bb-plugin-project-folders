@@ -234,9 +234,18 @@
   flex: none;
 }
 .pf-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 10px;
   flex: none;
-  width: 8px;
+  width: 14px;
+}
+.pf-status .pf-status-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  animation: pf-spin 1s linear infinite;
 }
 .pf-unread {
   font-weight: 650;
@@ -2388,7 +2397,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-loading-dots > span {
+  .pf-loading-dots > span,
+  .pf-status .pf-status-spinner {
     animation: none;
   }
 }
