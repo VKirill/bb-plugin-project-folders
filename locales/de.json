@@ -663,5 +663,14 @@
   "Запрос на перевод пути отправлен в чатов: {count}.": "Pfad-Aktualisierung an {count} Chat(s) gesendet.",
   "На старом пути ещё остаются активные чаты ({count}). Удалить ссылку? Их нельзя будет продолжить в BB без ссылки.": "{count} aktive(r) Chat(s) nutzen noch den alten Pfad. Link trotzdem entfernen? Ohne Link können sie in BB nicht fortgesetzt werden.",
   "Удалить ссылку совместимости по старому пути «{path}»?": "Kompatibilitäts-Symlink unter „{path}“ entfernen?",
-  "Ссылка на старом пути удалена.": "Der Kompatibilitäts-Symlink am alten Pfad wurde entfernt."
+  "Ссылка на старом пути удалена.": "Der Kompatibilitäts-Symlink am alten Pfad wurde entfernt.",
+  "Свернуть всё": "Alle einklappen",
+  "Развернуть всё": "Alle ausklappen",
+  "Развернуть как было": "Vorherige Ansicht wiederherstellen",
+  "Поиск разделов и чатов…": "Bereiche und Chats durchsuchen…",
+  "Очистить поиск": "Suche löschen",
+  "Фильтры чатов": "Chat-Filter",
+  "Непрочитанные": "Ungelesen",
+  "В работе": "Aktiv",
+  "Ничего не нашлось": "Nichts gefunden"
 }

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { sortChats } from "./chat-list";
 import {
   ancestorsInTree,
+  branchParentIds,
   branchSummary,
   buildChatTree,
   descendantsOf,
+  includeMatchedBranches,
   parseCollapsedChats,
   visibleChatRows,
   type ChatNode,
@@ -366,5 +368,68 @@ describe("parseCollapsedChats", () => {
     expect([...parseCollapsedChats('["a",3,null]')]).toEqual(["a"]);
     for (const raw of [null, "", "{", '{"a":true}', "5"])
       expect(parseCollapsedChats(raw).size).toBe(0);
+  });
+});
+
+describe("branchParentIds", () => {
+  it("returns non-archived parents that have non-archived children in the same group", () => {
+    const ids = branchParentIds([
+      chat("p1"),
+      chat("c1", "p1"),
+      chat("g1", "c1"),
+      chat("solo"),
+      chat("self", "self"),
+      chat("deadParent", null, { isArchived: true }),
+      chat("orphan", "deadParent"),
+      chat("parentOfArchived"),
+      chat("archivedChild", "parentOfArchived", { isArchived: true }),
+    ]);
+    expect(ids.sort()).toEqual(["c1", "p1"]);
+  });
+});
+
+describe("includeMatchedBranches", () => {
+  it("keeps the full branch (root + all descendants) whenever root or any descendant matches", () => {
+    const all = [
+      chat("root1"),
+      chat("child1a", "root1", { isUnread: true }),
+      chat("child1b", "root1"),
+      chat("grand1", "child1b"),
+      chat("root2", null, { isUnread: true }),
+      chat("child2", "root2"),
+      chat("root3"),
+      chat("child3", "root3"),
+      chat("archivedChild", "root2", { isArchived: true }),
+    ];
+    const kept = includeMatchedBranches(all, (t) => !!t.isUnread).map((t) => t.id);
+    expect(kept).toEqual([
+      "root1",
+      "child1a",
+      "child1b",
+      "grand1",
+      "root2",
+      "child2",
+    ]);
+  });
+
+  it("respects sameGroup boundaries and handles parent cycles without looping", () => {
+    const all = [
+      chat("a", null, { projectId: "p1" }),
+      chat("b", "a", { projectId: "p2", isUnread: true }),
+      chat("cyc1", "cyc2", { projectId: "p1", isUnread: true }),
+      chat("cyc2", "cyc1", { projectId: "p1" }),
+      chat("tail", "cyc2", { projectId: "p1" }),
+      chat("self", "self", { projectId: "p1", isUnread: true }),
+      chat("grand", null, { projectId: "p1" }),
+      chat("mid", "grand", { projectId: "p1", isArchived: true }),
+      chat("leaf", "mid", { projectId: "p1", isUnread: true }),
+    ];
+    const kept = includeMatchedBranches(
+      all,
+      (t) => !!t.isUnread,
+      (x, y) => x.projectId === y.projectId,
+    ).map((t) => t.id);
+    expect(kept).toEqual(["b", "cyc1", "cyc2", "tail", "self", "leaf"]);
+    expect(includeMatchedBranches(all, () => false)).toEqual([]);
   });
 });

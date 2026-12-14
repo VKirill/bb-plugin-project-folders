@@ -663,5 +663,14 @@
   "Запрос на перевод пути отправлен в чатов: {count}.": "Solicitud de cambio de ruta enviada a {count} chat(s).",
   "На старом пути ещё остаются активные чаты ({count}). Удалить ссылку? Их нельзя будет продолжить в BB без ссылки.": "Aún hay {count} chat(s) activo(s) en la ruta anterior. ¿Eliminar el enlace? No podrán continuarse en BB sin él.",
   "Удалить ссылку совместимости по старому пути «{path}»?": "¿Eliminar el enlace simbólico de compatibilidad en «{path}»?",
-  "Ссылка на старом пути удалена.": "Se eliminó el enlace simbólico en la ruta anterior."
+  "Ссылка на старом пути удалена.": "Se eliminó el enlace simbólico en la ruta anterior.",
+  "Свернуть всё": "Contraer todo",
+  "Развернуть всё": "Expandir todo",
+  "Развернуть как было": "Restaurar vista anterior",
+  "Поиск разделов и чатов…": "Buscar secciones y chats…",
+  "Очистить поиск": "Limpiar búsqueda",
+  "Фильтры чатов": "Filtros de chats",
+  "Непрочитанные": "No leídos",
+  "В работе": "En curso",
+  "Ничего не нашлось": "No se encontró nada"
 }

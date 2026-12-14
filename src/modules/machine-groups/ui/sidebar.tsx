@@ -26,6 +26,8 @@ export function MachineSidebar(props: {
   onToggle: (id: string, closed: boolean) => void;
   onConfigure: (hostId: string) => void;
   renderProject: (root: Folder, scope: Scope) => ReactNode;
+  filtering?: boolean;
+  empty?: ReactNode;
 }) {
   const { prefs, items, isHidden, look, toggleHidden } = useMachineItems();
   const applyAutoIcon = useMachineAutoIcons(props.threads);
@@ -47,57 +49,67 @@ export function MachineSidebar(props: {
     );
   }
 
+  const renderedMachines = groupRootsByMachine(
+    props.roots,
+    props.machines,
+    prefs.view.machineOrder,
+  )
+    .map((machine) => {
+      const hidden = isHidden(machine.id);
+      if (hidden && !prefs.view.showHidden) return null;
+      const key = "machine:" + machine.id;
+      const closed = !props.filtering && props.isClosed(key);
+      const roots = machine.roots.flatMap((root) => {
+        const scope = projects.get(root.projectId)?.get(machine.id);
+        return scope ? [{ root, scope }] : [];
+      });
+      const renderedProjects = closed
+        ? []
+        : roots
+            .map(({ root, scope }) => props.renderProject(root, scope))
+            .filter(Boolean);
+      if (props.filtering && renderedProjects.length === 0) return null;
+      const unread =
+        prefs.chatList.boldUnread &&
+        roots.some(({ scope }) =>
+          scope.threads.some((t) => !t.isArchived && !!t.isUnread),
+        );
+
+      return (
+        <div
+          className={"pf-machine" + (hidden ? " pf-hidden" : "")}
+          key={key}
+          data-machine-id={machine.id}
+        >
+          <MachineHeading
+            name={machine.name}
+            connected={machine.connected}
+            closed={closed}
+            unread={unread}
+            hidden={hidden}
+            look={applyAutoIcon(machine.id, look(machine.id), prefs, items)}
+            onToggle={() => !props.filtering && props.onToggle(key, closed)}
+            onStyle={() =>
+              setStyling({ hostId: machine.id, name: machine.name })
+            }
+            onConfigure={() => props.onConfigure(machine.id)}
+            onToggleHidden={() => toggleHidden(machine.id)}
+          />
+          {!closed && (
+            <div className="pf-children" style={props.childrenStyle}>
+              {renderedProjects}
+            </div>
+          )}
+        </div>
+      );
+    })
+    .filter(Boolean);
+
   return (
     <>
-      {groupRootsByMachine(
-        props.roots,
-        props.machines,
-        prefs.view.machineOrder,
-      ).map((machine) => {
-        const hidden = isHidden(machine.id);
-        if (hidden && !prefs.view.showHidden) return null;
-        const key = "machine:" + machine.id;
-        const closed = props.isClosed(key);
-        const roots = machine.roots.flatMap((root) => {
-          const scope = projects.get(root.projectId)?.get(machine.id);
-          return scope ? [{ root, scope }] : [];
-        });
-        const unread =
-          prefs.chatList.boldUnread &&
-          roots.some(({ scope }) =>
-            scope.threads.some((t) => !t.isArchived && !!t.isUnread),
-          );
-
-        return (
-          <div
-            className={"pf-machine" + (hidden ? " pf-hidden" : "")}
-            key={key}
-            data-machine-id={machine.id}
-          >
-            <MachineHeading
-              name={machine.name}
-              connected={machine.connected}
-              closed={closed}
-              unread={unread}
-              hidden={hidden}
-              look={applyAutoIcon(machine.id, look(machine.id), prefs, items)}
-              onToggle={() => props.onToggle(key, closed)}
-              onStyle={() =>
-                setStyling({ hostId: machine.id, name: machine.name })
-              }
-              onConfigure={() => props.onConfigure(machine.id)}
-              onToggleHidden={() => toggleHidden(machine.id)}
-            />
-            {!closed && (
-              <div className="pf-children" style={props.childrenStyle}>
-                {roots.map(({ root, scope }) =>
-                  props.renderProject(root, scope),
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {props.filtering && renderedMachines.length === 0 && props.empty
+        ? props.empty
+        : renderedMachines}
       <MachineAppearanceDialog
         target={styling}
         onClose={() => setStyling(null)}

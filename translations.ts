@@ -842,4 +842,13 @@ export const english = {
   "Удалить ссылку совместимости по старому пути «{path}»?":
     "Remove the compatibility symlink at “{path}”?",
   "Ссылка на старом пути удалена.": "The compatibility symlink at the old path has been removed.",
+  "Свернуть всё": "Collapse all",
+  "Развернуть всё": "Expand all",
+  "Развернуть как было": "Restore previous state",
+  "Поиск разделов и чатов…": "Search sections and chats…",
+  "Очистить поиск": "Clear search",
+  "Фильтры чатов": "Chat filters",
+  "Непрочитанные": "Unread",
+  "В работе": "Working",
+  "Ничего не нашлось": "Nothing found",
 } as const;
