@@ -533,4 +533,175 @@ describe("bulk collapse and expand", () => {
 
     view.lifecycle.unmount();
   });
+
+  it("reconciles overlapping bulk actions across Tree and Threads so later Threads Collapse all stays folded after Tree Restore", async () => {
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("branch-1", "p1", "e1"),
+            chat("child-1", "p1", "e1", { parentThreadId: "branch-1" }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        rpc: {
+          list: () => ({
+            folders: [folders[0]!],
+            roots: [roots[0]!],
+            bindings: { e1: "f1" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("child-1")).toBeTruthy();
+
+    // 1. Collapse all in Tree.
+    fireEvent.click(view.getByRole("button", { name: "Collapse all" }));
+    expect(view.queryByText("API")).toBeNull();
+
+    // 2. Switch to Threads -> Expand all, then Collapse all.
+    fireEvent.click(view.getByRole("button", { name: /Threads/ }));
+    await view.findByRole("button", { name: /Threads/, pressed: true });
+    fireEvent.click(view.getByRole("button", { name: "Expand all" }));
+    expect(await view.findByText("child-1")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Collapse all" }));
+    expect(view.queryByText("child-1")).toBeNull();
+
+    // 3. Switch back to Tree -> Restore previous state reopens API, but keeps branch-1 folded!
+    fireEvent.click(view.getByRole("button", { name: /Tree/ }));
+    await view.findByRole("button", { name: /Tree/, pressed: true });
+    fireEvent.click(
+      view.getByRole("button", { name: "Restore previous state" }),
+    );
+    expect(view.getByText("API")).toBeTruthy();
+    expect(view.getByText("branch-1")).toBeTruthy();
+    expect(view.queryByText("child-1")).toBeNull();
+
+    view.lifecycle.unmount();
+  });
+
+  it("keeps a shared group open on the second machine when collapsing the project branch on the first machine", async () => {
+    const machinePrefs = {
+      ...switcherPrefs,
+      view: { ...switcherPrefs.view, groupByMachine: true },
+    };
+    const machineRoots = [
+      { id: "r1", projectId: "p1", hostId: "h1", parentId: null, path: "/work", name: "Work" },
+      { id: "r2", projectId: "p1", hostId: "h2", parentId: null, path: "/srv/work", name: "Work" },
+    ];
+    const sharedGroupFolders = [
+      { id: "g-shared", projectId: "p1", hostId: "h1", parentId: null, path: "@group/g-shared", name: "Services", kind: "group" },
+      { id: "s-h1", projectId: "p1", hostId: "h1", parentId: "g-shared", path: "/work/api", name: "API Mini" },
+      { id: "s-h2", projectId: "p1", hostId: "h2", parentId: "g-shared", path: "/srv/work/api", name: "API Server" },
+    ];
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("chat-h1", "p1", "e-h1", { hostId: "h1" }),
+            chat("chat-h2", "p1", "e-h2", { hostId: "h2" }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        rpc: {
+          list: () => ({
+            folders: sharedGroupFolders,
+            roots: machineRoots,
+            machines: [
+              { id: "h1", name: "Mini", connected: true },
+              { id: "h2", name: "Server", connected: true },
+            ],
+            bindings: { "e-h1": "s-h1", "e-h2": "s-h2" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: machinePrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("chat-h1")).toBeTruthy();
+    expect(view.getByText("chat-h2")).toBeTruthy();
+
+    // Collapse branch on Mini's project copy.
+    const miniMachine = view.container.querySelector('[data-machine-id="h1"]')!;
+    const miniWork = Array.from(miniMachine.querySelectorAll(".pf-label")).find(
+      (el) => el.textContent?.includes("Work"),
+    )!;
+    fireEvent.contextMenu(miniWork);
+    fireEvent.click(await view.findByText("Collapse branch"));
+
+    // Mini copy (including its copy of Services) is collapsed, while Server's copy of Services & chat-h2 stay open!
+    expect(view.queryByText("API Mini")).toBeNull();
+    expect(view.queryByText("chat-h1")).toBeNull();
+    const serverMachine = view.container.querySelector('[data-machine-id="h2"]')!;
+    expect(serverMachine.textContent).toContain("Services");
+    expect(view.getByText("API Server")).toBeTruthy();
+    expect(view.getByText("chat-h2")).toBeTruthy();
+
+    view.lifecycle.unmount();
+  });
+
+  it("includes rootless personal project sections and chat branches in Machines mode Expand all", async () => {
+    const machinePrefs = {
+      ...switcherPrefs,
+      view: { ...switcherPrefs.view, groupByMachine: true },
+    };
+    const rootlessFolders = [
+      { id: "sec-inbox", projectId: "p-personal", hostId: "", parentId: null, path: "@group/sec-inbox", name: "Inbox", kind: "group" },
+    ];
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("inbox-parent", "p-personal", "e-inbox"),
+            chat("inbox-child", "p-personal", "e-inbox", { parentThreadId: "inbox-parent" }),
+          ],
+          projects: [{ id: "p-personal", name: "Personal", isPersonal: true }],
+        },
+        rpc: {
+          list: () => ({
+            folders: rootlessFolders,
+            roots: [],
+            machines: [],
+            bindings: {},
+            places: { "inbox-parent": "sec-inbox", "inbox-child": "sec-inbox" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: machinePrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("inbox-child")).toBeTruthy();
+
+    // Manually fold the chat branch, then the imported section, then the personal project.
+    fireEvent.click(
+      view.getByText("inbox-parent").closest(".pf-thread")!.querySelector(".pf-branch-toggle")!,
+    );
+    expect(view.queryByText("inbox-child")).toBeNull();
+    fireEvent.click(view.getByText("Inbox"));
+    expect(view.queryByText("inbox-parent")).toBeNull();
+    fireEvent.click(view.getByText("No project"));
+    expect(view.queryByText("Inbox")).toBeNull();
+
+    // Expand all in Machines must reopen the personal project, its imported section, and the nested chat branch.
+    fireEvent.click(view.getByRole("button", { name: "Expand all" }));
+    expect(view.getByText("Inbox")).toBeTruthy();
+    expect(view.getByText("inbox-parent")).toBeTruthy();
+    expect(view.getByText("inbox-child")).toBeTruthy();
+
+    view.lifecycle.unmount();
+  });
 });

@@ -26,17 +26,14 @@ import {
   naturalPlaceOf,
   sortChats,
   isSectionCollapsed,
-  parseCollapseState,
   placeOf,
   type ChatSort,
-  type CollapseRecord,
   hasFolderUnread,
   sortFoldersByActivity,
 } from "./chat-list";
 import {
   ancestorsInTree,
   buildChatTree,
-  parseCollapsedChats,
   visibleChatRows,
   type ChatRow,
   type ChatTreePriority,
@@ -153,29 +150,24 @@ import {
   WindowedRows,
 } from "./src/modules/sidebar-window";
 import {
-  applyBulkCollapse,
-  applyBulkRestoreOrExpand,
   buildProjectGroupNameMap,
   chatMatchesSearch,
   computeShownThreads,
   computeSidebarBulkState,
   computeSubtreeCollapseTargets,
   filterViewScopedThreads,
-  loadBulkSnapshots,
+  folderCollapseKey,
   partitionVisibleSections,
-  pruneSnapshotsAfterChatEdit,
-  pruneSnapshotsAfterFolderEdit,
   RecentChatsView,
   resolveSidebarViewMode,
-  saveBulkSnapshots,
   SidebarBulkCollapseButton,
   SidebarEmptyFilter,
   SidebarSearchInput,
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  useSidebarCollapse,
   viewPatchForMode,
-  type BulkSnapshots,
   type SidebarViewMode,
 } from "./src/modules/sidebar-view";
 import {
@@ -194,8 +186,6 @@ import {
 } from "./tree-layout";
 import "./style.css";
 import { errorText } from "./error-text";
-
-const COLLAPSED_CHATS_KEY = "project-folders:collapsed-chats";
 
 function createLazyTreeDialogs() {
   return {
@@ -501,7 +491,6 @@ function FolderHeading({
 function Tree(props: PluginThreadListProps) {
   const LazyDialogs = useMemo(() => getLazyTreeDialogs(), []);
   const language = useLanguage();
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [expandedSections, setExpandedSections] = useState<
     Record<string, boolean>
   >({});
@@ -527,6 +516,23 @@ function Tree(props: PluginThreadListProps) {
     saveProjectGroupNotifications,
   } = usePrefs();
   const activeViewMode = resolveSidebarViewMode(prefs.view);
+  const {
+    collapseRecords,
+    collapsedChats,
+    expandedBranches,
+    expanded,
+    setExpanded,
+    activeSnapshot,
+    isProjectClosed,
+    toggleFolder: toggle,
+    markFolderOpen,
+    toggleChatBranch,
+    revealChatAncestors,
+    collapseBranch,
+    expandBranch,
+    collapseAll: runCollapseAll,
+    expandAll: runExpandAll,
+  } = useSidebarCollapse(activeViewMode);
   const [unreadFilter, setUnreadFilter] = useState(false);
   const [busyFilter, setBusyFilter] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -715,6 +721,7 @@ function Tree(props: PluginThreadListProps) {
     folder: Folder,
     root: boolean,
     fromDrop = false,
+    dropKey?: string,
   ) => {
     if (moveBusy || chatsToMove.length === 0) return;
     setMoveBusy(true);
@@ -734,25 +741,13 @@ function Tree(props: PluginThreadListProps) {
       }
       if (result.moved > 0) {
         const expandKey =
-          root && prefs.view.groupByMachine
-            ? `${folder.id}@${folder.hostId}`
-            : folder.id;
-        pruneFolderEdit([expandKey]);
-        setCollapseRecords((old) => {
-          const next = {
-            ...old,
-            [expandKey]: { collapsed: false, at: Date.now() },
-          };
-          try {
-            localStorage.setItem(
-              "project-folders:collapsed",
-              JSON.stringify(next),
-            );
-          } catch {
-            // Keep the state for this page when storage is blocked.
-          }
-          return next;
-        });
+          dropKey ??
+          folderCollapseKey(
+            folder,
+            root,
+            prefs.view.groupByMachine ? folder.hostId || undefined : undefined,
+          );
+        markFolderOpen(expandKey);
         setMovingChats([]);
         if (chatsToMove.length >= 2) {
           selectionStore.clear();
@@ -810,7 +805,13 @@ function Tree(props: PluginThreadListProps) {
         if (reason) setMoveError(reason);
         return;
       }
-      void performMoveChats(draggedThreads, target.folder, target.root, true);
+      void performMoveChats(
+        draggedThreads,
+        target.folder,
+        target.root,
+        true,
+        target.key,
+      );
     },
   });
   const activeDropKey = pointerDrag.activeDrag?.outsideSidebar
@@ -825,74 +826,6 @@ function Tree(props: PluginThreadListProps) {
     return () => clearInterval(timer);
   }, []);
 
-  const [collapseRecords, setCollapseRecords] = useState<
-    Record<string, CollapseRecord>
-  >(() => {
-    try {
-      return parseCollapseState(
-        localStorage.getItem("project-folders:collapsed"),
-      );
-    } catch {
-      return {};
-    }
-  });
-
-  // Chats whose branch the user folded. Everything else is open, so a new
-  // branch shows its children until someone closes it.
-  const [collapsedChats, setCollapsedChats] = useState<Set<string>>(() => {
-    try {
-      return parseCollapsedChats(localStorage.getItem(COLLAPSED_CHATS_KEY));
-    } catch {
-      return new Set();
-    }
-  });
-  const saveCollapsedChats = (next: Set<string>) => {
-    try {
-      localStorage.setItem(COLLAPSED_CHATS_KEY, JSON.stringify([...next]));
-    } catch {
-      // The fold only lasts for this page when storage is blocked.
-    }
-  };
-  const [expandedBranches, setExpandedBranches] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [bulkSnapshots, setBulkSnapshots] = useState<BulkSnapshots>(() =>
-    loadBulkSnapshots(),
-  );
-  const pruneFolderEdit = (folderIds: readonly string[]) => {
-    setBulkSnapshots((old) => {
-      const next = pruneSnapshotsAfterFolderEdit(
-        old,
-        activeViewMode,
-        folderIds,
-      );
-      if (next !== old) saveBulkSnapshots(next);
-      return next;
-    });
-  };
-  const pruneChatEdit = (chatIds: readonly string[]) => {
-    setBulkSnapshots((old) => {
-      const next = pruneSnapshotsAfterChatEdit(old, activeViewMode, chatIds);
-      if (next !== old) saveBulkSnapshots(next);
-      return next;
-    });
-  };
-  const toggleChatBranch = (id: string, open: boolean) => {
-    pruneChatEdit([id]);
-    setExpandedBranches((old) => {
-      const next = new Set(old);
-      if (open) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-    setCollapsedChats((old) => {
-      const next = new Set(old);
-      if (open) next.add(id);
-      else next.delete(id);
-      saveCollapsedChats(next);
-      return next;
-    });
-  };
   // A chat opened from outside the sidebar unfolds the branches that hide it.
   // `rows` leaves here the parents of the open chat as the tree draws them in
   // its own group (null when no rendered tree holds it), so a branch in another
@@ -914,13 +847,7 @@ function Tree(props: PluginThreadListProps) {
     if (!props.activeThreadId || !above) return;
     if (revealed.current === props.activeThreadId) return;
     revealed.current = props.activeThreadId;
-    setCollapsedChats((old) => {
-      if (!above.some((a) => old.has(a))) return old;
-      const next = new Set(old);
-      for (const a of above) next.delete(a);
-      saveCollapsedChats(next);
-      return next;
-    });
+    revealChatAncestors(above);
   });
 
   const isClosed = (
@@ -943,78 +870,6 @@ function Tree(props: PluginThreadListProps) {
       autoCollapseInactive: listSettings.autoCollapseInactive,
       thresholdMs: listSettings.inactiveHours * 60 * 60 * 1000,
     });
-
-  const isProjectClosed = (pId: string) => {
-    const record = collapseRecords[pId];
-    return !!record?.collapsed;
-  };
-
-  const toggle = (id: string, currentlyClosed: boolean) => {
-    pruneFolderEdit([id]);
-    setCollapseRecords((old) => {
-      const next = {
-        ...old,
-        [id]: { collapsed: !currentlyClosed, at: Date.now() },
-      };
-      try {
-        localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
-      } catch {
-        // Keep the fold for this page when storage is blocked.
-      }
-      return next;
-    });
-  };
-  const setFoldersCollapsed = (ids: readonly string[], collapsed: boolean) => {
-    if (!ids.length) return;
-    const now = Date.now();
-    setCollapseRecords((old) => {
-      const next = { ...old };
-      for (const id of ids) next[id] = { collapsed, at: now };
-      try {
-        localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
-      } catch {
-        // Keep the fold for this page when storage is blocked.
-      }
-      return next;
-    });
-    if (collapsed) {
-      const drop = new Set(ids);
-      setExpanded((old) => {
-        let changed = false;
-        const next: Record<string, boolean> = {};
-        for (const [k, v] of Object.entries(old)) {
-          if (drop.has(k)) changed = true;
-          else next[k] = v;
-        }
-        return changed ? next : old;
-      });
-    }
-  };
-  const setChatBranchesCollapsed = (
-    ids: readonly string[],
-    collapsed: boolean,
-  ) => {
-    if (!ids.length) return;
-    if (collapsed) {
-      setExpandedBranches((old) => {
-        let changed = false;
-        const next = new Set(old);
-        for (const id of ids) {
-          if (next.delete(id)) changed = true;
-        }
-        return changed ? next : old;
-      });
-    }
-    setCollapsedChats((old) => {
-      const next = new Set(old);
-      for (const id of ids) {
-        if (collapsed) next.add(id);
-        else next.delete(id);
-      }
-      saveCollapsedChats(next);
-      return next;
-    });
-  };
   const open = (f: Folder, root: boolean, hostScope?: string) => {
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
       actions.openNewThread({
@@ -1167,59 +1022,16 @@ function Tree(props: PluginThreadListProps) {
     displayProject,
     place,
   });
-  const activeSnapshot = bulkSnapshots[activeViewMode];
-  const persistCollapseRecords = (next: Record<string, CollapseRecord>) => {
-    setCollapseRecords(next);
-    try {
-      localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
-    } catch {
-      // Keep the state for this page when storage is blocked.
-    }
-  };
-  const collapseAll = () => {
-    const result = applyBulkCollapse({
-      mode: activeViewMode,
+  const collapseAll = () =>
+    runCollapseAll({
       folderTargets: allFolderTargets,
       chatBranchIds: allThreadBranchIds,
-      collapseRecords,
-      collapsedChats,
-      expandedBranches,
-      expanded,
-      bulkSnapshots,
     });
-    setBulkSnapshots(result.bulkSnapshots);
-    saveBulkSnapshots(result.bulkSnapshots);
-    if (!chatsView) {
-      persistCollapseRecords(result.collapseRecords);
-      setExpanded(result.expanded);
-    }
-    setCollapsedChats(result.collapsedChats);
-    saveCollapsedChats(result.collapsedChats);
-    setExpandedBranches(result.expandedBranches);
-  };
-  const expandAll = () => {
-    const result = applyBulkRestoreOrExpand({
-      mode: activeViewMode,
+  const expandAll = () =>
+    runExpandAll({
       folderTargets: allFolderTargets,
-      expandChatBranchIds: allThreadBranchIds,
-      collapseRecords,
-      collapsedChats,
-      expandedBranches,
-      expanded,
-      bulkSnapshots,
+      chatBranchIds: allThreadBranchIds,
     });
-    if (result.bulkSnapshots !== bulkSnapshots) {
-      setBulkSnapshots(result.bulkSnapshots);
-      saveBulkSnapshots(result.bulkSnapshots);
-    }
-    if (!chatsView) {
-      persistCollapseRecords(result.collapseRecords);
-      setExpanded(result.expanded);
-    }
-    setCollapsedChats(result.collapsedChats);
-    saveCollapsedChats(result.collapsedChats);
-    setExpandedBranches(result.expandedBranches);
-  };
   const treeLayout = sidebarTreeLayout(prefs.view.indent);
   // On a phone the chat title gets the width: level step collapses to the
   // 7px padding + 1px guide, regardless of the desktop indent preference.
@@ -1489,7 +1301,7 @@ function Tree(props: PluginThreadListProps) {
     const scopedThreads = statusFilter
       ? unfilteredScopedThreads.filter((t) => shownThreadIdSet.has(t.id))
       : unfilteredScopedThreads;
-    const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
+    const nodeKey = folderCollapseKey(f, root, hostScope);
     const chatGroupKey = hostScope && !root ? `${f.id}@${hostScope}` : nodeKey;
     const level = root ? 0 : sectionLevel(data.folders, f);
     const group = !root && isGroupFolder(f);
@@ -1676,22 +1488,20 @@ function Tree(props: PluginThreadListProps) {
           }
           onCollapseBranch={
             subtreeTargets.canCollapseBranch
-              ? () => {
-                  pruneFolderEdit(subtreeTargets.folderIds);
-                  pruneChatEdit(subtreeTargets.chatBranchIds);
-                  setFoldersCollapsed(subtreeTargets.folderIds, true);
-                  setChatBranchesCollapsed(subtreeTargets.chatBranchIds, true);
-                }
+              ? () =>
+                  collapseBranch(
+                    subtreeTargets.folderIds,
+                    subtreeTargets.chatBranchIds,
+                  )
               : undefined
           }
           onExpandBranch={
             subtreeTargets.canExpandBranch
-              ? () => {
-                  pruneFolderEdit(subtreeTargets.folderIds);
-                  pruneChatEdit(subtreeTargets.chatBranchIds);
-                  setFoldersCollapsed(subtreeTargets.folderIds, false);
-                  setChatBranchesCollapsed(subtreeTargets.chatBranchIds, false);
-                }
+              ? () =>
+                  expandBranch(
+                    subtreeTargets.folderIds,
+                    subtreeTargets.chatBranchIds,
+                  )
               : undefined
           }
           onToggle={() => !filtering && toggle(nodeKey, folderClosed)}

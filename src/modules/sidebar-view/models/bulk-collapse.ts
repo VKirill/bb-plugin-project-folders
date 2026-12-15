@@ -6,31 +6,41 @@ import {
   type CollapseRecord,
 } from "../../../../chat-list";
 import { buildChatTree, visibleChatRows } from "../../../../chat-tree";
-import {
-  machineKey,
-  type ItemStyles,
-} from "../../../../preferences";
+import { machineKey, type ItemStyles } from "../../../../preferences";
 import type { Folder } from "../../../../server";
-import {
-  branchParentIds,
-  filterVisibleBranches,
-} from "../../chat-list";
+import { branchParentIds, filterVisibleBranches } from "../../chat-list";
 import {
   groupRootsByMachine,
   projectMachineScopes,
   type MachineInfo,
+  type MachineProjectScope,
 } from "../../machine-groups";
-import {
-  isProjectGroupHidden,
-  type ProjectGroup,
-} from "../../project-groups";
+import { isProjectGroupHidden, type ProjectGroup } from "../../project-groups";
+import { isGroupFolder } from "../../tree-data";
 import {
   RECENT_CHATS_GROUP_KEY,
   RECENT_CHATS_LIMIT,
-} from "../ui/recent-chats";
-import type { SidebarViewMode } from "./section-visibility";
+  type SidebarViewMode,
+} from "./section-visibility";
 
 export const BULK_SNAPSHOT_KEY = "project-folders:bulk-collapse-snapshot";
+
+/**
+ * Collapse-record key for a folder node in the sidebar tree.
+ *
+ * In «Machines» mode (`hostScope` present), project roots and shared group
+ * folders (`kind === "group"`) can appear under multiple machines, so their
+ * collapse state is keyed by both folder ID and machine ID.
+ */
+export function folderCollapseKey(
+  folder: Pick<Folder, "id" | "kind">,
+  root: boolean,
+  hostScope?: string,
+): string {
+  return hostScope && (root || isGroupFolder(folder))
+    ? `${folder.id}@${hostScope}`
+    : folder.id;
+}
 
 /**
  * Diff-based snapshot capturing only the entries changed by a bulk Collapse All
@@ -48,7 +58,9 @@ export type BulkCollapseSnapshot = {
   clearedExpandedGroups: string[];
 };
 
-export type BulkSnapshots = Partial<Record<SidebarViewMode, BulkCollapseSnapshot>>;
+export type BulkSnapshots = Partial<
+  Record<SidebarViewMode, BulkCollapseSnapshot>
+>;
 
 export function parseBulkSnapshots(raw: string | null): BulkSnapshots {
   if (!raw) return {};
@@ -73,7 +85,9 @@ export function parseBulkSnapshots(raw: string | null): BulkSnapshots {
           if (val === null) prevFolders[id] = null;
           else nonNullEntries[id] = val;
         }
-        const parsedRecords = parseCollapseState(JSON.stringify(nonNullEntries));
+        const parsedRecords = parseCollapseState(
+          JSON.stringify(nonNullEntries),
+        );
         for (const [id, rec] of Object.entries(parsedRecords)) {
           prevFolders[id] = rec;
         }
@@ -113,22 +127,8 @@ export function parseBulkSnapshots(raw: string | null): BulkSnapshots {
   }
 }
 
-export function loadBulkSnapshots(): BulkSnapshots {
-  try {
-    return parseBulkSnapshots(localStorage.getItem(BULK_SNAPSHOT_KEY));
-  } catch {
-    return {};
-  }
-}
-
-export function saveBulkSnapshots(next: BulkSnapshots): void {
-  try {
-    if (Object.keys(next).length)
-      localStorage.setItem(BULK_SNAPSHOT_KEY, JSON.stringify(next));
-    else localStorage.removeItem(BULK_SNAPSHOT_KEY);
-  } catch {
-    // Keep the snapshot for this page when storage is blocked.
-  }
+export function serializeBulkSnapshots(snapshots: BulkSnapshots): string | null {
+  return Object.keys(snapshots).length > 0 ? JSON.stringify(snapshots) : null;
 }
 
 function snapshotIsEmpty(snap: BulkCollapseSnapshot): boolean {
@@ -141,15 +141,25 @@ function snapshotIsEmpty(snap: BulkCollapseSnapshot): boolean {
 }
 
 /**
- * Removes manually edited folder keys from snapshots in other views and clears
- * the active mode's snapshot so later manual edits are never overwritten.
+ * Reconciles saved snapshots in other view modes whenever folders, chat
+ * branches, or expanded-group flags are modified by manual or bulk actions.
+ * Optionally drops the active mode's snapshot as well.
  */
-export function pruneSnapshotsAfterFolderEdit(
+function reconcileSnapshots(
   snapshots: BulkSnapshots,
   activeMode: SidebarViewMode,
-  folderIds: readonly string[],
+  opts: {
+    clearActive?: boolean;
+    folderIds?: ReadonlySet<string>;
+    chatIds?: ReadonlySet<string>;
+    expandedGroupKeys?: ReadonlySet<string>;
+  },
 ): BulkSnapshots {
-  const drop = new Set(folderIds);
+  const { clearActive = false, folderIds, chatIds, expandedGroupKeys } = opts;
+  const hasFolders = Boolean(folderIds && folderIds.size > 0);
+  const hasChats = Boolean(chatIds && chatIds.size > 0);
+  const hasExpanded = Boolean(expandedGroupKeys && expandedGroupKeys.size > 0);
+
   let changed = false;
   const next: BulkSnapshots = {};
   for (const [mode, snap] of Object.entries(snapshots) as [
@@ -158,23 +168,83 @@ export function pruneSnapshotsAfterFolderEdit(
   ][]) {
     if (!snap) continue;
     if (mode === activeMode) {
-      changed = true;
+      if (clearActive) {
+        changed = true;
+      } else {
+        next[mode] = snap;
+      }
       continue;
     }
+
     let snapChanged = false;
-    const prevFolders: Record<string, CollapseRecord | null> = {};
-    for (const [id, rec] of Object.entries(snap.prevFolders)) {
-      if (drop.has(id)) snapChanged = true;
-      else prevFolders[id] = rec;
+    let prevFolders = snap.prevFolders;
+    if (hasFolders && Object.keys(snap.prevFolders).length > 0) {
+      const filtered: Record<string, CollapseRecord | null> = {};
+      for (const [id, rec] of Object.entries(snap.prevFolders)) {
+        if (folderIds!.has(id)) snapChanged = true;
+        else filtered[id] = rec;
+      }
+      if (snapChanged) prevFolders = filtered;
     }
+
+    let collapsedChatIds = snap.collapsedChatIds;
+    let clearedExpandedBranchIds = snap.clearedExpandedBranchIds;
+    if (hasChats) {
+      const nextCollapsed = snap.collapsedChatIds.filter(
+        (id) => !chatIds!.has(id),
+      );
+      const nextClearedBranches = snap.clearedExpandedBranchIds.filter(
+        (id) => !chatIds!.has(id),
+      );
+      if (nextCollapsed.length !== snap.collapsedChatIds.length) {
+        collapsedChatIds = nextCollapsed;
+        snapChanged = true;
+      }
+      if (nextClearedBranches.length !== snap.clearedExpandedBranchIds.length) {
+        clearedExpandedBranchIds = nextClearedBranches;
+        snapChanged = true;
+      }
+    }
+
+    let clearedExpandedGroups = snap.clearedExpandedGroups;
+    if (hasExpanded && snap.clearedExpandedGroups.length > 0) {
+      const nextClearedGroups = snap.clearedExpandedGroups.filter(
+        (key) => !expandedGroupKeys!.has(key),
+      );
+      if (nextClearedGroups.length !== snap.clearedExpandedGroups.length) {
+        clearedExpandedGroups = nextClearedGroups;
+        snapChanged = true;
+      }
+    }
+
     const updated: BulkCollapseSnapshot = snapChanged
-      ? { ...snap, prevFolders }
+      ? {
+          prevFolders,
+          collapsedChatIds,
+          clearedExpandedBranchIds,
+          clearedExpandedGroups,
+        }
       : snap;
     if (snapChanged) changed = true;
     if (!snapshotIsEmpty(updated)) next[mode] = updated;
     else changed = true;
   }
   return changed ? next : snapshots;
+}
+
+/**
+ * Removes manually edited folder keys from snapshots in other views and clears
+ * the active mode's snapshot so later manual edits are never overwritten.
+ */
+export function pruneSnapshotsAfterFolderEdit(
+  snapshots: BulkSnapshots,
+  activeMode: SidebarViewMode,
+  folderIds: readonly string[],
+): BulkSnapshots {
+  return reconcileSnapshots(snapshots, activeMode, {
+    clearActive: true,
+    folderIds: new Set(folderIds),
+  });
 }
 
 /**
@@ -186,33 +256,10 @@ export function pruneSnapshotsAfterChatEdit(
   activeMode: SidebarViewMode,
   chatIds: readonly string[],
 ): BulkSnapshots {
-  const drop = new Set(chatIds);
-  let changed = false;
-  const next: BulkSnapshots = {};
-  for (const [mode, snap] of Object.entries(snapshots) as [
-    SidebarViewMode,
-    BulkCollapseSnapshot | undefined,
-  ][]) {
-    if (!snap) continue;
-    if (mode === activeMode) {
-      changed = true;
-      continue;
-    }
-    const collapsedChatIds = snap.collapsedChatIds.filter((id) => !drop.has(id));
-    const clearedExpandedBranchIds = snap.clearedExpandedBranchIds.filter(
-      (id) => !drop.has(id),
-    );
-    const snapChanged =
-      collapsedChatIds.length !== snap.collapsedChatIds.length ||
-      clearedExpandedBranchIds.length !== snap.clearedExpandedBranchIds.length;
-    const updated: BulkCollapseSnapshot = snapChanged
-      ? { ...snap, collapsedChatIds, clearedExpandedBranchIds }
-      : snap;
-    if (snapChanged) changed = true;
-    if (!snapshotIsEmpty(updated)) next[mode] = updated;
-    else changed = true;
-  }
-  return changed ? next : snapshots;
+  return reconcileSnapshots(snapshots, activeMode, {
+    clearActive: true,
+    chatIds: new Set(chatIds),
+  });
 }
 
 export type BulkFolderTarget = {
@@ -290,13 +337,20 @@ export function applyBulkCollapse(params: {
     }
   }
 
+  const reconciled = reconcileSnapshots(bulkSnapshots, mode, {
+    clearActive: true,
+    folderIds: new Set(Object.keys(prevFolders)),
+    chatIds: new Set([...collapsedChatIds, ...clearedExpandedBranchIds]),
+    expandedGroupKeys: new Set(clearedExpandedGroups),
+  });
+
   const snapshot: BulkCollapseSnapshot = {
     prevFolders,
     collapsedChatIds,
     clearedExpandedBranchIds,
     clearedExpandedGroups,
   };
-  const nextSnapshots: BulkSnapshots = { ...bulkSnapshots };
+  const nextSnapshots: BulkSnapshots = { ...reconciled };
   if (!snapshotIsEmpty(snapshot)) nextSnapshots[mode] = snapshot;
   else delete nextSnapshots[mode];
 
@@ -369,8 +423,15 @@ export function applyBulkRestoreOrExpand(params: {
       nextExpanded[groupKey] = true;
     }
 
-    const nextSnapshots: BulkSnapshots = { ...bulkSnapshots };
-    delete nextSnapshots[mode];
+    const nextSnapshots = reconcileSnapshots(bulkSnapshots, mode, {
+      clearActive: true,
+      folderIds: new Set(Object.keys(snapshot.prevFolders)),
+      chatIds: new Set([
+        ...snapshot.collapsedChatIds,
+        ...snapshot.clearedExpandedBranchIds,
+      ]),
+      expandedGroupKeys: new Set(snapshot.clearedExpandedGroups),
+    });
 
     return {
       collapseRecords: nextCollapseRecords,
@@ -381,24 +442,37 @@ export function applyBulkRestoreOrExpand(params: {
     };
   }
 
+  const changedFolderIds = new Set<string>();
   const nextCollapseRecords: Record<string, CollapseRecord> = {
     ...collapseRecords,
   };
   for (const target of folderTargets) {
+    if (target.closed || collapseRecords[target.id]?.collapsed) {
+      changedFolderIds.add(target.id);
+    }
     nextCollapseRecords[target.id] = { collapsed: false, at: now };
   }
 
+  const changedChatIds = new Set<string>();
   const nextCollapsedChats = new Set(collapsedChats);
   for (const id of expandChatBranchIds) {
-    nextCollapsedChats.delete(id);
+    if (nextCollapsedChats.delete(id)) {
+      changedChatIds.add(id);
+    }
   }
+
+  const nextSnapshots = reconcileSnapshots(bulkSnapshots, mode, {
+    clearActive: false,
+    folderIds: changedFolderIds,
+    chatIds: changedChatIds,
+  });
 
   return {
     collapseRecords: nextCollapseRecords,
     collapsedChats: nextCollapsedChats,
     expandedBranches: new Set(expandedBranches),
     expanded: { ...expanded },
-    bulkSnapshots,
+    bulkSnapshots: nextSnapshots,
   };
 }
 
@@ -407,7 +481,8 @@ export function applyBulkRestoreOrExpand(params: {
  * «Expand branch» / «Collapse branch» actions for one folder or project copy.
  *
  * When `hostScope` is active (Machines view), strictly uses that machine copy's
- * scoped folders and threads so folding one copy never affects another copy.
+ * scoped folders and threads and keys shared group folders by machine so
+ * folding one copy never affects another copy.
  */
 export function computeSubtreeCollapseTargets(params: {
   folder: Folder;
@@ -476,7 +551,10 @@ export function computeSubtreeCollapseTargets(params: {
       })();
 
   const folderStates = subtreeFolders.map((c) => {
-    const id = root && hostScope && c.id === f.id ? nodeKey : c.id;
+    const isRootNode = root && c.id === f.id;
+    const id = isRootNode
+      ? nodeKey
+      : folderCollapseKey(c, false, hostScope);
     return { id, closed: !!closedById.get(id) };
   });
 
@@ -551,7 +629,13 @@ export function computeSidebarBulkState(params: {
   collapsedChats: ReadonlySet<string>;
   expandedBranches: ReadonlySet<string>;
   expanded: Readonly<Record<string, boolean>>;
-  isClosed: (f: Folder, root: boolean, recordKey?: string) => boolean;
+  isClosed: (
+    f: Folder,
+    root: boolean,
+    recordKey?: string,
+    scopedFolders?: Folder[],
+    scopedThreads?: PluginSidebarThread[],
+  ) => boolean;
   isProjectClosed: (id: string) => boolean;
   displayProject: (t: PluginSidebarThread) => string | null;
   place: (t: PluginSidebarThread) => string | null;
@@ -609,6 +693,10 @@ export function computeSidebarBulkState(params: {
   const visibleMachineRoots = machinesView
     ? allVisibleRoots.filter((r) => visibleMachineIds.has(r.hostId))
     : [];
+  const machineScopesByProjectHost = new Map<
+    string,
+    MachineProjectScope<Folder, PluginSidebarThread>
+  >();
   const machineFolderOwners = new Map<string, string[]>();
   const machineVisibleFolderIds = new Set<string>();
   const machineVisibleThreadIds = new Set<string>();
@@ -630,6 +718,7 @@ export function computeSidebarBulkState(params: {
       });
       for (const [hostId, scope] of scopes) {
         if (!visibleMachineIds.has(hostId)) continue;
+        machineScopesByProjectHost.set(`${projectId}@${hostId}`, scope);
         for (const f of scope.folders) {
           machineVisibleFolderIds.add(f.id);
           const hosts = machineFolderOwners.get(f.id);
@@ -642,8 +731,17 @@ export function computeSidebarBulkState(params: {
       }
     }
   }
-  const activeVisibleFolders = machinesView
+
+  // In Machines mode, both machine-scoped project folders and folders under
+  // rendered rootless projects (`otherProjects`) participate in bulk actions.
+  const machineVisibleFolders = machinesView
     ? visibleFolders.filter((f) => machineVisibleFolderIds.has(f.id))
+    : [];
+  const rootlessVisibleFolders = machinesView
+    ? visibleFolders.filter((f) => otherProjectIds.has(f.projectId))
+    : [];
+  const activeVisibleFolders = machinesView
+    ? [...machineVisibleFolders, ...rootlessVisibleFolders]
     : visibleFolders;
 
   const closedById = new Map<string, boolean>();
@@ -654,8 +752,41 @@ export function computeSidebarBulkState(params: {
         closedById.set(mKey, isProjectClosed(mKey));
       }
       for (const r of visibleMachineRoots) {
-        const rKey = `${r.id}@${r.hostId}`;
-        closedById.set(rKey, isClosed(r, true, rKey));
+        const rKey = folderCollapseKey(r, true, r.hostId);
+        const scope = machineScopesByProjectHost.get(
+          `${r.projectId}@${r.hostId}`,
+        );
+        closedById.set(
+          rKey,
+          isClosed(r, true, rKey, scope?.folders, scope?.threads),
+        );
+      }
+      for (const f of machineVisibleFolders) {
+        const owners = machineFolderOwners.get(f.id) ?? [];
+        if (isGroupFolder(f)) {
+          for (const hostId of owners) {
+            const fKey = folderCollapseKey(f, false, hostId);
+            const scope = machineScopesByProjectHost.get(
+              `${f.projectId}@${hostId}`,
+            );
+            closedById.set(
+              fKey,
+              isClosed(f, false, fKey, scope?.folders, scope?.threads),
+            );
+          }
+        } else {
+          const hostId = owners[0];
+          const scope = hostId
+            ? machineScopesByProjectHost.get(`${f.projectId}@${hostId}`)
+            : undefined;
+          closedById.set(
+            f.id,
+            isClosed(f, false, f.id, scope?.folders, scope?.threads),
+          );
+        }
+      }
+      for (const f of rootlessVisibleFolders) {
+        closedById.set(f.id, isClosed(f, false));
       }
     } else {
       for (const { group } of partitionedGroups?.grouped ?? []) {
@@ -664,9 +795,8 @@ export function computeSidebarBulkState(params: {
         closedById.set(gKey, isProjectClosed(gKey));
       }
       for (const r of visibleRoots) closedById.set(r.id, isClosed(r, true));
+      for (const f of visibleFolders) closedById.set(f.id, isClosed(f, false));
     }
-    for (const f of activeVisibleFolders)
-      closedById.set(f.id, isClosed(f, false));
     for (const p of otherProjects) closedById.set(p.id, isProjectClosed(p.id));
   }
 
@@ -676,38 +806,45 @@ export function computeSidebarBulkState(params: {
     return gId ? `pg:${gId}` : null;
   };
 
-  const isAncestorsOpen = (f: Folder): boolean => {
-    if (machinesView) {
-      const owners = machineFolderOwners.get(f.id);
-      if (!owners?.length) return false;
-      const anyHostOpen = owners.some((hostId) => {
-        if (closedById.get(`machine:${hostId}`)) return false;
-        const root = visibleMachineRoots.find(
-          (r) => r.projectId === f.projectId && r.hostId === hostId,
-        );
-        return !root || !closedById.get(`${root.id}@${root.hostId}`);
-      });
-      if (!anyHostOpen) return false;
-    } else {
-      const gKey = groupKeyForProject(f.projectId);
-      if (gKey && closedById.get(gKey)) return false;
-      const root = rootByProject.get(f.projectId);
-      if (root && closedById.get(root.id)) return false;
-      if (
-        !root &&
-        otherProjectIds.has(f.projectId) &&
-        closedById.get(f.projectId)
-      )
-        return false;
-    }
+  const isFolderChainOpen = (f: Folder, hostScope?: string): boolean => {
     const seen = new Set<string>();
     let cur = f.parentId ? folderById.get(f.parentId) : undefined;
     while (cur && !seen.has(cur.id)) {
-      if (closedById.get(cur.id)) return false;
+      const curKey = folderCollapseKey(cur, false, hostScope);
+      if (closedById.get(curKey)) return false;
       seen.add(cur.id);
       cur = cur.parentId ? folderById.get(cur.parentId) : undefined;
     }
     return true;
+  };
+
+  const isAncestorsOpenOnHost = (f: Folder, hostId: string): boolean => {
+    if (closedById.get(`machine:${hostId}`)) return false;
+    const root = visibleMachineRoots.find(
+      (r) => r.projectId === f.projectId && r.hostId === hostId,
+    );
+    if (root && closedById.get(folderCollapseKey(root, true, hostId)))
+      return false;
+    return isFolderChainOpen(f, hostId);
+  };
+
+  const isRootlessAncestorsOpen = (f: Folder): boolean => {
+    if (closedById.get(f.projectId)) return false;
+    return isFolderChainOpen(f);
+  };
+
+  const isTreeAncestorsOpen = (f: Folder): boolean => {
+    const gKey = groupKeyForProject(f.projectId);
+    if (gKey && closedById.get(gKey)) return false;
+    const root = rootByProject.get(f.projectId);
+    if (root && closedById.get(root.id)) return false;
+    if (
+      !root &&
+      otherProjectIds.has(f.projectId) &&
+      closedById.get(f.projectId)
+    )
+      return false;
+    return isFolderChainOpen(f);
   };
 
   const threadsByGroup = new Map<string, PluginSidebarThread[]>();
@@ -758,6 +895,37 @@ export function computeSidebarBulkState(params: {
       )
     : null;
 
+  const machineFolderTargets: BulkFolderTarget[] = machinesView
+    ? [
+        ...machineVisibleFolders.flatMap((f): BulkFolderTarget[] => {
+          const owners = machineFolderOwners.get(f.id) ?? [];
+          if (isGroupFolder(f)) {
+            return owners.map((hostId) => {
+              const id = folderCollapseKey(f, false, hostId);
+              return {
+                id,
+                closed: !!closedById.get(id),
+                rendered: isAncestorsOpenOnHost(f, hostId),
+              };
+            });
+          }
+          const rendered = owners.some((hostId) =>
+            isAncestorsOpenOnHost(f, hostId),
+          );
+          return [{ id: f.id, closed: !!closedById.get(f.id), rendered }];
+        }),
+        ...rootlessVisibleFolders.map((f) => ({
+          id: f.id,
+          closed: !!closedById.get(f.id),
+          rendered: isRootlessAncestorsOpen(f),
+        })),
+      ]
+    : visibleFolders.map((f) => ({
+        id: f.id,
+        closed: !!closedById.get(f.id),
+        rendered: isTreeAncestorsOpen(f),
+      }));
+
   const folderTargets: BulkFolderTarget[] =
     chatsView || filtering
       ? []
@@ -769,7 +937,7 @@ export function computeSidebarBulkState(params: {
                   return { id, closed: !!closedById.get(id), rendered: true };
                 }),
                 ...visibleMachineRoots.map((r) => {
-                  const id = `${r.id}@${r.hostId}`;
+                  const id = folderCollapseKey(r, true, r.hostId);
                   return {
                     id,
                     closed: !!closedById.get(id),
@@ -796,11 +964,7 @@ export function computeSidebarBulkState(params: {
                   };
                 }),
               ]),
-          ...activeVisibleFolders.map((f) => ({
-            id: f.id,
-            closed: !!closedById.get(f.id),
-            rendered: isAncestorsOpen(f),
-          })),
+          ...machineFolderTargets,
           ...otherProjects.map((p) => ({
             id: p.id,
             closed: !!closedById.get(p.id),
@@ -842,6 +1006,20 @@ export function computeSidebarBulkState(params: {
   const visibleThreadBranchIds = (() => {
     if (chatsView || filtering) return [];
     const ids = new Set<string>();
+    const addVisibleFromThreads = (list: readonly PluginSidebarThread[]) => {
+      const parents = branchParentIds(list);
+      if (!parents.length) return;
+      const groupIds = new Set(
+        list.filter((c) => !c.isArchived).map((c) => c.id),
+      );
+      for (const id of filterVisibleBranches(
+        parents,
+        groupIds,
+        threadsById,
+        collapsedChats,
+      ))
+        ids.add(id);
+    };
     const addVisibleFromGroup = (key: string) => {
       const parents = branchParentsByGroup.get(key);
       if (!parents?.length) return;
@@ -858,19 +1036,60 @@ export function computeSidebarBulkState(params: {
       ))
         ids.add(id);
     };
-    const activeRoots = machinesView ? visibleMachineRoots : visibleRoots;
-    for (const r of activeRoots) {
-      const gKey = groupKeyForProject(r.projectId);
-      const rClosed = machinesView
-        ? Boolean(closedById.get(`machine:${r.hostId}`)) ||
-          Boolean(closedById.get(`${r.id}@${r.hostId}`))
-        : (Boolean(gKey) && Boolean(closedById.get(gKey!))) ||
+    if (machinesView) {
+      for (const r of visibleMachineRoots) {
+        const rClosed =
+          Boolean(closedById.get(`machine:${r.hostId}`)) ||
+          Boolean(closedById.get(folderCollapseKey(r, true, r.hostId)));
+        if (!rClosed) {
+          const scope = machineScopesByProjectHost.get(
+            `${r.projectId}@${r.hostId}`,
+          );
+          if (scope) {
+            addVisibleFromThreads(
+              scope.threads.filter(
+                (t) => displayProject(t) === r.projectId && !place(t),
+              ),
+            );
+          }
+        }
+      }
+      for (const f of machineVisibleFolders) {
+        const owners = machineFolderOwners.get(f.id) ?? [];
+        for (const hostId of owners) {
+          const fKey = folderCollapseKey(f, false, hostId);
+          if (!closedById.get(fKey) && isAncestorsOpenOnHost(f, hostId)) {
+            const scope = machineScopesByProjectHost.get(
+              `${f.projectId}@${hostId}`,
+            );
+            if (scope) {
+              addVisibleFromThreads(
+                scope.threads.filter(
+                  (t) =>
+                    displayProject(t) === f.projectId && place(t) === f.id,
+                ),
+              );
+            }
+          }
+        }
+      }
+      for (const f of rootlessVisibleFolders) {
+        if (!closedById.get(f.id) && isRootlessAncestorsOpen(f)) {
+          addVisibleFromGroup(`folder:${f.id}`);
+        }
+      }
+    } else {
+      for (const r of visibleRoots) {
+        const gKey = groupKeyForProject(r.projectId);
+        const rClosed =
+          (Boolean(gKey) && Boolean(closedById.get(gKey!))) ||
           Boolean(closedById.get(r.id));
-      if (!rClosed) addVisibleFromGroup(`root:${r.projectId}`);
-    }
-    for (const f of activeVisibleFolders) {
-      if (!closedById.get(f.id) && isAncestorsOpen(f))
-        addVisibleFromGroup(`folder:${f.id}`);
+        if (!rClosed) addVisibleFromGroup(`root:${r.projectId}`);
+      }
+      for (const f of visibleFolders) {
+        if (!closedById.get(f.id) && isTreeAncestorsOpen(f))
+          addVisibleFromGroup(`folder:${f.id}`);
+      }
     }
     for (const p of otherProjects) {
       if (!closedById.get(p.id)) addVisibleFromGroup(`other:${p.id}`);
@@ -879,14 +1098,7 @@ export function computeSidebarBulkState(params: {
       unplacedBucketThreads.length > 0 &&
       !isProjectClosed("__pf_unplaced__")
     ) {
-      const uIds = new Set(unplacedBucketThreads.map((c) => c.id));
-      for (const id of filterVisibleBranches(
-        branchParentIds(unplacedBucketThreads),
-        uIds,
-        threadsById,
-        collapsedChats,
-      ))
-        ids.add(id);
+      addVisibleFromThreads(unplacedBucketThreads);
     }
     return [...ids];
   })();

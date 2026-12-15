@@ -17,6 +17,9 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export const RECENT_CHATS_LIMIT = 30;
+export const RECENT_CHATS_GROUP_KEY = "__pf_recent_chats__";
+
 export type SidebarViewMode = "tree" | "machines" | "chats";
 
 export function resolveSidebarViewMode(

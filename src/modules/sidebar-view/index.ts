@@ -1,6 +1,8 @@
 export {
   filterVisibleRecentThreads,
   partitionVisibleSections,
+  RECENT_CHATS_GROUP_KEY,
+  RECENT_CHATS_LIMIT,
   resolveSidebarViewMode,
   viewPatchForMode,
   type PartitionSectionsResult,
@@ -21,18 +23,16 @@ export {
   BULK_SNAPSHOT_KEY,
   computeSidebarBulkState,
   computeSubtreeCollapseTargets,
-  loadBulkSnapshots,
+  folderCollapseKey,
   parseBulkSnapshots,
   pruneSnapshotsAfterChatEdit,
   pruneSnapshotsAfterFolderEdit,
-  saveBulkSnapshots,
+  serializeBulkSnapshots,
   type BulkCollapseSnapshot,
   type BulkFolderTarget,
   type BulkSnapshots,
 } from "./models/bulk-collapse";
 export {
-  RECENT_CHATS_GROUP_KEY,
-  RECENT_CHATS_LIMIT,
   RecentChatsView,
   type RecentChatsViewProps,
 } from "./ui/recent-chats";
@@ -46,3 +46,4 @@ export {
   SidebarSearchInput,
   SidebarStatusChips,
 } from "./ui/sidebar-controls";
+export { useSidebarCollapse } from "./ui/use-sidebar-collapse";

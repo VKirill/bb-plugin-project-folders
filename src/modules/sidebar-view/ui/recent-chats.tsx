@@ -4,11 +4,12 @@ import { t } from "../../../../i18n";
 import type { ItemStyles } from "../../../../preferences";
 import {
   filterVisibleRecentThreads,
+  RECENT_CHATS_GROUP_KEY,
+  RECENT_CHATS_LIMIT,
   type SectionFolderRef,
 } from "../models/section-visibility";
 
-export const RECENT_CHATS_LIMIT = 30;
-export const RECENT_CHATS_GROUP_KEY = "__pf_recent_chats__";
+export { RECENT_CHATS_GROUP_KEY, RECENT_CHATS_LIMIT };
 
 export interface RecentChatsViewProps {
   threads: readonly PluginSidebarThread[];
