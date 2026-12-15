@@ -25,8 +25,9 @@ export function MachineSidebar(props: {
   isClosed: (id: string) => boolean;
   onToggle: (id: string, closed: boolean) => void;
   onConfigure: (hostId: string) => void;
-  renderProject: (root: Folder, scope: Scope) => ReactNode;
+  renderProject: (root: Folder, scope: Scope, machineMatched?: boolean) => ReactNode;
   filtering?: boolean;
+  searchNeedle?: string;
   empty?: ReactNode;
 }) {
   const { prefs, items, isHidden, look, toggleHidden } = useMachineItems();
@@ -59,6 +60,10 @@ export function MachineSidebar(props: {
       if (hidden && !prefs.view.showHidden) return null;
       const key = "machine:" + machine.id;
       const closed = !props.filtering && props.isClosed(key);
+      const machineMatched = Boolean(
+        props.searchNeedle &&
+          machine.name.toLowerCase().includes(props.searchNeedle),
+      );
       const roots = machine.roots.flatMap((root) => {
         const scope = projects.get(root.projectId)?.get(machine.id);
         return scope ? [{ root, scope }] : [];
@@ -66,7 +71,9 @@ export function MachineSidebar(props: {
       const renderedProjects = closed
         ? []
         : roots
-            .map(({ root, scope }) => props.renderProject(root, scope))
+            .map(({ root, scope }) =>
+              props.renderProject(root, scope, machineMatched),
+            )
             .filter(Boolean);
       if (props.filtering && renderedProjects.length === 0) return null;
       const unread =

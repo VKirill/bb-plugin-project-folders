@@ -30,6 +30,7 @@ const chat = (
     isUnread?: boolean;
     indicator?: string;
     parentThreadId?: string | null;
+    hostId?: string;
   } = {},
 ) =>
   ({
@@ -77,7 +78,11 @@ const chat = (
       workspaceDisplayKind: null,
     },
     experimental_workEnvironmentIds: [],
-    host: { id: "h1", name: "Mini", experimental_icon: "Laptop" },
+    host: {
+      id: opts.hostId ?? "h1",
+      name: opts.hostId === "h2" ? "Server" : "Mini",
+      experimental_icon: "Laptop",
+    },
     createdAt: recent,
     updatedAt: recent,
     lastReadAt: recent,
@@ -215,6 +220,164 @@ describe("sidebar search and smart filter chips", () => {
     fireEvent.click(view.getByRole("button", { name: "Reset" }));
     expect(view.getByText("Open read child")).toBeTruthy();
 
+    fireEvent.click(view.getByRole("button", { name: /Tree/ }));
+    await view.findByRole("button", { name: /Tree/, pressed: true });
+    view.lifecycle.unmount();
+  });
+
+  it("keeps Mark all read tied to the full folder scope even when Working filter is active", async () => {
+    const markedIds: string[] = [];
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("w1", "p1", "e1", { title: "Working chat", indicator: "runtime" }),
+            chat("u1", "p1", "e1", { title: "Other unread", isUnread: true }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        sdk: {
+          threads: {
+            markRead: async ({ threadId }: { threadId: string }) => {
+              markedIds.push(threadId);
+              return {} as never;
+            },
+          },
+        },
+        rpc: {
+          list: () => ({
+            folders: [folders[0]!],
+            roots: [roots[0]!],
+            bindings: { e1: "f1" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    // Enable Working filter: only Working chat is displayed in Backend API.
+    const workingChip = await view.findByRole("button", { name: /Working\s*1/ });
+    fireEvent.click(workingChip);
+    expect(view.getByText("Working chat")).toBeTruthy();
+    expect(view.queryByText("Other unread")).toBeNull();
+
+    // Mark all as read on Backend API must still be offered and mark u1 (outside the filtered view) read.
+    fireEvent.contextMenu(view.getByText("Backend API"));
+    fireEvent.click(await view.findByText("Mark all as read"));
+    expect(markedIds).toEqual(["u1"]);
+
+    view.lifecycle.unmount();
+  });
+
+  it("hides Unread chip in Machines mode when the only unread chat belongs to a hidden machine", async () => {
+    const machinePrefs = {
+      ...switcherPrefs,
+      view: { ...switcherPrefs.view, groupByMachine: true },
+    };
+    const machineRoots = [
+      { id: "r1", projectId: "p1", hostId: "h1", parentId: null, path: "/work", name: "Work" },
+      { id: "r2", projectId: "p2", hostId: "h2", parentId: null, path: "/srv/side", name: "Side" },
+    ];
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("c-visible", "p1", "e1", { title: "Visible idle", hostId: "h1" }),
+            chat("c-hidden-unread", "p2", "e2", {
+              title: "Hidden machine unread",
+              isUnread: true,
+              hostId: "h2",
+            }),
+          ],
+          projects: [
+            { id: "p1", name: "Work" },
+            { id: "p2", name: "Side" },
+          ],
+        },
+        rpc: {
+          list: () => ({
+            folders: [],
+            roots: machineRoots,
+            machines: [
+              { id: "h1", name: "Mini", connected: true },
+              { id: "h2", name: "Server", connected: true },
+            ],
+            bindings: {},
+            errors: [],
+          }),
+          prefs_get: () => ({
+            prefs: machinePrefs,
+            items: { "m:h2": { hidden: true } },
+            stored: true,
+          }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("Visible idle")).toBeTruthy();
+    expect(view.queryByText("Hidden machine unread")).toBeNull();
+    // No phantom Unread chip or count from hidden machine h2.
+    expect(view.queryByRole("group", { name: "Chat filters" })).toBeNull();
+    expect(view.queryByRole("button", { name: /Unread/ })).toBeNull();
+
+    view.lifecycle.unmount();
+  });
+
+  it("matches project-group names when searching in Threads and Machines modes", async () => {
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("client-chat", "p1", "e1", { title: "Invoice fix", hostId: "h1" }),
+            chat("other-chat", "p2", "e2", { title: "Personal note", hostId: "h1" }),
+          ],
+          projects: [
+            { id: "p1", name: "Work" },
+            { id: "p2", name: "Side" },
+          ],
+        },
+        rpc: {
+          list: () => ({
+            folders,
+            roots,
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+            projectGroups: [{ id: "pg1", name: "Acme Clients", order: 0 }],
+            projectGroupMembers: { p1: "pg1" },
+            bindings: { e1: "f1", e2: "f2" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("Invoice fix")).toBeTruthy();
+    const search = view.getByPlaceholderText("Search sections and chats…");
+
+    // Threads (chats) mode: searching project-group name finds p1's chat and filters out p2.
+    fireEvent.click(view.getByRole("button", { name: /Threads/ }));
+    await view.findByRole("button", { name: /Threads/, pressed: true });
+    fireEvent.change(search, { target: { value: "Acme Clients" } });
+    expect(view.getByText("Invoice fix")).toBeTruthy();
+    expect(view.queryByText("Personal note")).toBeNull();
+
+    // Machines mode: searching the same project-group name finds p1's chat under its machine.
+    fireEvent.click(view.getByRole("button", { name: /Machines/ }));
+    await view.findByRole("button", { name: /Machines/, pressed: true });
+    expect(await view.findByText("Invoice fix")).toBeTruthy();
+    expect(view.queryByText("Personal note")).toBeNull();
+
+    // Reset mode back to Tree.
     fireEvent.click(view.getByRole("button", { name: /Tree/ }));
     await view.findByRole("button", { name: /Tree/, pressed: true });
     view.lifecycle.unmount();

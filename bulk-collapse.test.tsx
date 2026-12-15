@@ -25,7 +25,12 @@ const chat = (
   id: string,
   projectId: string,
   env: string,
-  opts: { parentThreadId?: string | null; isUnread?: boolean; indicator?: string } = {},
+  opts: {
+    parentThreadId?: string | null;
+    isUnread?: boolean;
+    indicator?: string;
+    hostId?: string;
+  } = {},
 ) =>
   ({
     id,
@@ -72,7 +77,11 @@ const chat = (
       workspaceDisplayKind: null,
     },
     experimental_workEnvironmentIds: [],
-    host: { id: "h1", name: "Mini", experimental_icon: "Laptop" },
+    host: {
+      id: opts.hostId ?? "h1",
+      name: opts.hostId === "h2" ? "Server" : "Mini",
+      experimental_icon: "Laptop",
+    },
     createdAt: recent,
     updatedAt: recent,
     lastReadAt: recent,
@@ -341,6 +350,186 @@ describe("bulk collapse and expand", () => {
     fireEvent.click(view.getByText("Expand branch"));
     expect(view.getByText("API")).toBeTruthy();
     expect(view.getByText("child-1")).toBeTruthy();
+
+    view.lifecycle.unmount();
+  });
+
+  it("preserves later branch edits made in Threads when restoring a Tree collapse snapshot", async () => {
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("branch-a", "p1", "e1"),
+            chat("child-a", "p1", "e1", { parentThreadId: "branch-a" }),
+            chat("branch-b", "p1", "e1"),
+            chat("child-b", "p1", "e1", { parentThreadId: "branch-b" }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        rpc: {
+          list: () => ({
+            folders: [folders[0]!],
+            roots: [roots[0]!],
+            bindings: { e1: "f1" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("child-a")).toBeTruthy();
+    expect(view.getByText("child-b")).toBeTruthy();
+
+    // Manually fold branch-b before Collapse all in Tree.
+    const branchBRow = view.getByText("branch-b").closest(".pf-thread")!;
+    fireEvent.click(branchBRow.querySelector(".pf-branch-toggle")!);
+    expect(view.queryByText("child-b")).toBeNull();
+
+    // Collapse all in Tree.
+    fireEvent.click(view.getByRole("button", { name: "Collapse all" }));
+    expect(view.queryByText("API")).toBeNull();
+
+    // Switch to Threads and reopen branch-b there.
+    fireEvent.click(view.getByRole("button", { name: /Threads/ }));
+    await view.findByRole("button", { name: /Threads/, pressed: true });
+    const branchBThreadsRow = (await view.findByText("branch-b")).closest(
+      ".pf-thread",
+    )!;
+    fireEvent.click(branchBThreadsRow.querySelector(".pf-branch-toggle")!);
+    expect(view.getByText("child-b")).toBeTruthy();
+
+    // Switch back to Tree and restore snapshot -> branch-a reopens AND branch-b stays open!
+    fireEvent.click(view.getByRole("button", { name: /Tree/ }));
+    await view.findByRole("button", { name: /Tree/, pressed: true });
+    fireEvent.click(
+      view.getByRole("button", { name: "Restore previous state" }),
+    );
+    expect(view.getByText("API")).toBeTruthy();
+    expect(view.getByText("child-a")).toBeTruthy();
+    expect(view.getByText("child-b")).toBeTruthy();
+
+    view.lifecycle.unmount();
+  });
+
+  it("expands nested manually folded child branches on Expand all in Threads mode", async () => {
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("p1-chat", "p1", "e1"),
+            chat("c1-chat", "p1", "e1", { parentThreadId: "p1-chat" }),
+            chat("g1-chat", "p1", "e1", { parentThreadId: "c1-chat" }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        rpc: {
+          list: () => ({
+            folders: [folders[0]!],
+            roots: [roots[0]!],
+            bindings: { e1: "f1" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    fireEvent.click(await view.findByRole("button", { name: /Threads/ }));
+    await view.findByRole("button", { name: /Threads/, pressed: true });
+    expect(await view.findByText("g1-chat")).toBeTruthy();
+
+    // Fold child c1-chat first, then its parent p1-chat.
+    fireEvent.click(
+      view.getByText("c1-chat").closest(".pf-thread")!.querySelector(".pf-branch-toggle")!,
+    );
+    expect(view.queryByText("g1-chat")).toBeNull();
+    fireEvent.click(
+      view.getByText("p1-chat").closest(".pf-thread")!.querySelector(".pf-branch-toggle")!,
+    );
+    expect(view.queryByText("c1-chat")).toBeNull();
+
+    // Expand all must open both parent and hidden nested child branch.
+    fireEvent.click(view.getByRole("button", { name: "Expand all" }));
+    expect(view.getByText("c1-chat")).toBeTruthy();
+    expect(view.getByText("g1-chat")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: /Tree/ }));
+    await view.findByRole("button", { name: /Tree/, pressed: true });
+    view.lifecycle.unmount();
+  });
+
+  it("scopes Collapse branch in Machines mode to only the selected machine copy", async () => {
+    const machinePrefs = {
+      ...switcherPrefs,
+      view: { ...switcherPrefs.view, groupByMachine: true },
+    };
+    const machineRoots = [
+      { id: "r1", projectId: "p1", hostId: "h1", parentId: null, path: "/work", name: "Work" },
+      { id: "r2", projectId: "p1", hostId: "h2", parentId: null, path: "/srv/work", name: "Work" },
+    ];
+    const machineFolders = [
+      { id: "f-h1", projectId: "p1", hostId: "h1", parentId: null, path: "/work/api", name: "API Mini" },
+      { id: "f-h2", projectId: "p1", hostId: "h2", parentId: null, path: "/srv/work/api", name: "API Server" },
+    ];
+    const view = renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId: null, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [
+            chat("root-h1", "p1", "e-root-h1", { hostId: "h1" }),
+            chat("child-h1", "p1", "e-root-h1", { parentThreadId: "root-h1", hostId: "h1" }),
+            chat("root-h2", "p1", "e-root-h2", { hostId: "h2" }),
+            chat("child-h2", "p1", "e-root-h2", { parentThreadId: "root-h2", hostId: "h2" }),
+            chat("sec-h2-parent", "p1", "e-sec-h2", { hostId: "h2" }),
+            chat("sec-h2-child", "p1", "e-sec-h2", { parentThreadId: "sec-h2-parent", hostId: "h2" }),
+          ],
+          projects: [{ id: "p1", name: "Work" }],
+        },
+        rpc: {
+          list: () => ({
+            folders: machineFolders,
+            roots: machineRoots,
+            machines: [
+              { id: "h1", name: "Mini", connected: true },
+              { id: "h2", name: "Server", connected: true },
+            ],
+            bindings: { "e-sec-h2": "f-h2" },
+            errors: [],
+          }),
+          prefs_get: () => ({ prefs: machinePrefs, items: {}, stored: true }),
+          prefs_save: () => ({ ok: true }),
+        },
+      },
+    );
+
+    expect(await view.findByText("child-h1")).toBeTruthy();
+    expect(view.getByText("API Mini")).toBeTruthy();
+    expect(view.getByText("API Server")).toBeTruthy();
+    expect(view.getByText("child-h2")).toBeTruthy();
+    expect(view.getByText("sec-h2-child")).toBeTruthy();
+
+    // Collapse branch on Mini's copy of Work.
+    const miniMachine = view.container.querySelector('[data-machine-id="h1"]')!;
+    const miniWork = Array.from(miniMachine.querySelectorAll(".pf-label")).find(
+      (el) => el.textContent?.includes("Work"),
+    )!;
+    fireEvent.contextMenu(miniWork);
+    fireEvent.click(await view.findByText("Collapse branch"));
+
+    // Mini copy is collapsed; Server copy's section and chat branches stay open.
+    expect(view.queryByText("API Mini")).toBeNull();
+    expect(view.queryByText("child-h1")).toBeNull();
+    expect(view.getByText("API Server")).toBeTruthy();
+    expect(view.getByText("child-h2")).toBeTruthy();
+    expect(view.getByText("sec-h2-child")).toBeTruthy();
 
     view.lifecycle.unmount();
   });

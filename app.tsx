@@ -4,13 +4,11 @@ import { Glyph, rowDecoration, useFolderLook } from "./appearance";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,
-  machineKey,
   projectGroupKey,
   projectKey,
   type FolderNotificationChoice,
 } from "./preferences";
 import {
-  groupRootsByMachine,
   MachineSidebar,
   type MachineProjectScope,
 } from "./src/modules/machine-groups";
@@ -24,7 +22,6 @@ import {
 import {
   boundWorkEnvironmentId,
   collectFolderThreads,
-  collectSubtreeFolderIds,
   displayProjectOf,
   naturalPlaceOf,
   sortChats,
@@ -38,15 +35,12 @@ import {
 } from "./chat-list";
 import {
   ancestorsInTree,
-  branchParentIds,
   buildChatTree,
-  includeMatchedBranches,
   parseCollapsedChats,
   visibleChatRows,
   type ChatRow,
   type ChatTreePriority,
 } from "./chat-tree";
-import { threadStatus } from "./thread-status";
 import { t, useLanguage, direction } from "./i18n";
 import {
   Fragment,
@@ -124,7 +118,14 @@ import {
 import { showPluginError } from "./src/shared/ui/notify";
 import { pfDebug } from "./src/shared/ui/debug-log";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
-import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
+import {
+  branchParentIds,
+  includeMatchedBranches,
+  isUnreadChat,
+  isWorkingChat,
+  SplitMiniMap,
+  ThreadRow,
+} from "./src/modules/chat-list";
 import {
   resolveFolderNotification,
   resolveProjectGroupNotification,
@@ -152,14 +153,29 @@ import {
   WindowedRows,
 } from "./src/modules/sidebar-window";
 import {
-  filterVisibleRecentThreads,
+  applyBulkCollapse,
+  applyBulkRestoreOrExpand,
+  buildProjectGroupNameMap,
+  chatMatchesSearch,
+  computeShownThreads,
+  computeSidebarBulkState,
+  computeSubtreeCollapseTargets,
+  filterViewScopedThreads,
+  loadBulkSnapshots,
   partitionVisibleSections,
-  RECENT_CHATS_GROUP_KEY,
-  RECENT_CHATS_LIMIT,
+  pruneSnapshotsAfterChatEdit,
+  pruneSnapshotsAfterFolderEdit,
   RecentChatsView,
   resolveSidebarViewMode,
+  saveBulkSnapshots,
+  SidebarBulkCollapseButton,
+  SidebarEmptyFilter,
+  SidebarSearchInput,
+  SidebarStatusChips,
   SidebarViewSwitcher,
+  threadTitleMatches,
   viewPatchForMode,
+  type BulkSnapshots,
   type SidebarViewMode,
 } from "./src/modules/sidebar-view";
 import {
@@ -180,61 +196,6 @@ import "./style.css";
 import { errorText } from "./error-text";
 
 const COLLAPSED_CHATS_KEY = "project-folders:collapsed-chats";
-const BULK_SNAPSHOT_KEY = "project-folders:bulk-collapse-snapshot";
-type BulkCollapseSnapshot = {
-  collapseRecords?: Record<string, CollapseRecord>;
-  openFolderIds?: string[];
-  collapsedChats: string[];
-  expandedBranches: string[];
-  expanded?: Record<string, boolean>;
-};
-type BulkSnapshots = Partial<Record<SidebarViewMode, BulkCollapseSnapshot>>;
-function parseBulkSnapshots(raw: string | null): BulkSnapshots {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-      return {};
-    const out: BulkSnapshots = {};
-    for (const key of ["tree", "machines", "chats"] as const) {
-      const item = parsed[key];
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const obj = item as Record<string, unknown>;
-      out[key] = {
-        collapseRecords:
-          obj.collapseRecords &&
-          typeof obj.collapseRecords === "object" &&
-          !Array.isArray(obj.collapseRecords)
-            ? parseCollapseState(JSON.stringify(obj.collapseRecords))
-            : undefined,
-        openFolderIds: Array.isArray(obj.openFolderIds)
-          ? obj.openFolderIds.filter((v): v is string => typeof v === "string")
-          : undefined,
-        collapsedChats: Array.isArray(obj.collapsedChats)
-          ? obj.collapsedChats.filter((v): v is string => typeof v === "string")
-          : [],
-        expandedBranches: Array.isArray(obj.expandedBranches)
-          ? obj.expandedBranches.filter(
-              (v): v is string => typeof v === "string",
-            )
-          : [],
-        expanded:
-          obj.expanded &&
-          typeof obj.expanded === "object" &&
-          !Array.isArray(obj.expanded)
-            ? Object.fromEntries(
-                Object.entries(obj.expanded as Record<string, unknown>).filter(
-                  ([, v]) => typeof v === "boolean",
-                ) as [string, boolean][],
-              )
-            : undefined,
-      };
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
 
 function createLazyTreeDialogs() {
   return {
@@ -776,7 +737,7 @@ function Tree(props: PluginThreadListProps) {
           root && prefs.view.groupByMachine
             ? `${folder.id}@${folder.hostId}`
             : folder.id;
-        clearModeSnapshot();
+        pruneFolderEdit([expandKey]);
         setCollapseRecords((old) => {
           const next = {
             ...old,
@@ -895,33 +856,29 @@ function Tree(props: PluginThreadListProps) {
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(
     () => new Set(),
   );
-  const [bulkSnapshots, setBulkSnapshots] = useState<BulkSnapshots>(() => {
-    try {
-      return parseBulkSnapshots(localStorage.getItem(BULK_SNAPSHOT_KEY));
-    } catch {
-      return {};
-    }
-  });
-  const saveBulkSnapshots = (next: BulkSnapshots) => {
-    try {
-      if (Object.keys(next).length)
-        localStorage.setItem(BULK_SNAPSHOT_KEY, JSON.stringify(next));
-      else localStorage.removeItem(BULK_SNAPSHOT_KEY);
-    } catch {
-      // Keep the snapshot for this page when storage is blocked.
-    }
-  };
-  const clearModeSnapshot = () => {
+  const [bulkSnapshots, setBulkSnapshots] = useState<BulkSnapshots>(() =>
+    loadBulkSnapshots(),
+  );
+  const pruneFolderEdit = (folderIds: readonly string[]) => {
     setBulkSnapshots((old) => {
-      if (!old[activeViewMode]) return old;
-      const next = { ...old };
-      delete next[activeViewMode];
-      saveBulkSnapshots(next);
+      const next = pruneSnapshotsAfterFolderEdit(
+        old,
+        activeViewMode,
+        folderIds,
+      );
+      if (next !== old) saveBulkSnapshots(next);
+      return next;
+    });
+  };
+  const pruneChatEdit = (chatIds: readonly string[]) => {
+    setBulkSnapshots((old) => {
+      const next = pruneSnapshotsAfterChatEdit(old, activeViewMode, chatIds);
+      if (next !== old) saveBulkSnapshots(next);
       return next;
     });
   };
   const toggleChatBranch = (id: string, open: boolean) => {
-    clearModeSnapshot();
+    pruneChatEdit([id]);
     setExpandedBranches((old) => {
       const next = new Set(old);
       if (open) next.delete(id);
@@ -993,7 +950,7 @@ function Tree(props: PluginThreadListProps) {
   };
 
   const toggle = (id: string, currentlyClosed: boolean) => {
-    clearModeSnapshot();
+    pruneFolderEdit([id]);
     setCollapseRecords((old) => {
       const next = {
         ...old,
@@ -1080,7 +1037,11 @@ function Tree(props: PluginThreadListProps) {
   const visibleRoots = allVisibleRoots.filter(
     (r, i) => allVisibleRoots.findIndex((x) => x.projectId === r.projectId) === i,
   );
-  const listed = filterVisibleRecentThreads(threads, {
+  const viewListed = filterViewScopedThreads(threads, {
+    mode: activeViewMode,
+    allVisibleRoots,
+    machines: data.machines,
+    machineOrder: prefs.view.machineOrder,
     folders: data.folders,
     bindings: data.bindings,
     places: data.places,
@@ -1088,15 +1049,8 @@ function Tree(props: PluginThreadListProps) {
     showHidden,
     projectGroupMembers: data.projectGroupMembers,
   });
-  const isWorkingChat = (c: PluginSidebarThread) =>
-    !c.isArchived && threadStatus(c) === "working";
-  // Keep every unread chat (including unread-error and waiting-for-input with
-  // isUnread) reachable in Unread, while keeping active working chats strictly
-  // in Working so the two chips never overlap.
-  const isUnreadChat = (c: PluginSidebarThread) =>
-    !c.isArchived && !!c.isUnread && threadStatus(c) !== "working";
-  const unreadTotal = listed.filter(isUnreadChat).length;
-  const busyTotal = listed.filter(isWorkingChat).length;
+  const unreadTotal = viewListed.filter(isUnreadChat).length;
+  const busyTotal = viewListed.filter(isWorkingChat).length;
   // Turns itself off once everything is read/idle, so a new event never re-enables it.
   useEffect(() => {
     if (unreadFilter && !unreadTotal) setUnreadFilter(false);
@@ -1110,10 +1064,12 @@ function Tree(props: PluginThreadListProps) {
   const filtering = statusFilter || searching;
   const chatsView = activeViewMode === "chats";
   const machinesView = activeViewMode === "machines";
-  const matchesThreadSearch = (c: PluginSidebarThread) =>
-    (c.title || c.titleFallback || "").toLowerCase().includes(needle);
   const folderById = new Map(data.folders.map((f) => [f.id, f]));
   const projectById = new Map(projects.map((p) => [p.id, p]));
+  const projectGroupNameByProjectId = buildProjectGroupNameMap(
+    data.projectGroups,
+    data.projectGroupMembers,
+  );
   const otherProjects = projects.filter(
     (p) => !data.roots.some((r) => r.projectId === p.id),
   );
@@ -1144,34 +1100,16 @@ function Tree(props: PluginThreadListProps) {
         if (pa !== pb) return false;
         return otherProjectIds.has(pa) || place(a) === place(b);
       };
-  // Keep whole thread branches (root + all descendants) when any chat in the
-  // branch matches Unread or Working, so sub-threads stay visible in context.
-  // The currently open chat stays visible under Unread without pulling in an
-  // entire unrelated read branch.
-  const shownThreads = (() => {
-    if (unreadOnly) {
-      const matched = includeMatchedBranches(
-        listed,
-        isUnreadChat,
-        sameTreeGroup,
-      );
-      if (
-        !searching &&
-        props.activeThreadId &&
-        !matched.some((c) => c.id === props.activeThreadId)
-      ) {
-        const active = listed.find(
-          (c) => !c.isArchived && c.id === props.activeThreadId,
-        );
-        if (active) return [...matched, active];
-      }
-      return matched;
-    }
-    if (busyOnly) {
-      return includeMatchedBranches(listed, isWorkingChat, sameTreeGroup);
-    }
-    return threads;
-  })();
+  const shownThreads = computeShownThreads({
+    allThreads: threads,
+    viewListed,
+    unreadOnly,
+    busyOnly,
+    searching,
+    activeThreadId: props.activeThreadId,
+    sameTreeGroup,
+  });
+  const shownThreadIdSet = new Set(shownThreads.map((c) => c.id));
   const partitionedGroups =
     !chatsView && !machinesView
       ? partitionProjectsByGroup(
@@ -1180,103 +1118,6 @@ function Tree(props: PluginThreadListProps) {
           data.projectGroupMembers,
         )
       : null;
-  const visibleMachineGroups = machinesView
-    ? groupRootsByMachine(
-        allVisibleRoots,
-        data.machines,
-        prefs.view.machineOrder,
-      ).filter((m) => showHidden || items[machineKey(m.id)]?.hidden !== true)
-    : [];
-  const closedById = new Map<string, boolean>();
-  if (!chatsView && !filtering) {
-    if (machinesView) {
-      for (const m of visibleMachineGroups) {
-        const mKey = `machine:${m.id}`;
-        closedById.set(mKey, isProjectClosed(mKey));
-      }
-      for (const r of allVisibleRoots) {
-        const rKey = `${r.id}@${r.hostId}`;
-        closedById.set(rKey, isClosed(r, true, rKey));
-      }
-    } else {
-      for (const { group } of partitionedGroups?.grouped ?? []) {
-        if (!showHidden && isProjectGroupHidden(group.id, items)) continue;
-        const gKey = `pg:${group.id}`;
-        closedById.set(gKey, isProjectClosed(gKey));
-      }
-      for (const r of visibleRoots) closedById.set(r.id, isClosed(r, true));
-    }
-    for (const f of visibleFolders) closedById.set(f.id, isClosed(f, false));
-    for (const p of otherProjects) closedById.set(p.id, isProjectClosed(p.id));
-  }
-  const groupKeyForProject = (projectId: string): string | null => {
-    if (machinesView) return null;
-    const gId = data.projectGroupMembers[projectId];
-    return gId ? `pg:${gId}` : null;
-  };
-  const isAncestorsOpen = (f: Folder): boolean => {
-    if (machinesView) {
-      const mKey = `machine:${f.hostId}`;
-      if (closedById.get(mKey)) return false;
-      const root = allVisibleRoots.find(
-        (r) => r.projectId === f.projectId && r.hostId === f.hostId,
-      );
-      if (root && closedById.get(`${root.id}@${root.hostId}`)) return false;
-    } else {
-      const gKey = groupKeyForProject(f.projectId);
-      if (gKey && closedById.get(gKey)) return false;
-      const root = rootByProject.get(f.projectId);
-      if (root && closedById.get(root.id)) return false;
-      if (!root && otherProjectIds.has(f.projectId) && closedById.get(f.projectId))
-        return false;
-    }
-    const seen = new Set<string>();
-    let cur = f.parentId ? folderById.get(f.parentId) : undefined;
-    while (cur && !seen.has(cur.id)) {
-      if (closedById.get(cur.id)) return false;
-      seen.add(cur.id);
-      cur = cur.parentId ? folderById.get(cur.parentId) : undefined;
-    }
-    return true;
-  };
-  const threadsByGroup = new Map<string, PluginSidebarThread[]>();
-  if (!chatsView) {
-    for (const c of threads) {
-      const proj = displayProject(c) || "";
-      const p = place(c);
-      const validFolder = Boolean(p) && folderById.has(p!);
-      const key = validFolder
-        ? `folder:${p}`
-        : otherProjectIds.has(proj)
-          ? `other:${proj}`
-          : `root:${proj}`;
-      const list = threadsByGroup.get(key);
-      if (list) list.push(c);
-      else threadsByGroup.set(key, [c]);
-    }
-  }
-  const branchParentsByGroup = new Map<string, string[]>();
-  for (const [key, list] of threadsByGroup) {
-    const ids = branchParentIds(list);
-    if (ids.length) branchParentsByGroup.set(key, ids);
-  }
-  const recentChatsShown = chatsView
-    ? visibleChatRows(
-        buildChatTree(
-          sortChats(listed, "activity", language),
-          "activity",
-          "recent-first",
-        ),
-        {
-          limit: RECENT_CHATS_LIMIT,
-          hideIdleMs: 0,
-          activeThreadId: props.activeThreadId,
-          collapsed: collapsedChats,
-          expandedBranches,
-          expanded: !!expanded[RECENT_CHATS_GROUP_KEY],
-        },
-      )
-    : null;
   const hasPersonalOther = otherProjects.some((p) => p.isPersonal);
   const unplacedBucketThreads =
     !chatsView && !hasPersonalOther
@@ -1286,252 +1127,99 @@ function Tree(props: PluginThreadListProps) {
           return !p || !folderById.has(p);
         })
       : [];
-  const allFolderTargets =
-    chatsView || filtering
-      ? []
-      : [
-          ...(machinesView
-            ? [
-                ...visibleMachineGroups.map((m) => {
-                  const id = `machine:${m.id}`;
-                  return { id, closed: !!closedById.get(id), rendered: true };
-                }),
-                ...allVisibleRoots.map((r) => {
-                  const id = `${r.id}@${r.hostId}`;
-                  return {
-                    id,
-                    closed: !!closedById.get(id),
-                    rendered: !closedById.get(`machine:${r.hostId}`),
-                  };
-                }),
-              ]
-            : [
-                ...(partitionedGroups?.grouped ?? [])
-                  .filter(
-                    ({ group }) =>
-                      showHidden || !isProjectGroupHidden(group.id, items),
-                  )
-                  .map(({ group }) => {
-                    const id = `pg:${group.id}`;
-                    return { id, closed: !!closedById.get(id), rendered: true };
-                  }),
-                ...visibleRoots.map((f) => {
-                  const gKey = groupKeyForProject(f.projectId);
-                  return {
-                    id: f.id,
-                    closed: !!closedById.get(f.id),
-                    rendered: !gKey || !closedById.get(gKey),
-                  };
-                }),
-              ]),
-          ...visibleFolders.map((f) => ({
-            id: f.id,
-            closed: !!closedById.get(f.id),
-            rendered: isAncestorsOpen(f),
-          })),
-          ...otherProjects.map((p) => ({
-            id: p.id,
-            closed: !!closedById.get(p.id),
-            rendered: true,
-          })),
-          ...(unplacedBucketThreads.length > 0
-            ? [
-                {
-                  id: "__pf_unplaced__",
-                  closed: isProjectClosed("__pf_unplaced__"),
-                  rendered: true,
-                },
-              ]
-            : []),
-        ];
-  const allThreadBranchIds = (() => {
-    if (chatsView) {
-      return (recentChatsShown?.rows ?? [])
-        .filter((r) => r.node.children.length > 0)
-        .map((r) => r.node.thread.id);
-    }
-    const ids = new Set<string>();
-    for (const r of visibleRoots) {
-      for (const id of branchParentsByGroup.get(`root:${r.projectId}`) ?? [])
-        ids.add(id);
-    }
-    for (const f of visibleFolders) {
-      for (const id of branchParentsByGroup.get(`folder:${f.id}`) ?? [])
-        ids.add(id);
-    }
-    for (const p of otherProjects) {
-      for (const id of branchParentsByGroup.get(`other:${p.id}`) ?? [])
-        ids.add(id);
-    }
-    for (const id of branchParentIds(unplacedBucketThreads)) ids.add(id);
-    return [...ids];
-  })();
-  const filterVisibleBranches = (
-    parents: readonly string[],
-    groupIds: ReadonlySet<string>,
-  ): string[] => {
-    if (!parents.length || !collapsedChats.size) return [...parents];
-    const memo = new Map<string, boolean>();
-    const isVisible = (id: string): boolean => {
-      const path: string[] = [];
-      const seen = new Set<string>();
-      let cur: string | null = id;
-      let visible = true;
-      while (cur && groupIds.has(cur) && !seen.has(cur)) {
-        if (memo.has(cur)) {
-          visible = memo.get(cur)!;
-          break;
-        }
-        seen.add(cur);
-        path.push(cur);
-        const parent: string | null =
-          threadsById.get(cur)?.parentThreadId ?? null;
-        if (parent && groupIds.has(parent) && collapsedChats.has(parent)) {
-          visible = false;
-          break;
-        }
-        cur = parent;
-      }
-      for (const nodeId of path) memo.set(nodeId, visible);
-      return visible;
-    };
-    return parents.filter(isVisible);
-  };
-  const visibleThreadBranchIds = (() => {
-    if (chatsView || filtering) return [];
-    const ids = new Set<string>();
-    const addVisibleFromGroup = (key: string) => {
-      const parents = branchParentsByGroup.get(key);
-      if (!parents?.length) return;
-      const groupIds = new Set(
-        (threadsByGroup.get(key) ?? [])
-          .filter((c) => !c.isArchived)
-          .map((c) => c.id),
-      );
-      for (const id of filterVisibleBranches(parents, groupIds)) ids.add(id);
-    };
-    for (const r of visibleRoots) {
-      const gKey = groupKeyForProject(r.projectId);
-      const rClosed = machinesView
-        ? allVisibleRoots
-            .filter((x) => x.projectId === r.projectId)
-            .every(
-              (x) =>
-                closedById.get(`machine:${x.hostId}`) ||
-                closedById.get(`${x.id}@${x.hostId}`),
-            )
-        : (Boolean(gKey) && Boolean(closedById.get(gKey!))) ||
-          Boolean(closedById.get(r.id));
-      if (!rClosed) addVisibleFromGroup(`root:${r.projectId}`);
-    }
-    for (const f of visibleFolders) {
-      if (!closedById.get(f.id) && isAncestorsOpen(f))
-        addVisibleFromGroup(`folder:${f.id}`);
-    }
-    for (const p of otherProjects) {
-      if (!closedById.get(p.id)) addVisibleFromGroup(`other:${p.id}`);
-    }
-    if (
-      unplacedBucketThreads.length > 0 &&
-      !isProjectClosed("__pf_unplaced__")
-    ) {
-      const uIds = new Set(unplacedBucketThreads.map((c) => c.id));
-      for (const id of filterVisibleBranches(
-        branchParentIds(unplacedBucketThreads),
-        uIds,
-      ))
-        ids.add(id);
-    }
-    return [...ids];
-  })();
+  const {
+    closedById,
+    branchParentsByGroup,
+    folderTargets: allFolderTargets,
+    chatBranchIds: allThreadBranchIds,
+    hasBulkTargets,
+    canCollapseAll,
+  } = computeSidebarBulkState({
+    mode: activeViewMode,
+    filtering,
+    showHidden,
+    language,
+    activeThreadId: props.activeThreadId,
+    threads,
+    threadsById,
+    viewListed,
+    allVisibleRoots,
+    visibleRoots,
+    visibleFolders,
+    folders: data.folders,
+    bindings: data.bindings,
+    places: data.places,
+    folderById,
+    rootByProject,
+    otherProjects,
+    otherProjectIds,
+    unplacedBucketThreads,
+    partitionedGroups,
+    projectGroupMembers: data.projectGroupMembers,
+    machines: data.machines,
+    machineOrder: prefs.view.machineOrder,
+    items,
+    collapsedChats,
+    expandedBranches,
+    expanded,
+    isClosed,
+    isProjectClosed,
+    displayProject,
+    place,
+  });
   const activeSnapshot = bulkSnapshots[activeViewMode];
-  const hasBulkTargets = chatsView
-    ? allThreadBranchIds.length > 0
-    : visibleRoots.length > 0 ||
-      visibleFolders.length > 0 ||
-      otherProjects.length > 0 ||
-      unplacedBucketThreads.length > 0 ||
-      allThreadBranchIds.length > 0;
-  const canCollapseAll = filtering
-    ? true
-    : chatsView
-      ? (recentChatsShown?.rows.some(
-          (r) => r.node.children.length > 0 && r.expanded,
-        ) ?? false)
-      : allFolderTargets.some((x) => x.rendered && !x.closed) ||
-        visibleThreadBranchIds.some((id) => !collapsedChats.has(id));
+  const persistCollapseRecords = (next: Record<string, CollapseRecord>) => {
+    setCollapseRecords(next);
+    try {
+      localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
+    } catch {
+      // Keep the state for this page when storage is blocked.
+    }
+  };
   const collapseAll = () => {
-    const snapshot: BulkCollapseSnapshot = chatsView
-      ? {
-          collapsedChats: [...collapsedChats],
-          expandedBranches: [...expandedBranches],
-        }
-      : {
-          collapseRecords,
-          openFolderIds: allFolderTargets
-            .filter((x) => !x.closed)
-            .map((x) => x.id),
-          collapsedChats: [...collapsedChats],
-          expandedBranches: [...expandedBranches],
-          expanded,
-        };
-    setBulkSnapshots((old) => {
-      const next = { ...old, [activeViewMode]: snapshot };
-      saveBulkSnapshots(next);
-      return next;
+    const result = applyBulkCollapse({
+      mode: activeViewMode,
+      folderTargets: allFolderTargets,
+      chatBranchIds: allThreadBranchIds,
+      collapseRecords,
+      collapsedChats,
+      expandedBranches,
+      expanded,
+      bulkSnapshots,
     });
-    setFoldersCollapsed(
-      allFolderTargets.map((x) => x.id),
-      true,
-    );
-    setChatBranchesCollapsed(allThreadBranchIds, true);
+    setBulkSnapshots(result.bulkSnapshots);
+    saveBulkSnapshots(result.bulkSnapshots);
+    if (!chatsView) {
+      persistCollapseRecords(result.collapseRecords);
+      setExpanded(result.expanded);
+    }
+    setCollapsedChats(result.collapsedChats);
+    saveCollapsedChats(result.collapsedChats);
+    setExpandedBranches(result.expandedBranches);
   };
   const expandAll = () => {
-    if (activeSnapshot) {
-      const now = Date.now();
-      if (!chatsView && activeSnapshot.collapseRecords) {
-        const openAtSnap = activeSnapshot.openFolderIds
-          ? new Set(activeSnapshot.openFolderIds)
-          : null;
-        const restored: Record<string, CollapseRecord> = {};
-        for (const [id, rec] of Object.entries(
-          activeSnapshot.collapseRecords,
-        )) {
-          const keepFresh =
-            !rec.collapsed && (!openAtSnap || openAtSnap.has(id));
-          restored[id] = keepFresh ? { collapsed: false, at: now } : rec;
-        }
-        setCollapseRecords(restored);
-        try {
-          localStorage.setItem(
-            "project-folders:collapsed",
-            JSON.stringify(restored),
-          );
-        } catch {
-          // Keep the state for this page when storage is blocked.
-        }
-      }
-      if (!chatsView && activeSnapshot.expanded) {
-        setExpanded(activeSnapshot.expanded);
-      }
-      const restoredChats = new Set(activeSnapshot.collapsedChats);
-      setCollapsedChats(restoredChats);
-      saveCollapsedChats(restoredChats);
-      setExpandedBranches(new Set(activeSnapshot.expandedBranches));
-      clearModeSnapshot();
-      return;
+    const result = applyBulkRestoreOrExpand({
+      mode: activeViewMode,
+      folderTargets: allFolderTargets,
+      expandChatBranchIds: allThreadBranchIds,
+      collapseRecords,
+      collapsedChats,
+      expandedBranches,
+      expanded,
+      bulkSnapshots,
+    });
+    if (result.bulkSnapshots !== bulkSnapshots) {
+      setBulkSnapshots(result.bulkSnapshots);
+      saveBulkSnapshots(result.bulkSnapshots);
     }
-    setFoldersCollapsed(
-      allFolderTargets.map((x) => x.id),
-      false,
-    );
-    setChatBranchesCollapsed(allThreadBranchIds, false);
+    if (!chatsView) {
+      persistCollapseRecords(result.collapseRecords);
+      setExpanded(result.expanded);
+    }
+    setCollapsedChats(result.collapsedChats);
+    saveCollapsedChats(result.collapsedChats);
+    setExpandedBranches(result.expandedBranches);
   };
-  const bulkLabel = canCollapseAll
-    ? t("Свернуть всё")
-    : activeSnapshot
-      ? t("Развернуть как было")
-      : t("Развернуть всё");
   const treeLayout = sidebarTreeLayout(prefs.view.indent);
   // On a phone the chat title gets the width: level step collapses to the
   // 7px padding + 1px guide, regardless of the desktop indent preference.
@@ -1797,7 +1485,10 @@ function Tree(props: PluginThreadListProps) {
     ancestorMatched = false,
   ): React.ReactNode => {
     const scopedFolders = scope?.folders ?? data.folders;
-    const scopedThreads = scope?.threads ?? shownThreads;
+    const unfilteredScopedThreads = scope?.threads ?? threads;
+    const scopedThreads = statusFilter
+      ? unfilteredScopedThreads.filter((t) => shownThreadIdSet.has(t.id))
+      : unfilteredScopedThreads;
     const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
     const chatGroupKey = hostScope && !root ? `${f.id}@${hostScope}` : nodeKey;
     const level = root ? 0 : sectionLevel(data.folders, f);
@@ -1828,12 +1519,14 @@ function Tree(props: PluginThreadListProps) {
     );
     const ts =
       searching && !branchMatched
-        ? includeMatchedBranches(folderThreads, matchesThreadSearch)
+        ? includeMatchedBranches(folderThreads, (c) =>
+            threadTitleMatches(c, needle),
+          )
         : folderThreads;
     const folderClosed =
       !filtering &&
       (closedById.get(nodeKey) ??
-        isClosed(f, root, nodeKey, scopedFolders, scopedThreads));
+        isClosed(f, root, nodeKey, scopedFolders, unfilteredScopedThreads));
     const sectionPartition = folderClosed
       ? null
       : partitionVisibleSections(children, {
@@ -1866,52 +1559,32 @@ function Tree(props: PluginThreadListProps) {
       folders: scopedFolders,
       bindings: data.bindings,
       places: data.places,
-      threads: scopedThreads,
+      threads: unfilteredScopedThreads,
     });
-    const subtreeFolders = filtering
-      ? []
-      : root
-        ? [f, ...visibleFolders.filter((c) => c.projectId === f.projectId)]
-        : (() => {
-            const subIds = collectSubtreeFolderIds(
-              f.id,
-              f.projectId,
-              visibleFolders,
-            );
-            return visibleFolders.filter(
-              (c) => c.projectId === f.projectId && subIds.has(c.id),
-            );
-          })();
-    const subtreeFolderStates = subtreeFolders.map((c) => {
-      const id = root && hostScope && c.id === f.id ? nodeKey : c.id;
-      return { id, closed: !!closedById.get(id) };
+    const subtreeTargets = computeSubtreeCollapseTargets({
+      folder: f,
+      root,
+      hostScope,
+      nodeKey,
+      folderClosed,
+      filtering,
+      scopedFolders,
+      scopedThreads: unfilteredScopedThreads,
+      visibleFolders,
+      isFolderVisible,
+      closedById,
+      branchParentsByGroup,
+      collapsedChats,
+      displayProject,
+      place,
     });
-    const subtreeThreadBranchIds = (() => {
-      if (filtering) return [];
-      const ids = new Set<string>();
-      for (const c of subtreeFolders) {
-        const key =
-          root && c.id === f.id ? `root:${f.projectId}` : `folder:${c.id}`;
-        for (const id of branchParentsByGroup.get(key) ?? []) ids.add(id);
-      }
-      return [...ids];
-    })();
-    const hasSubtreeBulk =
-      !filtering &&
-      (subtreeFolders.length > 1 || subtreeThreadBranchIds.length > 0);
-    // Do not offer "Collapse branch" on an already-collapsed folder.
-    const canCollapseBranch = hasSubtreeBulk && !folderClosed;
-    const canExpandBranch =
-      hasSubtreeBulk &&
-      (subtreeFolderStates.some((x) => x.closed) ||
-        subtreeThreadBranchIds.some((id) => collapsedChats.has(id)));
     const splitRollupPanes: readonly PluginSidebarSplitPane[] | undefined =
       (() => {
         if (!folderClosed || !splitLayout || splitLayout.panes.length <= 1) {
           return undefined;
         }
         const subtreeThreads = root
-          ? scopedThreads.filter(
+          ? unfilteredScopedThreads.filter(
               (item) => displayProject(item) === f.projectId && !item.isArchived,
             )
           : collectFolderThreads(
@@ -1919,7 +1592,7 @@ function Tree(props: PluginThreadListProps) {
               f.projectId,
               scopedFolders,
               data.bindings,
-              scopedThreads,
+              unfilteredScopedThreads,
               data.places,
             );
         const subtreeIds = new Set(subtreeThreads.map((item) => item.id));
@@ -1997,31 +1670,27 @@ function Tree(props: PluginThreadListProps) {
                     folders: scopedFolders,
                     bindings: data.bindings,
                     places: data.places,
-                    threads: scopedThreads,
+                    threads: unfilteredScopedThreads,
                   })
               : undefined
           }
           onCollapseBranch={
-            canCollapseBranch
+            subtreeTargets.canCollapseBranch
               ? () => {
-                  clearModeSnapshot();
-                  setFoldersCollapsed(
-                    subtreeFolderStates.map((x) => x.id),
-                    true,
-                  );
-                  setChatBranchesCollapsed(subtreeThreadBranchIds, true);
+                  pruneFolderEdit(subtreeTargets.folderIds);
+                  pruneChatEdit(subtreeTargets.chatBranchIds);
+                  setFoldersCollapsed(subtreeTargets.folderIds, true);
+                  setChatBranchesCollapsed(subtreeTargets.chatBranchIds, true);
                 }
               : undefined
           }
           onExpandBranch={
-            canExpandBranch
+            subtreeTargets.canExpandBranch
               ? () => {
-                  clearModeSnapshot();
-                  setFoldersCollapsed(
-                    subtreeFolderStates.map((x) => x.id),
-                    false,
-                  );
-                  setChatBranchesCollapsed(subtreeThreadBranchIds, false);
+                  pruneFolderEdit(subtreeTargets.folderIds);
+                  pruneChatEdit(subtreeTargets.chatBranchIds);
+                  setFoldersCollapsed(subtreeTargets.folderIds, false);
+                  setChatBranchesCollapsed(subtreeTargets.chatBranchIds, false);
                 }
               : undefined
           }
@@ -2088,85 +1757,43 @@ function Tree(props: PluginThreadListProps) {
             {rows(ts, nodeKey, folderLook.sort, folderLook.limit, chatGroupKey, {
               preserveNested:
                 filtering &&
-                branchParentsByGroup.has(
-                  root ? `root:${f.projectId}` : `folder:${f.id}`,
-                ),
+                (hostScope
+                  ? branchParentIds(
+                      unfilteredScopedThreads.filter(
+                        (t) =>
+                          displayProject(t) === f.projectId &&
+                          (root ? !place(t) : place(t) === f.id),
+                      ),
+                    ).length > 0
+                  : branchParentsByGroup.has(
+                      root ? `root:${f.projectId}` : `folder:${f.id}`,
+                    )),
             })}
           </div>
         )}
       </div>
     );
   };
-  const renderEmptySearch = () => (
-    <div className="pf-empty-search">
-      <span>{t("Ничего не нашлось")}</span>
-      <button
-        type="button"
-        onClick={() => {
-          setSearchQuery("");
-          setUnreadFilter(false);
-          setBusyFilter(false);
-        }}
-      >
-        {t("Сбросить")}
-      </button>
-    </div>
-  );
-  const folderChainMatches = (folderId: string | null): boolean => {
-    const seen = new Set<string>();
-    let cur = folderId ? folderById.get(folderId) : undefined;
-    while (cur && !seen.has(cur.id)) {
-      if (cur.name.toLowerCase().includes(needle)) return true;
-      seen.add(cur.id);
-      cur = cur.parentId ? folderById.get(cur.parentId) : undefined;
-    }
-    return false;
+  const resetSidebarFilters = () => {
+    setSearchQuery("");
+    setUnreadFilter(false);
+    setBusyFilter(false);
   };
   const searchBox = (
-    <div className="pf-search-wrap">
-      <Icon name="Search" className="pf-search-icon" />
-      <input
-        ref={searchInputRef}
-        type="text"
-        className="pf-search-input"
-        value={searchQuery}
-        onChange={(e) => setSearchQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && searchQuery) {
-            e.stopPropagation();
-            setSearchQuery("");
-          }
-        }}
-        placeholder={t("Поиск разделов и чатов…")}
-        aria-label={t("Поиск разделов и чатов…")}
-      />
-      {searchQuery && (
-        <button
-          type="button"
-          className="pf-search-clear"
-          title={t("Очистить поиск")}
-          aria-label={t("Очистить поиск")}
-          onClick={() => {
-            setSearchQuery("");
-            searchInputRef.current?.focus();
-          }}
-        >
-          <Icon name="X" />
-        </button>
-      )}
-    </div>
+    <SidebarSearchInput
+      value={searchQuery}
+      inputRef={searchInputRef}
+      onChange={setSearchQuery}
+      onClear={() => setSearchQuery("")}
+    />
   );
   const bulkToggleButton = hasBulkTargets ? (
-    <button
-      type="button"
-      className="pf-icon pf-bulk-toggle"
-      title={bulkLabel}
-      aria-label={bulkLabel}
+    <SidebarBulkCollapseButton
+      canCollapseAll={canCollapseAll}
+      hasSnapshot={Boolean(activeSnapshot)}
       disabled={filtering}
       onClick={canCollapseAll ? collapseAll : expandAll}
-    >
-      <Icon name={canCollapseAll ? "ChevronsUp" : "ChevronsDown"} />
-    </button>
+    />
   ) : null;
   return (
     <div
@@ -2220,50 +1847,20 @@ function Tree(props: PluginThreadListProps) {
           {bulkToggleButton}
         </div>
       )}
-      {(unreadTotal > 0 || busyTotal > 0) && (
-        <div
-          className="pf-filter-chips"
-          role="group"
-          aria-label={t("Фильтры чатов")}
-        >
-          {unreadTotal > 0 && (
-            <button
-              type="button"
-              className="pf-chip pf-chip-unread"
-              aria-pressed={unreadOnly}
-              onClick={() => {
-                setUnreadFilter(!unreadOnly);
-                if (!unreadOnly) setBusyFilter(false);
-              }}
-            >
-              <span
-                className="pf-chip-dot pf-state-unread"
-                aria-hidden="true"
-              />
-              <span>{t("Непрочитанные")}</span>
-              <span className="pf-chip-count">{unreadTotal}</span>
-            </button>
-          )}
-          {busyTotal > 0 && (
-            <button
-              type="button"
-              className="pf-chip pf-chip-working"
-              aria-pressed={busyOnly}
-              onClick={() => {
-                setBusyFilter(!busyOnly);
-                if (!busyOnly) setUnreadFilter(false);
-              }}
-            >
-              <span
-                className="pf-chip-dot pf-state-working"
-                aria-hidden="true"
-              />
-              <span>{t("В работе")}</span>
-              <span className="pf-chip-count">{busyTotal}</span>
-            </button>
-          )}
-        </div>
-      )}
+      <SidebarStatusChips
+        unreadTotal={unreadTotal}
+        busyTotal={busyTotal}
+        unreadOnly={unreadOnly}
+        busyOnly={busyOnly}
+        onToggleUnread={() => {
+          setUnreadFilter(!unreadOnly);
+          if (!unreadOnly) setBusyFilter(false);
+        }}
+        onToggleBusy={() => {
+          setBusyFilter(!busyOnly);
+          if (!busyOnly) setUnreadFilter(false);
+        }}
+      />
       <SidebarNotice />
       {error && (
         <p role="alert" className="text-destructive">
@@ -2273,22 +1870,24 @@ function Tree(props: PluginThreadListProps) {
       {status === "loading" && <p>{t("Загрузка…")}</p>}
       {activeViewMode === "chats" ? (
         (() => {
-          const base = statusFilter ? shownThreads : listed;
-          const matchesChatOrFolder = (c: PluginSidebarThread) => {
-            if (matchesThreadSearch(c)) return true;
-            if (folderChainMatches(place(c))) return true;
-            const projId = displayProject(c) || c.projectId;
-            const proj = projectById.get(projId);
-            const rootName =
-              rootByProject.get(projId)?.name ??
-              (proj?.isPersonal ? t("Без проекта") : proj?.name);
-            return !!(rootName && rootName.toLowerCase().includes(needle));
-          };
+          const base = statusFilter ? shownThreads : viewListed;
           const filteredChats = searching
-            ? includeMatchedBranches(base, matchesChatOrFolder)
+            ? includeMatchedBranches(base, (c) =>
+                chatMatchesSearch(c, {
+                  needle,
+                  folders: data.folders,
+                  folderById,
+                  bindings: data.bindings,
+                  places: data.places,
+                  rootByProject,
+                  projectById,
+                  projectGroupNameByProjectId,
+                  personalLabel: t("Без проекта"),
+                }),
+              )
             : base;
           if (filtering && !filteredChats.some((c) => !c.isArchived)) {
-            return renderEmptySearch();
+            return <SidebarEmptyFilter onReset={resetSidebarFilters} />;
           }
           return (
             <RecentChatsView
@@ -2314,8 +1913,11 @@ function Tree(props: PluginThreadListProps) {
           const renderedOther = otherProjects
             .map((p) => {
               const label = p.isPersonal ? t("Без проекта") : p.name;
+              const groupName = projectGroupNameByProjectId.get(p.id);
               const nameMatched =
-                searching && label.toLowerCase().includes(needle);
+                searching &&
+                (label.toLowerCase().includes(needle) ||
+                  Boolean(groupName?.toLowerCase().includes(needle)));
               const projectClosed = !filtering && isProjectClosed(p.id);
               const projectUnread = threads.some(
                 (t) =>
@@ -2357,7 +1959,9 @@ function Tree(props: PluginThreadListProps) {
               });
               const rootThreads =
                 searching && !nameMatched
-                  ? includeMatchedBranches(pThreads, matchesThreadSearch)
+                  ? includeMatchedBranches(pThreads, (c) =>
+                      threadTitleMatches(c, needle),
+                    )
                   : pThreads;
               const sectionPartition = projectClosed
                 ? null
@@ -2485,12 +2089,14 @@ function Tree(props: PluginThreadListProps) {
             });
             const unplacedThreads =
               searching && !nameMatched
-                ? includeMatchedBranches(baseUnplaced, matchesThreadSearch)
+                ? includeMatchedBranches(baseUnplaced, (c) =>
+                    threadTitleMatches(c, needle),
+                  )
                 : baseUnplaced;
             if (unplacedThreads.length === 0) return null;
             const bucketKey = "__pf_unplaced__";
             const bucketClosed = !filtering && isProjectClosed(bucketKey);
-            const bucketUnread = unplacedThreads.some((t) => !!t.isUnread);
+            const bucketUnread = unplacedBucketThreads.some((t) => !!t.isUnread);
             return (
               <div className="pf-project" key={bucketKey}>
                 <div className="pf-heading">
@@ -2521,7 +2127,7 @@ function Tree(props: PluginThreadListProps) {
                   roots={allVisibleRoots}
                   machines={data.machines}
                   folders={data.folders}
-                  threads={shownThreads}
+                  threads={threads}
                   bindings={data.bindings}
                   places={data.places}
                   childrenStyle={childrenStyle}
@@ -2533,14 +2139,27 @@ function Tree(props: PluginThreadListProps) {
                     });
                     props.onNavigate();
                   }}
-                  renderProject={(root, scope) =>
-                    node(root, true, root.hostId, scope)
-                  }
+                  renderProject={(root, scope, machineMatched) => {
+                    const groupName = projectGroupNameByProjectId.get(
+                      root.projectId,
+                    );
+                    const groupMatched =
+                      searching &&
+                      Boolean(groupName?.toLowerCase().includes(needle));
+                    return node(
+                      root,
+                      true,
+                      root.hostId,
+                      scope,
+                      Boolean(machineMatched) || groupMatched,
+                    );
+                  }}
                   filtering={filtering}
+                  searchNeedle={searching ? needle : undefined}
                   empty={
-                    renderedOther.length === 0 && !renderedUnplaced
-                      ? renderEmptySearch()
-                      : undefined
+                    renderedOther.length === 0 && !renderedUnplaced ? (
+                      <SidebarEmptyFilter onReset={resetSidebarFilters} />
+                    ) : undefined
                   }
                 />
                 {renderedOther}
@@ -2644,7 +2263,7 @@ function Tree(props: PluginThreadListProps) {
             renderedOther.length === 0 &&
             !renderedUnplaced
           ) {
-            return renderEmptySearch();
+            return <SidebarEmptyFilter onReset={resetSidebarFilters} />;
           }
           return (
             <>
