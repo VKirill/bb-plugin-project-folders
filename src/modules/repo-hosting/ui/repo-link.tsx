@@ -6,7 +6,7 @@ import {
   Trigger as TooltipTrigger,
 } from "@radix-ui/react-tooltip";
 import { Icon } from "../../../../components/ui/icon";
-import { folderIcon } from "../../../../appearance";
+import { folderIcon } from "../../machine-appearance/ui/glyph";
 import { t } from "../../../../i18n";
 import type { Folder } from "../../../../server";
 import { CustomGitProviderIcon, isCustomGitProviderIcon } from "./icons";

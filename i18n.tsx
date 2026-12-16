@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { bootTranslations } from "./i18n-boot";
+import {
+  fetchI18nBundle,
+  getPluginStoragePrefix,
+  hasI18nFetcher,
+  onI18nFetcherReady,
+  useBindI18nTransport,
+} from "./src/shared/ui/i18n-transport";
 import type { english } from "./translations";
 
 export type TranslationKey = keyof typeof english;
@@ -21,24 +28,22 @@ export const languages = {
 export type Language = keyof typeof languages;
 export type NonRussianLanguage = Exclude<Language, "ru">;
 
-const catalogLoaders: Record<NonRussianLanguage, () => Promise<Dictionary>> = {
-  en: () => import("./translations").then((m) => m.english),
-  es: () => import("./locales/es.json").then((m) => m.default as Dictionary),
-  fr: () => import("./locales/fr.json").then((m) => m.default as Dictionary),
-  de: () => import("./locales/de.json").then((m) => m.default as Dictionary),
-  pt: () => import("./locales/pt.json").then((m) => m.default as Dictionary),
-  zh: () => import("./locales/zh.json").then((m) => m.default as Dictionary),
-  ja: () => import("./locales/ja.json").then((m) => m.default as Dictionary),
-  ko: () => import("./locales/ko.json").then((m) => m.default as Dictionary),
-  hi: () => import("./locales/hi.json").then((m) => m.default as Dictionary),
-  ar: () => import("./locales/ar.json").then((m) => m.default as Dictionary),
-};
+const UI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const loadedCatalogs: Partial<Record<NonRussianLanguage, Dictionary>> = {};
+const staleCachedLangs = new Set<NonRussianLanguage>();
 const inFlightLoads: Partial<
   Record<NonRussianLanguage, Promise<Dictionary | null>>
 > = {};
 let catalogRevision = 0;
+
+function uiCacheKey(lang: NonRussianLanguage): string {
+  return `${getPluginStoragePrefix()}:i18n:ui:v1:${lang}`;
+}
+
+function languageStorageKey(): string {
+  return `${getPluginStoragePrefix()}:language`;
+}
 
 function emitLanguageChange(): void {
   if (typeof window !== "undefined") {
@@ -46,11 +51,77 @@ function emitLanguageChange(): void {
   }
 }
 
+function readCachedUiDictionary(
+  lang: NonRussianLanguage,
+): { dict: Dictionary; stale: boolean } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(uiCacheKey(lang));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      savedAt?: unknown;
+      entries?: unknown;
+    } | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !parsed.entries ||
+      typeof parsed.entries !== "object" ||
+      Array.isArray(parsed.entries)
+    ) {
+      return null;
+    }
+    const entries = parsed.entries as Record<string, unknown>;
+    const clean: Record<string, string> = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(entries)) {
+      if (typeof v === "string") {
+        clean[k] = v;
+        count += 1;
+      }
+    }
+    if (count === 0) return null;
+    const savedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : 0;
+    const stale = Date.now() - savedAt > UI_CACHE_TTL_MS;
+    return { dict: clean as Dictionary, stale };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUiDictionary(
+  lang: NonRussianLanguage,
+  dict: Dictionary,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      uiCacheKey(lang),
+      JSON.stringify({ savedAt: Date.now(), entries: dict }),
+    );
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+function hydrateFromStorage(lang: NonRussianLanguage): Dictionary | null {
+  const existing = loadedCatalogs[lang];
+  if (existing) return existing;
+  const cached = readCachedUiDictionary(lang);
+  if (!cached) return null;
+  loadedCatalogs[lang] = cached.dict;
+  if (cached.stale) staleCachedLangs.add(lang);
+  return cached.dict;
+}
+
 export function registerLoadedCatalogs(
   entries: Partial<Record<NonRussianLanguage, Dictionary>>,
 ): void {
   for (const [lang, dict] of Object.entries(entries)) {
-    if (dict) loadedCatalogs[lang as NonRussianLanguage] = dict;
+    if (dict) {
+      loadedCatalogs[lang as NonRussianLanguage] = dict;
+      staleCachedLangs.delete(lang as NonRussianLanguage);
+    }
   }
   catalogRevision += 1;
   emitLanguageChange();
@@ -63,6 +134,7 @@ export function clearLoadedCatalogsForTests(): void {
   for (const key of Object.keys(inFlightLoads) as NonRussianLanguage[]) {
     delete inFlightLoads[key];
   }
+  staleCachedLangs.clear();
   catalogRevision += 1;
 }
 
@@ -70,24 +142,27 @@ export function ensureLanguageLoaded(
   lang: Language,
 ): Promise<Dictionary | null> {
   if (lang === "ru") return Promise.resolve(null);
-  const existing = loadedCatalogs[lang];
-  if (existing) return Promise.resolve(existing);
+  const hydrated = hydrateFromStorage(lang);
+  const needsRefresh = !hydrated || staleCachedLangs.has(lang);
+  if (!needsRefresh) return Promise.resolve(hydrated);
   const pending = inFlightLoads[lang];
   if (pending) return pending;
-  const loader = catalogLoaders[lang];
-  const promise = loader()
-    .then((dict) => {
-      loadedCatalogs[lang] = dict;
-      catalogRevision += 1;
-      emitLanguageChange();
-      return dict;
-    })
-    .catch(() => {
-      // If a non-English locale fails to load, fall back to English rather than Russian.
-      if (lang !== "en" && !loadedCatalogs.en) {
+  if (!hasI18nFetcher()) return Promise.resolve(hydrated);
+  const promise = fetchI18nBundle(lang, "ui")
+    .then((entries) => {
+      if (entries && Object.keys(entries).length > 0) {
+        const dict = entries as Dictionary;
+        loadedCatalogs[lang] = dict;
+        staleCachedLangs.delete(lang);
+        writeCachedUiDictionary(lang, dict);
+        catalogRevision += 1;
+        emitLanguageChange();
+        return dict;
+      }
+      if (!hydrated && lang !== "en" && !loadedCatalogs.en) {
         void ensureLanguageLoaded("en");
       }
-      return null;
+      return hydrated;
     })
     .finally(() => {
       if (inFlightLoads[lang] === promise) delete inFlightLoads[lang];
@@ -96,10 +171,13 @@ export function ensureLanguageLoaded(
   return promise;
 }
 
-const key = "project-folders:language";
+// Legacy key kept as read fallback so existing saved preferences migrate seamlessly.
+const legacyLanguageKey = "project-folders:language";
 function preference(): string {
   try {
-    const saved = localStorage.getItem(key) || "";
+    const scoped = localStorage.getItem(languageStorageKey()) || "";
+    if (scoped) return scoped;
+    const saved = localStorage.getItem(legacyLanguageKey) || "";
     if (saved) return saved;
   } catch {
     // Storage failure means no saved choice: fall through to the environment.
@@ -130,9 +208,18 @@ function subscribe(listener: () => void) {
   };
 }
 export function useLanguage() {
-  useSyncExternalStore(subscribe, () => catalogRevision, () => 0);
-  const lang = useSyncExternalStore(subscribe, language, () => "en" as Language);
-  if (lang !== "ru" && !loadedCatalogs[lang]) {
+  useBindI18nTransport();
+  useSyncExternalStore(
+    subscribe,
+    () => catalogRevision,
+    () => 0,
+  );
+  const lang = useSyncExternalStore(
+    subscribe,
+    language,
+    () => "en" as Language,
+  );
+  if (lang !== "ru" && (!loadedCatalogs[lang] || staleCachedLangs.has(lang))) {
     void ensureLanguageLoaded(lang);
   }
   return lang;
@@ -143,8 +230,9 @@ export function direction() {
 export function t(text: TranslationKey): string {
   const lang = language();
   if (lang === "ru") return text;
-  const dict = loadedCatalogs[lang];
+  const dict = hydrateFromStorage(lang);
   if (dict) {
+    if (staleCachedLangs.has(lang)) void ensureLanguageLoaded(lang);
     return (
       dict[text] ||
       loadedCatalogs.en?.[text] ||
@@ -171,7 +259,9 @@ export function LanguagePicker() {
       value={lang}
       onChange={(e) => {
         const next = resolveLanguage(e.target.value);
-        localStorage.setItem(key, next);
+        try {
+          localStorage.setItem(languageStorageKey(), next);
+        } catch {}
         void ensureLanguageLoaded(next);
         emitLanguageChange();
       }}
@@ -185,9 +275,15 @@ export function LanguagePicker() {
   );
 }
 
-// Kick off loading the single active non-Russian locale immediately on boot
-// without pulling the other 9 languages into the entry bundle.
+// Synchronously hydrate any previously cached active locale on boot, and fetch
+// the single active non-Russian locale once BB's RPC transport binds.
 if (typeof window !== "undefined") {
   const initial = language();
-  if (initial !== "ru") void ensureLanguageLoaded(initial);
+  if (initial !== "ru") {
+    hydrateFromStorage(initial);
+  }
+  onI18nFetcherReady(() => {
+    const active = language();
+    if (active !== "ru") void ensureLanguageLoaded(active);
+  });
 }

@@ -1,7 +1,7 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useState, type CSSProperties, type ReactNode } from "react";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
-import { MachineAppearanceDialog } from "../../../../appearance";
 import type { Folder } from "../../../../server";
+import { lazyComponent } from "../../../shared/ui/lazy";
 import {
   groupRootsByMachine,
   projectMachineScopes,
@@ -11,6 +11,12 @@ import {
 import { MachineHeading } from "./machine-heading";
 import { useMachineAutoIcons } from "./use-machine-auto-icons";
 import { useMachineItems } from "./machine-items";
+
+const LazyMachineAppearanceDialog = lazyComponent(() =>
+  import("../../machine-appearance/ui/machine-appearance").then((m) => ({
+    default: m.MachineAppearanceDialog,
+  })),
+);
 
 type Scope = MachineProjectScope<Folder, PluginSidebarThread>;
 
@@ -98,10 +104,14 @@ export function MachineSidebar(props: {
           </div>
         );
       })}
-      <MachineAppearanceDialog
-        target={styling}
-        onClose={() => setStyling(null)}
-      />
+      {styling && (
+        <Suspense fallback={null}>
+          <LazyMachineAppearanceDialog
+            target={styling}
+            onClose={() => setStyling(null)}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

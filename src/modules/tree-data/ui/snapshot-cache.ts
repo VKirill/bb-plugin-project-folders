@@ -1,12 +1,29 @@
+import { useSyncExternalStore } from "react";
 import { experimental_useServers } from "@get-bb/plugin-sdk/app";
 import type { ItemStyles, Prefs } from "../../../../preferences";
+import {
+  getPluginStoragePrefix,
+  usePluginStoragePrefix,
+} from "../../../shared/ui/i18n-transport";
 import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import type { ProjectGroup } from "../../project-groups/contract";
 import type { Folder } from "../contract";
 
-const TREE_CACHE_PREFIX = "project-folders:tree-cache:v2:";
-const PREFS_CACHE_PREFIX = "project-folders:prefs-cache:v2:";
+const treeCachePrefix = () => `${getPluginStoragePrefix()}:tree-cache:v2:`;
+const prefsCachePrefix = () => `${getPluginStoragePrefix()}:prefs-cache:v2:`;
 const MAX_SNAPSHOT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+const liveTreeByScope = new Map<string, CachedTreeData>();
+const liveTreeListeners = new Set<() => void>();
+function emitLiveTree(): void {
+  for (const listener of liveTreeListeners) listener();
+}
+function subscribeLiveTree(listener: () => void): () => void {
+  liveTreeListeners.add(listener);
+  return () => {
+    liveTreeListeners.delete(listener);
+  };
+}
 
 export interface CachedTreeData {
   folders: Folder[];
@@ -86,19 +103,22 @@ export function resetSnapshotMemoryForTests(): void {
   lastWrittenTreeRef.clear();
   lastWrittenPrefsRef.clear();
   pendingIdleWrites.clear();
+  liveTreeByScope.clear();
+  emitLiveTree();
 }
 
 export function clearSnapshotStorageForTests(): void {
   resetSnapshotMemoryForTests();
   if (typeof window !== "undefined") {
     try {
+      const treePrefix = treeCachePrefix();
+      const prefsPrefix = prefsCachePrefix();
       const toRemove: string[] = [];
       for (let i = 0; i < window.localStorage.length; i++) {
         const key = window.localStorage.key(i);
         if (
           key &&
-          (key.startsWith(TREE_CACHE_PREFIX) ||
-            key.startsWith(PREFS_CACHE_PREFIX))
+          (key.startsWith(treePrefix) || key.startsWith(prefsPrefix))
         ) {
           toRemove.push(key);
         }
@@ -201,6 +221,7 @@ function isExpired(savedAt: unknown, nowMs: number): boolean {
  * - In standard web browsers (`experimental_useServers()` is null/absent): `location.origin`.
  */
 export function useSnapshotScope(): string | null {
+  usePluginStoragePrefix();
   const servers = hasRuntimeMember("experimental_useServers")
     ? experimental_useServers()
     : null;
@@ -212,6 +233,19 @@ export function useSnapshotScope(): string | null {
   if (typeof window === "undefined") return null;
   const origin = window.location?.origin;
   return origin && origin !== "null" ? `org:${origin}` : null;
+}
+
+/**
+ * Subscribes to the latest confirmed live `list` payload already fetched by
+ * the sidebar tree, without issuing a new RPC request.
+ */
+export function useLiveTreeSnapshot(): CachedTreeData | null {
+  const scope = useSnapshotScope();
+  return useSyncExternalStore(
+    subscribeLiveTree,
+    () => (scope ? (liveTreeByScope.get(scope) ?? null) : null),
+    () => null,
+  );
 }
 
 export function filterTreeSnapshotForProjects(
@@ -264,7 +298,7 @@ export function readTreeSnapshot(
   nowMs = Date.now(),
 ): CachedTreeData | null {
   if (!scope) return null;
-  const storageKey = TREE_CACHE_PREFIX + scope;
+  const storageKey = treeCachePrefix() + scope;
   const pending = pendingIdleWrites.get(storageKey);
   const currentRaw = pending ? pending.raw : readRaw(storageKey);
   const cached = treeMemoryCache.get(scope);
@@ -343,7 +377,7 @@ export function writeTreeSnapshot(
     projectGroups: data.projectGroups ?? [],
     projectGroupMembers: data.projectGroupMembers ?? {},
   };
-  const raw = scheduleIdleWrite(TREE_CACHE_PREFIX + scope, {
+  const raw = scheduleIdleWrite(treeCachePrefix() + scope, {
     savedAt: nowMs,
     folders: normalized.folders,
     roots: normalized.roots,
@@ -355,6 +389,8 @@ export function writeTreeSnapshot(
     projectGroupMembers: normalized.projectGroupMembers,
   });
   treeMemoryCache.set(scope, { raw, parsed: normalized });
+  liveTreeByScope.set(scope, normalized);
+  emitLiveTree();
 }
 
 export function readPrefsSnapshot(
@@ -362,7 +398,7 @@ export function readPrefsSnapshot(
   nowMs = Date.now(),
 ): CachedPrefsData | null {
   if (!scope) return null;
-  const storageKey = PREFS_CACHE_PREFIX + scope;
+  const storageKey = prefsCachePrefix() + scope;
   const pending = pendingIdleWrites.get(storageKey);
   const currentRaw = pending ? pending.raw : readRaw(storageKey);
   const cached = prefsMemoryCache.get(scope);
@@ -399,7 +435,7 @@ export function writePrefsSnapshot(
     return;
   }
   lastWrittenPrefsRef.set(scope, sourceRef);
-  const raw = scheduleIdleWrite(PREFS_CACHE_PREFIX + scope, {
+  const raw = scheduleIdleWrite(prefsCachePrefix() + scope, {
     savedAt: nowMs,
     prefs: data.prefs,
     items: data.items,

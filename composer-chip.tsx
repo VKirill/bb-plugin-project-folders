@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -8,11 +7,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  experimental_useRpcQuery,
   experimental_useSidebarThreads,
   useComposer,
-  useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import { treeReadRpc } from "./src/modules/tree-data/contract";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -163,25 +163,28 @@ export function ComposerProjectChip() {
     node: HTMLElement;
     className: string;
   } | null>(null);
-  const [tree, setTree] = useState<SectionTree | null>(null);
   const [chosen, setChosen] = useState<ChipEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const { projects } = experimental_useSidebarThreads();
+  const listQuery = experimental_useRpcQuery({
+    contract: treeReadRpc,
+    method: "list",
+    input: null,
+  });
+  const tree: SectionTree | null = useMemo(
+    () =>
+      listQuery.data
+        ? { folders: listQuery.data.folders, roots: listQuery.data.roots }
+        : null,
+    [listQuery.data],
+  );
   // A pick made here remounts this component (it applies a project), and a
   // pick made in the composer's own Section action happens elsewhere entirely,
   // so the chip follows the store rather than its own state alone.
   const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
-  const load = useCallback(() => {
-    rpc
-      .call("list", null)
-      .then((r) => setTree({ folders: r.folders, roots: r.roots }))
-      .catch(() => undefined);
-  }, [rpc]);
-  useEffect(load, [load]);
-  useRealtime("changed", load);
   // Take over the chip, and hand it back exactly as it was on the way out.
   useEffect(() => {
     const anchor = marker.current;

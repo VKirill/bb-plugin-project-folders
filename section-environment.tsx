@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  experimental_useRpcQuery,
   useComposer,
-  useRealtime,
   useRpc,
   type PluginEnvironmentProviderInputsProps,
 } from "@get-bb/plugin-sdk/app";
+import { treeReadRpc } from "./src/modules/tree-data/contract";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,24 +50,24 @@ export function SectionEnvironmentInputs({
   onChange,
 }: PluginEnvironmentProviderInputsProps) {
   useLanguage();
-  const rpc = useRpc<typeof rpcContract>();
-  const [tree, setTree] = useState<SectionTree | null>(null);
-  const [error, setError] = useState("");
+  const listQuery = experimental_useRpcQuery({
+    contract: treeReadRpc,
+    method: "list",
+    input: null,
+  });
+  const tree: SectionTree | null = useMemo(
+    () =>
+      listQuery.data
+        ? { folders: listQuery.data.folders, roots: listQuery.data.roots }
+        : null,
+    [listQuery.data],
+  );
+  const error = listQuery.error ? errorText(listQuery.error) : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
   const chosen =
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
       : (recallPick(projectId, hostId) ?? "");
-  useEffect(() => {
-    let live = true;
-    rpc.call("list", null).then(
-      (r) => live && setTree({ folders: r.folders, roots: r.roots }),
-      (e) => live && setError(errorText(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [rpc]);
   const options = useMemo(
     () =>
       tree && projectId && hostId
@@ -143,32 +144,47 @@ export function SectionEnvironmentInputs({
  */
 export function ComposerSectionBanner() {
   useLanguage();
-  const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
-  const [tree, setTree] = useState<
-    (SectionTree & { bindings: Record<string, string> }) | null
-  >(null);
-  const [environmentId, setEnvironmentId] = useState<string | null>(null);
-  const load = useCallback(() => {
-    rpc.call("list", null).then(
-      (r) =>
-        setTree({ folders: r.folders, roots: r.roots, bindings: r.bindings }),
-      () => setTree(null),
-    );
-  }, [rpc]);
-  useEffect(load, [load]);
-  useRealtime("changed", load);
-  // BB owns the environment picker and publishes no event for it, so the
-  // selection is polled while the composer is on screen.
+  const listQuery = experimental_useRpcQuery({
+    contract: treeReadRpc,
+    method: "list",
+    input: null,
+  });
+  const tree = useMemo(
+    () =>
+      listQuery.data
+        ? {
+            folders: listQuery.data.folders,
+            roots: listQuery.data.roots,
+            bindings: listQuery.data.bindings,
+          }
+        : null,
+    [listQuery.data],
+  );
+  const selectionEnv = composer.selection?.environment;
+  const reactiveEnvId =
+    selectionEnv &&
+    typeof selectionEnv === "object" &&
+    "environmentId" in selectionEnv &&
+    typeof selectionEnv.environmentId === "string"
+      ? selectionEnv.environmentId
+      : null;
+  const [fallbackEnvId, setFallbackEnvId] = useState<string | null>(null);
+  // In BB 0.52 `composer.selection` updates reactively; only fall back to
+  // sessionStorage polling on older hosts where selection is unavailable.
   useEffect(() => {
     const read = () =>
-      setEnvironmentId(composerEnvironmentId(projectId, sessionStorage));
+      setFallbackEnvId(composerEnvironmentId(projectId, sessionStorage));
     read();
+    if (composer.selection !== null && composer.selection !== undefined) {
+      return;
+    }
     const timer = setInterval(read, 1000);
     return () => clearInterval(timer);
-  }, [projectId]);
+  }, [projectId, composer.selection]);
+  const environmentId = reactiveEnvId ?? fallbackEnvId;
   const found =
     tree && environmentId ? environmentLabel(tree, environmentId) : null;
   if (!found) return null;
@@ -198,20 +214,22 @@ export function SectionComposerAction() {
   const composer = useComposer();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
-  const [tree, setTree] = useState<SectionTree | null>(null);
+  const listQuery = experimental_useRpcQuery({
+    contract: treeReadRpc,
+    method: "list",
+    input: null,
+    enabled: !chipTaken,
+  });
+  const tree: SectionTree | null = useMemo(
+    () =>
+      listQuery.data
+        ? { folders: listQuery.data.folders, roots: listQuery.data.roots }
+        : null,
+    [listQuery.data],
+  );
   const [chosen, setChosen] = useState<Folder | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    rpc
-      .call("list", null)
-      .then((r) => live && setTree({ folders: r.folders, roots: r.roots }))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [rpc]);
   // A sent message starts a fresh draft: the section goes with it.
   useEffect(
     () =>

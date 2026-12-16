@@ -4,6 +4,9 @@ import {
   errorText,
   registerErrorCatalog,
 } from "./error-text";
+import { errorCatalog } from "./errors/catalog";
+import { getI18nBundle } from "./src/modules/i18n/server/bundle";
+import { registerI18nFetcher } from "./src/shared/ui/i18n-transport";
 import { userError } from "./user-error";
 
 const setLanguage = (lang: string) =>
@@ -15,8 +18,8 @@ afterEach(() => {
 });
 
 describe("errorText", () => {
-  beforeAll(async () => {
-    await ensureErrorCatalogLoaded();
+  beforeAll(() => {
+    registerErrorCatalog(errorCatalog);
   });
 
   it("shows the plugin's own error in the chosen language with its details", () => {
@@ -68,21 +71,30 @@ describe("errorText", () => {
     );
   });
 
-  it("strips technical prefixes and returns embedded fallback before catalog loads", async () => {
+  it("strips technical prefixes and fetches only the active language error slice lazily", async () => {
     registerErrorCatalog(null);
+    const fetched: { lang: string; kind: string }[] = [];
+    registerI18nFetcher(async (input) => {
+      fetched.push(input);
+      return getI18nBundle(
+        input as { lang: "ru" | "en"; kind: "ui" | "errors" },
+      );
+    });
     try {
       const error = userError("device_offline", { device: "MAC Mini" });
       const wrapped = new Error(`experimental_PluginRpcCallError: ${error.message}`);
+      setLanguage("ru");
       expect(errorText(wrapped)).toBe(
         "The device “MAC Mini” is offline. Turn it on or start BB on it, then try again.",
       );
-      await ensureErrorCatalogLoaded();
-      setLanguage("ru");
+      await ensureErrorCatalogLoaded("ru");
+      expect(fetched).toEqual([{ lang: "ru", kind: "errors" }]);
       expect(errorText(wrapped)).toBe(
         "Устройство «MAC Mini» сейчас не в сети. Включите его или запустите на нём BB и повторите.",
       );
     } finally {
-      await ensureErrorCatalogLoaded();
+      registerI18nFetcher(null);
+      registerErrorCatalog(errorCatalog);
     }
   });
 });

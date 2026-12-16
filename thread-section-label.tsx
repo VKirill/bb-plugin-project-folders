@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  experimental_useSidebarThreads,
   useRpc,
   useRealtime,
   type ExperimentalThreadHeaderRowProps,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
+import type { Folder } from "./src/modules/tree-data/contract";
+import { useLiveTreeSnapshot } from "./src/modules/tree-data/ui/snapshot-cache";
+import { hasRuntimeMember } from "./src/shared/ui/runtime";
 
 type SectionLabel = {
   label: string;
@@ -17,14 +21,72 @@ function paintedText(section: SectionLabel, compact: boolean): string {
   return compact ? section.compactLabel : section.label;
 }
 
+function resolveSectionFromTree(
+  envId: string | null | undefined,
+  folders: readonly Folder[],
+  roots: readonly Folder[],
+  bindings: Readonly<Record<string, string>>,
+  projectNameLookup: ReadonlyMap<string, string>,
+): SectionLabel | null {
+  if (!envId) return null;
+  const folderId = bindings[envId];
+  if (!folderId) return null;
+  const byId = new Map<string, Folder>(folders.map((f) => [f.id, f]));
+  const leaf = byId.get(folderId);
+  if (!leaf) return null;
+  const projectName =
+    projectNameLookup.get(leaf.projectId) ??
+    roots.find((r) => r.projectId === leaf.projectId)?.name;
+  if (!projectName) return null;
+  const names: string[] = [];
+  let current: Folder | undefined = leaf;
+  const visited = new Set<string>();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    names.unshift(current.name);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return {
+    label: [projectName, ...names].join(" / "),
+    compactLabel: names[names.length - 1] ?? projectName,
+    path: leaf.path,
+    projectName,
+  };
+}
+
 // Per-pane ownership keeps split conversations independent. Only the existing
 // project label is decorated; no extra control or workspace mutation is added.
 export function ThreadSectionLabel({
   threadId,
+  environment,
 }: ExperimentalThreadHeaderRowProps) {
   const marker = useRef<HTMLSpanElement>(null);
   const rpc = useRpc<typeof rpcContract>();
-  const [section, setSection] = useState<SectionLabel | null>(null);
+  const liveTree = useLiveTreeSnapshot();
+  const sidebar = hasRuntimeMember("experimental_useSidebarThreads")
+    ? experimental_useSidebarThreads()
+    : null;
+
+  const cachedSection = useMemo(() => {
+    if (!liveTree) return null;
+    const envId =
+      environment?.id ??
+      sidebar?.threads.find((t) => t.id === threadId)?.environment?.id ??
+      null;
+    if (!envId) return null;
+    const projectNames = new Map<string, string>(
+      (sidebar?.projects ?? []).map((p) => [p.id, p.name]),
+    );
+    return resolveSectionFromTree(
+      envId,
+      liveTree.folders,
+      liveTree.roots,
+      liveTree.bindings,
+      projectNames,
+    );
+  }, [liveTree, environment?.id, sidebar?.threads, sidebar?.projects, threadId]);
+
+  const [rpcSection, setRpcSection] = useState<SectionLabel | null>(null);
   const requestVersion = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
@@ -39,7 +101,7 @@ export function ThreadSectionLabel({
       rpc.call("thread_section", { threadId }).then(
         (value) => {
           if (version !== requestVersion.current) return;
-          setSection(value.section);
+          setRpcSection(value.section);
           if (value.pending && attempt < 5)
             timer.current = setTimeout(
               () => refresh(attempt + 1),
@@ -47,7 +109,7 @@ export function ThreadSectionLabel({
             );
         },
         () => {
-          if (version === requestVersion.current) setSection(null);
+          if (version === requestVersion.current) setRpcSection(null);
         },
       );
       return () => {
@@ -57,8 +119,20 @@ export function ThreadSectionLabel({
     },
     [rpc, threadId],
   );
-  useEffect(() => refresh(), [refresh]);
-  useRealtime("changed", () => refresh());
+  // Skip the per-thread RPC whenever the already-loaded shared tree knows this thread's section.
+  useEffect(() => {
+    if (cachedSection) {
+      ++requestVersion.current;
+      if (timer.current) clearTimeout(timer.current);
+      return;
+    }
+    return refresh();
+  }, [cachedSection, refresh]);
+  useRealtime("changed", () => {
+    if (!cachedSection) refresh();
+  });
+  const section = cachedSection ?? rpcSection;
+
   useEffect(() => {
     if (!section) return;
     const pane = marker.current?.closest<HTMLElement>(

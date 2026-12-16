@@ -174,6 +174,7 @@ import {
   type CachedEnvironment,
   type TreeListCache,
 } from "./src/modules/tree-data/server/list-cache";
+import { getI18nBundle, i18nRpc } from "./src/modules/i18n/server/bundle";
 export type { Folder };
 const targetSchema = z.object({
   projectId: z.string().min(1),
@@ -253,6 +254,7 @@ export const sectionsContract = defineRpcContract({
 });
 export const rpcContract = defineRpcContract({
   ...treeReadRpc,
+  ...i18nRpc,
   ...workingFolderRpc,
   ...machineExecutionRpc,
   ...projectSettingsRpc,
@@ -3398,6 +3400,7 @@ export default async function plugin(bb: BbPluginApi) {
       return archives.restore(id);
     },
     list: () => listCache.getList(),
+    i18n_bundle: (input) => getI18nBundle(input),
     machines: async () => ({
       machines: (await bb.sdk.hosts.list()).map((h) => ({
         id: h.id,

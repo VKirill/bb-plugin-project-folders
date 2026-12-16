@@ -1,6 +1,10 @@
 import { ThreadSectionLabel } from "./thread-section-label";
-import { useChatSettings } from "./chat-settings";
-import { Glyph, rowDecoration, useFolderLook } from "./appearance";
+import { useChatSettings } from "./chat-settings-hook";
+import {
+  Glyph,
+  rowDecoration,
+  useFolderLook,
+} from "./src/modules/machine-appearance/ui/glyph";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,
@@ -10,13 +14,7 @@ import {
 } from "./preferences";
 import { MachineSidebar } from "./src/modules/machine-groups/ui/sidebar";
 import type { MachineProjectScope } from "./src/modules/machine-groups/models/tree";
-import { ComposerProjectChip } from "./composer-chip";
-import {
-  ComposerSectionBanner,
-  SECTION_ENVIRONMENT_ID,
-  SectionComposerAction,
-  SectionEnvironmentInputs,
-} from "./section-environment";
+import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 import {
   boundWorkEnvironmentId,
   collectFolderThreads,
@@ -51,7 +49,6 @@ import {
 } from "react";
 import {
   definePluginApp,
-  experimental_lazy,
   useBbNavigate,
   experimental_useProviders,
   useSidebarSplitLayout,
@@ -121,6 +118,7 @@ import {
 } from "./src/modules/sidebar-dnd";
 import { showPluginError } from "./src/shared/ui/notify";
 import { pfDebug } from "./src/shared/ui/debug-log";
+import { lazyComponent } from "./src/shared/ui/lazy";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import { SplitMiniMap, ThreadRow } from "./src/modules/chat-list";
 import {
@@ -128,17 +126,14 @@ import {
   resolveProjectGroupNotification,
   type ResolvedFolderNotification,
 } from "./src/modules/notifications/models/cascade";
+import type { ProjectGroup } from "./src/modules/project-groups/contract";
 import {
-  AssignProjectGroupDialog,
   isProjectGroupHidden,
   partitionProjectsByGroup,
-  ProjectGroupAppearanceDialog,
-  ProjectGroupFormDialog,
-  ProjectGroupHeading,
   resolveProjectGroupStyle,
-  type ProjectGroup,
-  type ProjectGroupFormTarget,
-} from "./src/modules/project-groups";
+} from "./src/modules/project-groups/models/grouping";
+import { ProjectGroupHeading } from "./src/modules/project-groups/ui/project-group-heading";
+import type { ProjectGroupFormTarget } from "./src/modules/project-groups/ui/project-group-dialogs";
 import {
   FolderMutedBadge,
   FolderNotificationsMenu,
@@ -176,22 +171,59 @@ import { errorText } from "./error-text";
 
 const COLLAPSED_CHATS_KEY = "project-folders:collapsed-chats";
 
-function createLazyTreeDialogs() {
-  return {
-    MoveDialog: experimental_lazy(() =>
-      import("./move-dialog").then((m) => ({ default: m.MoveDialog })),
-    ),
-    ProjectDialog: experimental_lazy(
-      () => import("./src/modules/management/ui/dialogs/project-dialog"),
-    ),
-    FolderDialog: experimental_lazy(
-      () => import("./src/modules/management/ui/dialogs/folder-dialog"),
-    ),
-  };
-}
-let cachedTreeDialogs: ReturnType<typeof createLazyTreeDialogs> | null = null;
-const getLazyTreeDialogs = () =>
-  (cachedTreeDialogs ??= createLazyTreeDialogs());
+const LazyMoveDialog = lazyComponent(() =>
+  import("./move-dialog").then((m) => ({ default: m.MoveDialog })),
+);
+const LazyProjectDialog = lazyComponent(
+  () => import("./src/modules/management/ui/dialogs/project-dialog"),
+);
+const LazyFolderDialog = lazyComponent(
+  () => import("./src/modules/management/ui/dialogs/folder-dialog"),
+);
+const LazyProjectGroupFormDialog = lazyComponent(() =>
+  import("./src/modules/project-groups/ui/project-group-dialogs").then((m) => ({
+    default: m.ProjectGroupFormDialog,
+  })),
+);
+const LazyAssignProjectGroupDialog = lazyComponent(() =>
+  import("./src/modules/project-groups/ui/project-group-dialogs").then((m) => ({
+    default: m.AssignProjectGroupDialog,
+  })),
+);
+const LazyProjectGroupAppearanceDialog = lazyComponent(() =>
+  import("./src/modules/project-groups/ui/project-group-dialogs").then((m) => ({
+    default: m.ProjectGroupAppearanceDialog,
+  })),
+);
+const LazyPanel = lazyComponent(
+  () => import("./src/modules/management/ui/panel-page"),
+);
+const LazyAttentionTray = lazyComponent(
+  () => import("./src/modules/attention/ui/attention-tray"),
+);
+const LazySettingsSection = lazyComponent(
+  () => import("./src/modules/management/ui/settings-page"),
+);
+const LazySectionEnvironmentInputs = lazyComponent(() =>
+  import("./section-environment").then((m) => ({
+    default: m.SectionEnvironmentInputs,
+  })),
+);
+const LazyComposerProjectChip = lazyComponent(() =>
+  import("./composer-chip").then((m) => ({
+    default: m.ComposerProjectChip,
+  })),
+);
+const LazySectionComposerAction = lazyComponent(() =>
+  import("./section-environment").then((m) => ({
+    default: m.SectionComposerAction,
+  })),
+);
+const LazyComposerSectionBanner = lazyComponent(() =>
+  import("./section-environment").then((m) => ({
+    default: m.ComposerSectionBanner,
+  })),
+);
 
 function RowSortMenu() {
   const [settings, update] = useChatSettings();
@@ -498,7 +530,6 @@ function FolderHeading({
   );
 }
 function Tree(props: PluginThreadListProps) {
-  const LazyDialogs = useMemo(() => getLazyTreeDialogs(), []);
   const language = useLanguage();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [expandedSections, setExpandedSections] = useState<
@@ -2050,14 +2081,14 @@ function Tree(props: PluginThreadListProps) {
       </Dialog>
       <Suspense fallback={null}>
         {movingProject && (
-          <LazyDialogs.MoveDialog
+          <LazyMoveDialog
             folder={movingProject}
             onClose={() => setMovingProject(null)}
             onMoved={refresh}
           />
         )}
         {newProject && (
-          <LazyDialogs.ProjectDialog
+          <LazyProjectDialog
             defaultHostId={data.roots[0]?.hostId}
             open={newProject}
             onClose={() => setNewProject(false)}
@@ -2065,7 +2096,7 @@ function Tree(props: PluginThreadListProps) {
           />
         )}
         {modal && (
-          <LazyDialogs.FolderDialog
+          <LazyFolderDialog
             modal={modal}
             onClose={() => setModal(null)}
             onCreated={() => {
@@ -2085,42 +2116,37 @@ function Tree(props: PluginThreadListProps) {
             }}
           />
         )}
+        {projectGroupForm && (
+          <LazyProjectGroupFormDialog
+            target={projectGroupForm}
+            onClose={() => setProjectGroupForm(null)}
+            onSaved={refresh}
+          />
+        )}
+        {assigningProject && (
+          <LazyAssignProjectGroupDialog
+            project={assigningProject}
+            groups={data.projectGroups}
+            currentGroupId={
+              data.projectGroupMembers[assigningProject.id] ?? null
+            }
+            onClose={() => setAssigningProject(null)}
+            onSaved={refresh}
+          />
+        )}
+        {stylingProjectGroup && (
+          <LazyProjectGroupAppearanceDialog
+            target={stylingProjectGroup}
+            onClose={() => setStylingProjectGroup(null)}
+          />
+        )}
       </Suspense>
-      <ProjectGroupFormDialog
-        target={projectGroupForm}
-        onClose={() => setProjectGroupForm(null)}
-        onSaved={refresh}
-      />
-      <AssignProjectGroupDialog
-        project={assigningProject}
-        groups={data.projectGroups}
-        currentGroupId={
-          assigningProject
-            ? (data.projectGroupMembers[assigningProject.id] ?? null)
-            : null
-        }
-        onClose={() => setAssigningProject(null)}
-        onSaved={refresh}
-      />
-      <ProjectGroupAppearanceDialog
-        target={stylingProjectGroup}
-        onClose={() => setStylingProjectGroup(null)}
-      />
     </div>
   );
 }
 
 export default definePluginApp((app) => {
   registerSidebarThreadActions(app);
-  const LazyPanel = experimental_lazy(
-    () => import("./src/modules/management/ui/panel-page"),
-  );
-  const LazyAttentionTray = experimental_lazy(
-    () => import("./src/modules/attention/ui/attention-tray"),
-  );
-  const LazySettingsSection = experimental_lazy(
-    () => import("./src/modules/management/ui/settings-page"),
-  );
   app.slots.experimental_threadHeaderRow({
     id: "section-label",
     component: ThreadSectionLabel,
@@ -2170,7 +2196,7 @@ export default definePluginApp((app) => {
   // this beside "Project section".
   app.slots.experimental_environmentProviderInputs({
     environmentProviderId: SECTION_ENVIRONMENT_ID,
-    component: SectionEnvironmentInputs,
+    component: LazySectionEnvironmentInputs,
   });
   app.composer.customize({
     id: "place-drop-target",
@@ -2190,13 +2216,13 @@ export default definePluginApp((app) => {
     banners: [
       // Renders nothing of its own: it puts the tree into BB's project chip,
       // where the choice of place belongs.
-      { id: "project-chip", chrome: "bare", component: ComposerProjectChip },
+      { id: "project-chip", chrome: "bare", component: LazyComposerProjectChip },
       {
         id: "section-picker",
         chrome: "bare",
-        component: SectionComposerAction,
+        component: LazySectionComposerAction,
       },
-      { id: "section", chrome: "bare", component: ComposerSectionBanner },
+      { id: "section", chrome: "bare", component: LazyComposerSectionBanner },
     ],
   });
 });

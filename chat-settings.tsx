@@ -5,28 +5,20 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "./components/ui/dropdown-menu";
-import { useEffect, useState } from "react";
-import { useRpc } from "@get-bb/plugin-sdk/app";
+import { useMemo } from "react";
+import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { Icon } from "./components/ui/icon";
 import { t } from "./i18n";
 import { usePrefs } from "./prefs-store";
-import type { rpcContract } from "./server";
 import type { Prefs } from "./preferences";
+import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import { SettingRow, SettingsGroup, Switch } from "./settings-ui";
+import { useChatSettings } from "./chat-settings-hook";
+
+export { useChatSettings } from "./chat-settings-hook";
 
 type ChatList = Prefs["chatList"];
-/** Chat list settings, shared by every device through the plugin server. */
-export function useChatSettings() {
-  const { prefs, savePrefs } = usePrefs();
-  return [
-    prefs.chatList,
-    (patch: Partial<ChatList>) =>
-      void savePrefs({
-        ...prefs,
-        chatList: { ...prefs.chatList, ...patch },
-      }).catch(() => undefined),
-  ] as const;
-}
 
 function NumberInput({
   id,
@@ -464,35 +456,28 @@ export function SectionSortMenu() {
 
 /** What is hidden from the tree, by name, each with a way back. */
 function HiddenList() {
-  const rpc = useRpc<typeof rpcContract>();
   const { items, saveItem } = usePrefs();
-  const [names, setNames] = useState<Record<string, string>>({});
-  const [loaded, setLoaded] = useState(false);
   const keys = Object.keys(items).filter((key) => items[key]?.hidden);
-  useEffect(() => {
-    if (!keys.length) {
-      setLoaded(true);
-      return;
-    }
-    let live = true;
-    rpc.call("list").then(
-      (d) => {
-        if (!live) return;
-        const projects = new Map(d.roots.map((r) => [r.projectId, r.name]));
-        const out: Record<string, string> = {};
-        for (const m of d.machines ?? []) out[`m:${m.id}`] = m.name;
-        for (const r of d.roots) out[`p:${r.projectId}`] = r.name;
-        for (const f of d.folders)
-          out[`f:${f.id}`] = `${projects.get(f.projectId) ?? ""} / ${f.name}`;
-        setNames(out);
-        setLoaded(true);
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [rpc, keys.join("|")]);
+  const listQuery = hasRuntimeMember("experimental_useRpcQuery")
+    ? experimental_useRpcQuery({
+        contract: treeReadRpc,
+        method: "list",
+        input: null,
+        enabled: keys.length > 0,
+      })
+    : { data: undefined };
+  const names = useMemo(() => {
+    const d = listQuery.data;
+    if (!d) return {} as Record<string, string>;
+    const projects = new Map(d.roots.map((r) => [r.projectId, r.name]));
+    const out: Record<string, string> = {};
+    for (const m of d.machines ?? []) out[`m:${m.id}`] = m.name;
+    for (const r of d.roots) out[`p:${r.projectId}`] = r.name;
+    for (const f of d.folders)
+      out[`f:${f.id}`] = `${projects.get(f.projectId) ?? ""} / ${f.name}`;
+    return out;
+  }, [listQuery.data]);
+  const loaded = keys.length === 0 || listQuery.data !== undefined;
   const visibleKeys = loaded
     ? keys.filter((key) => Object.hasOwn(names, key))
     : keys;

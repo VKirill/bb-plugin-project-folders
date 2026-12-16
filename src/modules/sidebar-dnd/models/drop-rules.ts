@@ -1,7 +1,7 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { Folder } from "../../../../server";
 import { t } from "../../../../i18n";
-import { rootHostForThread } from "../../machine-groups";
+import { rootHostForThread } from "../../machine-groups/models/tree";
 import { isGroupFolder } from "../../tree-data";
 
 export interface DropRuleContext {

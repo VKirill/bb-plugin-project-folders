@@ -9,7 +9,7 @@ import {
 import { Icon } from "../../../../components/ui/icon";
 import { t, useLanguage } from "../../../../i18n";
 import type { FolderNotificationChoice } from "../../../../preferences";
-import { Glyph, rowDecoration } from "../../machine-appearance";
+import { Glyph, rowDecoration } from "../../machine-appearance/ui/glyph";
 import type { ResolvedFolderNotification } from "../../notifications/models/cascade";
 import {
   FolderMutedBadge,

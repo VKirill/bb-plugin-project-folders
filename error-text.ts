@@ -1,5 +1,13 @@
-import type { ErrorId, errorCatalog as ErrorCatalogShape } from "./errors/catalog";
-import { language } from "./i18n";
+import type {
+  ErrorId,
+  errorCatalog as ErrorCatalogShape,
+} from "./errors/catalog";
+import { language, type Language } from "./i18n";
+import {
+  fetchI18nBundle,
+  getPluginStoragePrefix,
+  hasI18nFetcher,
+} from "./src/shared/ui/i18n-transport";
 import {
   fillText,
   parseRawUserError,
@@ -8,42 +16,152 @@ import {
 
 type ErrorCatalog = typeof ErrorCatalogShape;
 
-let loadedCatalog: ErrorCatalog | null = null;
-let loadingPromise: Promise<ErrorCatalog | null> | null = null;
+const ERROR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
-export function isErrorCatalogLoaded(): boolean {
-  return loadedCatalog !== null;
+let loadedFullCatalog: ErrorCatalog | null = null;
+const loadedByLang: Partial<Record<Language, Record<string, string>>> = {};
+const staleCachedErrorLangs = new Set<Language>();
+const loadingByLang: Partial<
+  Record<Language, Promise<Record<string, string> | null>>
+> = {};
+
+function errorCacheKey(lang: Language): string {
+  return `${getPluginStoragePrefix()}:i18n:errors:v1:${lang}`;
+}
+
+function readCachedErrors(
+  lang: Language,
+): { entries: Record<string, string>; stale: boolean } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(errorCacheKey(lang));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      savedAt?: unknown;
+      entries?: unknown;
+    } | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !parsed.entries ||
+      typeof parsed.entries !== "object" ||
+      Array.isArray(parsed.entries)
+    ) {
+      return null;
+    }
+    const clean: Record<string, string> = {};
+    let count = 0;
+    for (const [k, v] of Object.entries(
+      parsed.entries as Record<string, unknown>,
+    )) {
+      if (typeof v === "string") {
+        clean[k] = v;
+        count += 1;
+      }
+    }
+    if (count === 0) return null;
+    const savedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : 0;
+    return { entries: clean, stale: Date.now() - savedAt > ERROR_CACHE_TTL_MS };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedErrors(
+  lang: Language,
+  entries: Record<string, string>,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      errorCacheKey(lang),
+      JSON.stringify({ savedAt: Date.now(), entries }),
+    );
+  } catch {
+    // Ignore storage quota / private-mode restrictions.
+  }
+}
+
+function hydrateErrors(lang: Language): Record<string, string> | null {
+  const existing = loadedByLang[lang];
+  if (existing) return existing;
+  const cached = readCachedErrors(lang);
+  if (!cached) return null;
+  loadedByLang[lang] = cached.entries;
+  if (cached.stale) staleCachedErrorLangs.add(lang);
+  return cached.entries;
+}
+
+export function isErrorCatalogLoaded(lang: Language = language()): boolean {
+  if (loadedFullCatalog !== null) return true;
+  return hydrateErrors(lang) !== null;
 }
 
 export function registerErrorCatalog(catalog: ErrorCatalog | null): void {
-  loadedCatalog = catalog;
+  loadedFullCatalog = catalog;
+  if (catalog === null) {
+    for (const key of Object.keys(loadedByLang) as Language[]) {
+      delete loadedByLang[key];
+    }
+    staleCachedErrorLangs.clear();
+  }
 }
 
-export function ensureErrorCatalogLoaded(): Promise<ErrorCatalog | null> {
-  if (loadedCatalog) return Promise.resolve(loadedCatalog);
-  if (!loadingPromise) {
-    loadingPromise = import("./errors/catalog")
-      .then((mod) => {
-        loadedCatalog = mod.errorCatalog;
-        return loadedCatalog;
-      })
-      .catch(() => null)
-      .finally(() => {
-        loadingPromise = null;
-      });
+export function ensureErrorCatalogLoaded(
+  lang: Language = language(),
+): Promise<Record<string, string> | null> {
+  if (loadedFullCatalog) {
+    const slice: Record<string, string> = {};
+    for (const [id, entry] of Object.entries(loadedFullCatalog)) {
+      slice[id] = entry[lang] || entry.en;
+    }
+    return Promise.resolve(slice);
   }
-  return loadingPromise;
+  const hydrated = hydrateErrors(lang);
+  if (hydrated && !staleCachedErrorLangs.has(lang)) {
+    return Promise.resolve(hydrated);
+  }
+  const pending = loadingByLang[lang];
+  if (pending) return pending;
+  if (!hasI18nFetcher()) return Promise.resolve(hydrated);
+  const promise = fetchI18nBundle(lang, "errors")
+    .then((entries) => {
+      if (entries && Object.keys(entries).length > 0) {
+        loadedByLang[lang] = entries;
+        staleCachedErrorLangs.delete(lang);
+        writeCachedErrors(lang, entries);
+        return entries;
+      }
+      return hydrated;
+    })
+    .finally(() => {
+      if (loadingByLang[lang] === promise) delete loadingByLang[lang];
+    });
+  loadingByLang[lang] = promise;
+  return promise;
+}
+
+function lookupTemplate(id: ErrorId, lang: Language): string | null {
+  if (loadedFullCatalog) {
+    const entry = loadedFullCatalog[id];
+    return entry ? entry[lang] || entry.en : null;
+  }
+  const slice = hydrateErrors(lang);
+  if (slice) {
+    if (staleCachedErrorLangs.has(lang)) void ensureErrorCatalogLoaded(lang);
+    return Object.hasOwn(slice, id) ? slice[id]! : null;
+  }
+  return null;
 }
 
 const text = (id: ErrorId, params: ErrorParams = {}, fallback?: string) => {
-  if (!loadedCatalog) {
-    void ensureErrorCatalogLoaded();
+  const lang = language();
+  const template = lookupTemplate(id, lang);
+  if (!template) {
+    void ensureErrorCatalogLoaded(lang);
     return fallback || id;
   }
-  const lang = language();
-  const entry = loadedCatalog[id];
-  if (!entry) return fallback || id;
-  return fillText(entry[lang] || entry.en, params);
+  return fillText(template, params);
 };
 
 /** `EACCES: permission denied, mkdir '/a/b'` → `/a/b`. */
@@ -93,13 +211,13 @@ export function errorText(error: unknown): string {
   const own = parseRawUserError(raw);
   if (own) {
     const cleanFallback = stripPrefix(own.fallback);
-    if (loadedCatalog && Object.hasOwn(loadedCatalog, own.id)) {
-      return text(own.id as ErrorId, own.params, cleanFallback);
+    const lang = language();
+    const template = lookupTemplate(own.id as ErrorId, lang);
+    if (template) {
+      return fillText(template, own.params);
     }
-    if (!loadedCatalog) {
-      void ensureErrorCatalogLoaded();
-      if (cleanFallback) return cleanFallback;
-    }
+    void ensureErrorCatalogLoaded(lang);
+    if (cleanFallback) return cleanFallback;
   }
   const message = stripPrefix(raw);
   if (

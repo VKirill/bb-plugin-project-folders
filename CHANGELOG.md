@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.9
+
+- **BB 0.52 Plugin Guide alignment & second wave of startup/mobile speedups**:
+  - **Single-language on-demand RPC delivery (`i18n_bundle`) with browser cache**: removes all 10 non-Russian UI locales (~3.2 MB) and the 11-language error catalog (~545 KB) from frontend `lazyChunkUrls` so BB's post-startup preloader never downloads unused languages; Russian downloads 0 KB of UI translations, and other languages fetch only their single active dictionary and cache it locally.
+  - **Trimmed entry JS bundle (~316 KB → ~204 KB on hub)**: extracted `useChatSettings`, `Glyph`, `rowDecoration`, `useFolderLook`, and `folderIcon` into lightweight modules, broke remaining barrel leaks (`drop-rules.ts`, `repo-link.tsx`), and lazy-loaded Project Group dialogs, Machine Appearance dialog, and New-thread composer controls with module-scope `experimental_lazy`.
+  - **Eliminated duplicate `list` RPCs and polling on New thread**: migrated `ComposerProjectChip`, `ComposerSectionBanner`, `SectionComposerAction`, `SectionEnvironmentInputs`, and `HiddenList` onto shared `experimental_useRpcQuery`, and replaced the 1-second `sessionStorage` polling interval in `ComposerSectionBanner` with reactive `useComposer().selection`.
+  - **Plugin-ID scoped storage & zero-RPC header labels**: keyed `localStorage` caches via `experimental_usePluginId()` and let `ThreadSectionLabel` derive known section breadcrumbs from the already-loaded sidebar tree cache before falling back to `thread_section` RPC.
+
 ## 0.17.8
 
 - **Eliminate hub event-loop freeze in `list` RPC on large workspaces**:

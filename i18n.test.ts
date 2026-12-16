@@ -9,6 +9,8 @@ import {
   t,
 } from "./i18n";
 import { allCatalogs as catalogs } from "./i18n-catalogs";
+import { getI18nBundle } from "./src/modules/i18n/server/bundle";
+import { registerI18nFetcher } from "./src/shared/ui/i18n-transport";
 import { english } from "./translations";
 const key = "project-folders:language";
 const navigatorOriginal = Object.getOwnPropertyDescriptor(
@@ -78,22 +80,33 @@ describe("language selection", () => {
       Storage.prototype.getItem = original;
     }
   });
-  it("lazily loads non-Russian catalogs on demand and serves Russian with zero catalogs loaded", async () => {
+  it("lazily loads only the active non-Russian catalog via RPC and serves Russian with zero fetches", async () => {
     clearLoadedCatalogsForTests();
+    localStorage.setItem(key, "ru");
+    const fetched: { lang: string; kind: string }[] = [];
+    registerI18nFetcher(async (input) => {
+      fetched.push(input);
+      return getI18nBundle(
+        input as { lang: keyof typeof languages; kind: "ui" | "errors" },
+      );
+    });
     try {
-      localStorage.setItem(key, "ru");
       expect(t("Работает")).toBe("Работает");
+      await ensureLanguageLoaded("ru");
+      expect(fetched).toEqual([]);
 
       localStorage.setItem(key, "de");
-      // Synchronous boot registration titles are already localized before the full chunk loads.
+      // Synchronous boot registration titles are already localized before the full bundle loads.
       expect(t("Проекты и разделы")).toBe("Projekte und Bereiche");
       expect(t("Требуют внимания")).toBe("Erfordert Aufmerksamkeit");
       expect(t("Скопировать @thread:ID")).toBe("@thread:ID kopieren");
       expect(t("Вставить в текущий чат")).toBe("In aktuellen Chat einfügen");
       const loaded = await ensureLanguageLoaded("de");
       expect(loaded).not.toBeNull();
+      expect(fetched).toEqual([{ lang: "de", kind: "ui" }]);
       expect(t("Работает")).toBe(catalogs.de["Работает"]);
     } finally {
+      registerI18nFetcher(null);
       registerLoadedCatalogs(catalogs);
     }
   });

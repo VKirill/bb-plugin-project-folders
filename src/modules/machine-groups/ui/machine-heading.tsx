@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Glyph, rowDecoration } from "../../../../appearance";
+import { Glyph, rowDecoration } from "../../machine-appearance/ui/glyph";
 import {
   DropdownMenu,
   DropdownMenuTrigger,

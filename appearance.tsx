@@ -51,23 +51,14 @@ export {
   rowDecoration,
 } from "./src/modules/machine-appearance";
 
+export { useFolderLook } from "./src/modules/machine-appearance/ui/glyph";
+
 type TreeFolder = {
   id: string;
   parentId: string | null;
   projectId: string;
   kind?: string;
 };
-/** Effective look of a project root or a section for rendering. */
-export function useFolderLook(folders: readonly TreeFolder[]) {
-  const { prefs, items } = usePrefs();
-  return {
-    prefs,
-    look: (projectId: string, folder: TreeFolder | null, hostId?: string) =>
-      resolveStyle({ prefs, items, folders, projectId, folder, hostId }),
-    machineLook: (hostId: string) =>
-      resolveMachineStyle({ prefs, items, hostId }),
-  };
-}
 
 const levelTitle = (level: AppearanceLevelKey) =>
   ({
