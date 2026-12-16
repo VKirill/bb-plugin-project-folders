@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.12
+
+- **Root-only chat limits & auto-collapsed subthreads**:
+  - Count only top-level (root) chats toward the per-section and per-project display limit so subthreads never push older root threads out of view — whether folded or expanded — and pushed-out roots immediately return once newly created chats attach as subthreads.
+  - Keep subthread branches folded by default when threads attach to a parent chat, persisting manually expanded branches in `project-folders:expanded-chats` (while keeping one-shot ancestor unfolding when opening a subthread directly).
+  - Show the count of top-level chats on the «Show all» button instead of counting collapsed subthreads.
+
 ## 0.17.11
 
 - **Native BB New-chat controls without duplicate header box**:
