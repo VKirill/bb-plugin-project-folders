@@ -252,6 +252,7 @@ function FolderHeading({
   onAssignProjectGroup,
   onCreate,
   onConfigure,
+  onProjectSettings,
   onMove,
   onRename,
   onRemove,
@@ -289,6 +290,8 @@ function FolderHeading({
   onAssignProjectGroup?: () => void;
   onCreate?: () => void;
   onConfigure?: () => void;
+  /** The plugin's own project settings page; keeps the sidebar tree put. */
+  onProjectSettings?: () => void;
   onMove: () => void;
   onRename: () => void;
   onRemove: () => void;
@@ -411,6 +414,12 @@ function FolderHeading({
               busy={notifications.busy}
               onSelect={notifications.onSelect}
             />
+          )}
+          {root && onProjectSettings && (
+            <DropdownMenuItem onSelect={onProjectSettings}>
+              <Icon name="Settings" />
+              {t("Настройки проекта")}
+            </DropdownMenuItem>
           )}
           {onConfigure && (
             <DropdownMenuItem onSelect={onConfigure}>
@@ -1322,6 +1331,16 @@ function Tree(props: PluginThreadListProps) {
                     subPath: `select/${f.projectId}/${
                       root ? `root:${f.hostId}` : f.id
                     }`,
+                  });
+                  props.onNavigate();
+                }
+              : undefined
+          }
+          onProjectSettings={
+            root
+              ? () => {
+                  nav.toPluginPanel("folders", {
+                    subPath: `project-settings/${f.projectId}`,
                   });
                   props.onNavigate();
                 }

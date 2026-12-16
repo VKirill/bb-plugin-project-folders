@@ -938,4 +938,17 @@ export const serverErrors = errorTexts({
     hi: "{count} सक्रिय चैट अभी भी पुराने पथ पर हैं। पहले उन्हें नए पथ पर स्थानांतरित करें या लिंक हटाने की पुष्टि करें।",
     ar: "لا تزال {count} دردشات نشطة تشير إلى المسار القديم. انقلها أولًا أو أكّد حذف الرابط.",
   },
+  srv_variable_name_invalid: {
+    ru: "Имя переменной: заглавные буквы, цифры и подчёркивания; должно начинаться с буквы или подчёркивания, не длиннее 128 символов.",
+    en: "Variable name: uppercase letters, numbers, and underscores; it must start with a letter or underscore and stay within 128 characters.",
+    es: "Nombre de variable: letras mayúsculas, números y guiones bajos; debe empezar con una letra o un guion bajo y tener como máximo 128 caracteres.",
+    fr: "Nom de variable : lettres majuscules, chiffres et underscores ; il doit commencer par une lettre ou un underscore et compter 128 caractères au maximum.",
+    de: "Variablename: Großbuchstaben, Ziffern und Unterstriche; er muss mit einem Buchstaben oder Unterstrich beginnen und darf höchstens 128 Zeichen lang sein.",
+    pt: "Nome da variável: letras maiúsculas, números e sublinhados; deve começar com uma letra ou sublinhado e ter no máximo 128 caracteres.",
+    zh: "变量名：大写字母、数字和下划线；必须以字母或下划线开头，长度不超过 128 个字符。",
+    ja: "変数名：大文字、数字、アンダースコアのみ使用できます。文字またはアンダースコアで始まり、128文字以内にしてください。",
+    ko: "변수 이름: 대문자, 숫자, 밑줄만 사용할 수 있으며 문자 또는 밑줄로 시작해야 하고 128자를 넘으면 안 됩니다.",
+    hi: "वेरिएबल नाम: अपरकेस अक्षर, अंक और अंडरस्कोर; इसे अक्षर या अंडरस्कोर से शुरू होना चाहिए और 128 वर्णों से अधिक नहीं होना चाहिए।",
+    ar: "اسم المتغير: أحرف كبيرة وأرقام وشرطات سفلية؛ يجب أن يبدأ بحرف أو شرطة سفلية وألا يتجاوز 128 حرفًا.",
+  },
 });

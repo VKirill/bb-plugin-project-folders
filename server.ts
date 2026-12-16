@@ -72,6 +72,8 @@ import {
 import { createFolderNotificationsSync } from "./src/modules/notifications";
 import { projectGroupsRpc } from "./src/modules/project-groups/contract";
 import { createProjectGroupsRepo } from "./src/modules/project-groups/server";
+import { projectSettingsRpc } from "./src/modules/project-settings/contract";
+import { projectSettingsHandlers } from "./src/modules/project-settings/server";
 import { cleanMoveRpc } from "./src/modules/clean-move/contract";
 import { createCleanMoveService } from "./src/modules/clean-move/server";
 import {
@@ -248,6 +250,7 @@ export const rpcContract = defineRpcContract({
   ...treeReadRpc,
   ...workingFolderRpc,
   ...machineExecutionRpc,
+  ...projectSettingsRpc,
   thread_move: {
     input: targetSchema.extend({ threadId: z.string().min(1) }),
     output: z.object({
@@ -2767,6 +2770,7 @@ export default async function plugin(bb: BbPluginApi) {
   const threadContextUsage = createThreadContextUsageModule(bb);
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
+    ...projectSettingsHandlers(bb, connectedHost, changed),
     ...machineExecutionHandlers(machineExecution),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
