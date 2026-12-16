@@ -1350,6 +1350,7 @@ function Tree(props: PluginThreadListProps) {
                 expanded: !!expandedSections[nodeKey],
                 sectionLimit: listSettings.sectionLimit,
                 hideInactiveDays: listSettings.hideInactiveSectionDays,
+                minVisibleSections: listSettings.minVisibleSections,
               });
               return (
                 <>
@@ -1658,6 +1659,7 @@ function Tree(props: PluginThreadListProps) {
                             sectionLimit: listSettings.sectionLimit,
                             hideInactiveDays:
                               listSettings.hideInactiveSectionDays,
+                            minVisibleSections: listSettings.minVisibleSections,
                           },
                         );
                         return (

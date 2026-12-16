@@ -628,6 +628,8 @@
   "Свернуть разделы": "Bereiche ausblenden",
   "Скрывать разделы без активности, дней": "Inaktive Bereiche ausblenden nach, Tagen",
   "Разделы без новых событий в чатах дольше этого срока прячутся под кнопку «Показать разделы». Ноль — не скрывать по сроку. Разделы с открытым, закреплённым, непрочитанным или работающим чатом остаются.": "Bereiche ohne neue Chat-Aktivität über diesen Zeitraum werden unter „Bereiche anzeigen“ eingeklappt. Null deaktiviert das Ausblenden nach Alter. Bereiche mit offenen, angepinnten, ungelesenen oder aktiven Chats bleiben sichtbar.",
+  "Минимум разделов на виду": "Mindestens sichtbare Bereiche pro Ebene",
+  "Сколько последних использованных разделов и групп оставлять видимыми на каждом уровне, даже если они неактивны. Ноль — скрывать все неактивные.": "Wie viele zuletzt genutzte Bereiche und Gruppen auf jeder Ebene sichtbar bleiben, auch wenn sie inaktiv sind. Null erlaubt das Ausblenden aller inaktiven Bereiche.",
   "Разделов на виду в проекте": "Sichtbare Bereiche pro Ebene",
   "Сколько разделов показывать на каждом уровне до кнопки «Показать разделы». Ноль — показывать все.": "Wie viele Bereiche pro Ebene vor „Bereiche anzeigen“ sichtbar sind. Null zeigt alle.",
   "Показывать переключатель вида в панели": "Ansichtsumschalter in der Seitenleiste anzeigen",

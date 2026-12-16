@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.5
+
+- Add **Minimum visible sections per level** (`minVisibleSections`, default `5`, range `0–100`) under **Chat list** settings so inactivity-based hiding (`hideInactiveSectionDays`) never folds every section, subsection, or group down to zero: when active siblings fall below the floor, the most recently active inactive items stay visible in their natural order (capped by `sectionLimit` when set; `0` restores hiding all inactive items).
+
 ## 0.17.4
 
 - Use status-colored rings around the provider icon (`.pf-provider-status-ring`) for all active chat states in **Provider and status** (`provider-status`) mode: spinning blue arc while working, solid amber ring when waiting for input, solid red ring on failure, solid green ring for unread replies, and a clean icon without a ring when idle.

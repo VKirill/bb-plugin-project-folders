@@ -200,6 +200,110 @@ describe("partitionVisibleSections", () => {
     expect(result.visible).toEqual([]);
     expect(result.hiddenCount).toBe(1);
   });
+
+  it("never hides all inactive sections when minVisibleSections is set, keeping the N most recently used in sibling order", () => {
+    const manualOrder = [
+      folder("oldest"),
+      folder("empty"),
+      folder("mid"),
+      folder("newest-stale"),
+      folder("second-stale"),
+    ];
+    const manualBindings = {
+      e1: "oldest",
+      e2: "mid",
+      e3: "newest-stale",
+      e4: "second-stale",
+    };
+    const threads = [
+      thread("t1", "e1", { updatedAt: NOW - 60 * DAY, latestAttentionAt: NOW - 60 * DAY }),
+      thread("t2", "e2", { updatedAt: NOW - 35 * DAY, latestAttentionAt: NOW - 35 * DAY }),
+      thread("t3", "e3", { updatedAt: NOW - 16 * DAY, latestAttentionAt: NOW - 16 * DAY }),
+      thread("t4", "e4", { updatedAt: NOW - 20 * DAY, latestAttentionAt: NOW - 20 * DAY }),
+    ];
+    const result = partitionVisibleSections(manualOrder, {
+      allFolders: manualOrder,
+      bindings: manualBindings,
+      threads,
+      expanded: false,
+      sectionLimit: 0,
+      hideInactiveDays: 14,
+      minVisibleSections: 3,
+      now: NOW,
+    });
+    // Picks newest-stale (16d), second-stale (20d), mid (35d), preserving manual sibling order.
+    expect(result.visible.map((f) => f.id)).toEqual([
+      "mid",
+      "newest-stale",
+      "second-stale",
+    ]);
+    expect(result.hidden.map((f) => f.id)).toEqual(["oldest", "empty"]);
+    expect(result.hiddenCount).toBe(2);
+  });
+
+  it("keeps all siblings visible without folding when total count is <= minVisibleSections", () => {
+    const small = [folder("g1"), folder("g2"), folder("g3"), folder("g4")];
+    const result = partitionVisibleSections(small, {
+      allFolders: small,
+      bindings: {},
+      threads: [],
+      expanded: false,
+      sectionLimit: 0,
+      hideInactiveDays: 7,
+      minVisibleSections: 4,
+      now: NOW,
+    });
+    expect(result.visible.map((f) => f.id)).toEqual(["g1", "g2", "g3", "g4"]);
+    expect(result.hidden).toEqual([]);
+    expect(result.hiddenCount).toBe(0);
+  });
+
+  it("tops up active sections with the most recent stale ones up to minVisibleSections and respects sectionLimit", () => {
+    const list = [folder("active"), folder("s1"), folder("s2"), folder("s3"), folder("s4")];
+    const listBindings = {
+      ea: "active",
+      e1: "s1",
+      e2: "s2",
+      e3: "s3",
+      e4: "s4",
+    };
+    const threads = [
+      thread("ta", "ea", { updatedAt: NOW - DAY, latestAttentionAt: NOW - DAY }),
+      thread("t1", "e1", { updatedAt: NOW - 50 * DAY, latestAttentionAt: NOW - 50 * DAY }),
+      thread("t2", "e2", { updatedAt: NOW - 20 * DAY, latestAttentionAt: NOW - 20 * DAY }),
+      thread("t3", "e3", { updatedAt: NOW - 25 * DAY, latestAttentionAt: NOW - 25 * DAY }),
+      thread("t4", "e4", { updatedAt: NOW - 40 * DAY, latestAttentionAt: NOW - 40 * DAY }),
+    ];
+
+    const toppedUp = partitionVisibleSections(list, {
+      allFolders: list,
+      bindings: listBindings,
+      threads,
+      expanded: false,
+      sectionLimit: 0,
+      hideInactiveDays: 14,
+      minVisibleSections: 3,
+      now: NOW,
+    });
+    expect(toppedUp.visible.map((f) => f.id)).toEqual(["active", "s2", "s3"]);
+    expect(toppedUp.hidden.map((f) => f.id)).toEqual(["s1", "s4"]);
+    expect(toppedUp.hiddenCount).toBe(2);
+
+    // When sectionLimit is tighter than minVisibleSections, sectionLimit wins.
+    const capped = partitionVisibleSections(list, {
+      allFolders: list,
+      bindings: listBindings,
+      threads,
+      expanded: false,
+      sectionLimit: 2,
+      hideInactiveDays: 14,
+      minVisibleSections: 4,
+      now: NOW,
+    });
+    expect(capped.visible.map((f) => f.id)).toEqual(["active", "s2"]);
+    expect(capped.hidden.map((f) => f.id)).toEqual(["s1", "s3", "s4"]);
+    expect(capped.hiddenCount).toBe(3);
+  });
 });
 
 describe("filterVisibleRecentThreads", () => {

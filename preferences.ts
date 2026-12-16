@@ -122,6 +122,8 @@ export const prefsSchema = z.object({
     sectionLimit: z.number().int().min(0).max(100).default(0),
     /** Fold sections with no chat activity for more than N days (0 = off). */
     hideInactiveSectionDays: z.number().int().min(0).max(365).default(0),
+    /** Minimum recent sections/groups kept visible per level when hiding by inactivity (0 = allow hiding all). */
+    minVisibleSections: z.number().int().min(0).max(100).default(5),
     boldUnread: z.boolean(),
     threadDisplay: z.enum(["classic", "provider-status", "provider-status-icon"]),
     showRowMetadata: z.boolean().default(true),
@@ -175,6 +177,7 @@ export const defaultPrefs: Prefs = {
     hideIdleHours: 48,
     sectionLimit: 0,
     hideInactiveSectionDays: 0,
+    minVisibleSections: 5,
     boldUnread: true,
     threadDisplay: "classic",
     showRowMetadata: true,

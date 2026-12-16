@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.17.4",
+  "version": "0.17.5",
   "type": "module",
   "engines": {
     "bb": ">=0.51.0",
