@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.8
+
+- **Eliminate hub event-loop freeze in `list` RPC on large workspaces**:
+  - Replace O(N×M) per-environment and per-folder SQLite table scans in `computeBindings` and `buildPayload` with a single-pass in-memory index (2 SQLite queries total instead of 10,000+ on 5,000+ environments).
+  - Avoid invalidating the warm `list` RAM cache during routine background chat exports and ignored non-exportable chat sweeps unless a visible export error is actually added or cleared.
+
 ## 0.17.7
 
 - **Drastically faster startup & mobile sidebar load** using native BB APIs only:

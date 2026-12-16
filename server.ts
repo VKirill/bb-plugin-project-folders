@@ -2575,12 +2575,17 @@ export default async function plugin(bb: BbPluginApi) {
       "README.md",
       "# Chat history export\n\nthread.json contains chat metadata. history/index.json indexes the full history (newest pages first). When archived or deleted, <threadId>.bb-thread holds BB's native export archive (restore with `bb thread import`).\nBB remains the canonical chat store; this is an automatically updated copy.\n",
     );
+    const hadExportError = Boolean(
+      db
+        .prepare("SELECT 1 FROM exports WHERE threadId=? AND error IS NOT NULL")
+        .get(threadId),
+    );
     db.prepare("INSERT OR REPLACE INTO exports VALUES (?,?,NULL,?)").run(
       threadId,
       dir,
       Date.now(),
     );
-    treeListCache?.markLocalDirty();
+    if (hadExportError) treeListCache?.markLocalDirty();
     exportedHeads.delete(cacheKey);
     exportedHeads.set(cacheKey, { digest, snapshot });
     if (exportedHeads.size > 256)
@@ -2625,15 +2630,24 @@ export default async function plugin(bb: BbPluginApi) {
         const message = String(e);
         // Deleted chats, unstarted chats without a workspace, and chats outside
         // the section tree cannot export — drop stale errors instead of surfacing them.
-        if (IGNORED_EXPORT_ERROR.test(message))
+        if (IGNORED_EXPORT_ERROR.test(message)) {
+          const hadExportError = Boolean(
+            db
+              .prepare(
+                "SELECT 1 FROM exports WHERE threadId=? AND error IS NOT NULL",
+              )
+              .get(threadId),
+          );
           db.prepare("DELETE FROM exports WHERE threadId=?").run(threadId);
-        else
+          if (hadExportError) treeListCache?.markLocalDirty();
+        } else {
           db.prepare("INSERT OR REPLACE INTO exports VALUES (?,NULL,?,?)").run(
             threadId,
             message,
             Date.now(),
           );
-        treeListCache?.markLocalDirty();
+          treeListCache?.markLocalDirty();
+        }
         throw e;
       })
       .finally(() => syncing.delete(threadId));
@@ -2820,23 +2834,123 @@ export default async function plugin(bb: BbPluginApi) {
     runSectionSync: ({ projectRoots, bindings }) =>
       bbSectionSync.sync({ projectRoots, bindings }),
     computeBindings: (all, projectRoots) => {
+      // Load folders and folder_paths ONCE per pass instead of issuing O(N)
+      // SQLite table scans per environment (5,000+ environments on large hubs).
+      const allFolders = folders();
+      const allPathRows = pathRows();
+      const folderById = new Map<string, Folder>(
+        allFolders.map((f) => [f.id, f]),
+      );
+      const pathsByFolder = new Map<
+        string,
+        { hostId: string; path: string }[]
+      >();
+      for (const r of allPathRows) {
+        let arr = pathsByFolder.get(r.folderId);
+        if (!arr) {
+          arr = [];
+          pathsByFolder.set(r.folderId, arr);
+        }
+        arr.push({ hostId: r.hostId, path: r.path });
+      }
+      const byHostPath = new Map<string, Folder[]>();
+      const addHostPath = (key: string, f: Folder) => {
+        let arr = byHostPath.get(key);
+        if (!arr) {
+          arr = [];
+          byHostPath.set(key, arr);
+        }
+        arr.push(f);
+      };
+      for (const f of allFolders) {
+        if (isGroup(f)) continue;
+        const primaryKey = `${f.hostId}\0${f.path}`;
+        const seenKeys = new Set<string>([primaryKey]);
+        addHostPath(primaryKey, f);
+        const extra = pathsByFolder.get(f.id);
+        if (extra) {
+          for (const r of extra) {
+            const k = `${r.hostId}\0${r.path}`;
+            if (!seenKeys.has(k)) {
+              seenKeys.add(k);
+              addHostPath(k, f);
+            }
+          }
+        }
+      }
+      const isAncestor = (ancestorId: string, node: Folder) => {
+        const visited = new Set<string>();
+        let cur: Folder | undefined = node;
+        while (cur?.parentId && !visited.has(cur.id)) {
+          visited.add(cur.id);
+          cur = folderById.get(cur.parentId);
+          if (cur?.id === ancestorId) return true;
+        }
+        return false;
+      };
+      const matchSection = (matches: Folder[]): Folder | null => {
+        if (matches.length <= 1) return matches[0] ?? null;
+        return (
+          matches.find((candidate) =>
+            matches.every(
+              (other) =>
+                other.id === candidate.id || isAncestor(candidate.id, other),
+            ),
+          ) ?? null
+        );
+      };
+      const lookupFoldersAt = (
+        hostId: string,
+        workspace: string,
+        projectId: string,
+      ): Folder[] => {
+        const p = canonicalPath(hostId, workspace);
+        const list = byHostPath.get(`${hostId}\0${p}`);
+        if (!list) return [];
+        return list.filter((f) => f.projectId === projectId);
+      };
+      const rootsByProjectHost = new Map<string, Set<string>>();
+      for (const r of projectRoots) {
+        const key = `${r.projectId}\0${r.hostId}`;
+        let set = rootsByProjectHost.get(key);
+        if (!set) {
+          set = new Set<string>();
+          rootsByProjectHost.set(key, set);
+        }
+        set.add(r.path);
+      }
+
       const bindings: Record<string, string> = {};
       const worktreesToRead: { hostId: string; path: string }[] = [];
       for (const e of all) {
-        const workspace = canonicalPath(e.hostId, e.path ?? "");
-        const ownRoots = projectRoots.filter(
-          (r) => r.projectId === e.projectId && r.hostId === e.hostId,
-        );
-        const bound = sectionForEnvironment(
-          e.hostId,
-          e.path ?? "",
-          e.projectId,
-          ownRoots.map((r) => r.path),
-          e.additionalPaths ?? undefined,
-        );
+        const envPath = e.path ?? "";
+        const workspace = canonicalPath(e.hostId, envPath);
+        const rootSet = rootsByProjectHost.get(`${e.projectId}\0${e.hostId}`);
+        const atRoot = rootSet ? rootSet.has(workspace) : false;
+        let bound: Folder | null = atRoot
+          ? null
+          : matchSection(lookupFoldersAt(e.hostId, envPath, e.projectId));
+        if (!bound && e.additionalPaths?.length) {
+          for (const replaced of replacedAdditionalPaths(e.additionalPaths)) {
+            if (rootSet?.has(canonicalPath(e.hostId, replaced))) continue;
+            const fromAdditional = matchSection(
+              lookupFoldersAt(e.hostId, replaced, e.projectId),
+            );
+            if (fromAdditional) {
+              bound = fromAdditional;
+              break;
+            }
+          }
+        }
+        if (!bound && !atRoot) {
+          const main = worktreeMains.get(worktreeCacheKey(e.hostId, envPath))?.main;
+          if (main && !rootSet?.has(canonicalPath(e.hostId, main))) {
+            bound = matchSection(lookupFoldersAt(e.hostId, main, e.projectId));
+          }
+        }
         if (bound) bindings[e.id] = bound.id;
         else if (
-          !ownRoots.some((r) => r.path === workspace) &&
+          !atRoot &&
           e.isWorktree &&
           e.path &&
           e.lifecycle?.phase !== "destroyed"
@@ -2864,12 +2978,32 @@ export default async function plugin(bb: BbPluginApi) {
     },
     buildPayload: ({ projectRoots, machines, bindings, worktreesToRead }) => {
       const fs = folders();
+      const pathsByFolder = new Map<
+        string,
+        { hostId: string; path: string }[]
+      >();
+      for (const r of pathRows()) {
+        let arr = pathsByFolder.get(r.folderId);
+        if (!arr) {
+          arr = [];
+          pathsByFolder.set(r.folderId, arr);
+        }
+        arr.push({ hostId: r.hostId, path: r.path });
+      }
+      const attachPaths = (f: Folder): Folder => {
+        if (isGroup(f)) return { ...f, paths: [] };
+        const extra = pathsByFolder.get(f.id);
+        return {
+          ...f,
+          paths: extra?.length ? extra : [{ hostId: f.hostId, path: f.path }],
+        };
+      };
       const places: Record<string, string> = {};
       for (const row of db
         .prepare("SELECT threadId, folderId FROM thread_places")
         .all() as { threadId: string; folderId: string | null }[])
         places[row.threadId] = row.folderId ?? "";
-      const listedFolders = fs.map((f) => repoHosting.decorate(withPaths(f)));
+      const listedFolders = fs.map((f) => repoHosting.decorate(attachPaths(f)));
       const listedRoots = projectRoots.map(repoHosting.decorate);
       const connected = new Set(
         machines.filter((h) => h.status === "connected").map((h) => h.id),
