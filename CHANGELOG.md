@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.10
+
+- **Compact, thumb-friendly mobile `…` drawer menu**:
+  - Collapse nested submenus (`Sorting`, `Notifications`) on mobile viewports into single-row drill-down entries (`›`) with a `‹ Back` step instead of dumping 11+ options inline.
+  - Pair quick creation and `@section:ID` / `@project:ID` actions into compact 2-column tiles, add a clear folder header, and pin **New chat** as a prominent primary button at the bottom of the drawer right under the thumb.
+- **Clear New-chat destination & zero chip collision for sections and groups**:
+  - Prevent `ComposerProjectChip`, `SectionComposerAction`, and `ComposerSectionBanner` from hijacking the plugin's own New-chat composer (`.pf-native-compose`), fixing the duplicate blank button and wrong project-root checkmark (`BB-service ✓`) when starting a chat in a section or group (such as `PR` inside `project-folders`).
+  - Add a visible destination bar above the composer showing the full `Project / Section / Group` path (clickable to switch with the real `✓` checkmark on the selected group/section) plus the working machine and folder path.
+  - Also show the picked section immediately in `ComposerSectionBanner` on BB's global New-thread screen.
+
 ## 0.17.9
 
 - **BB 0.52 Plugin Guide alignment & second wave of startup/mobile speedups**:

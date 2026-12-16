@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   experimental_useRpcQuery,
   useComposer,
@@ -19,10 +25,12 @@ import {
   composerEnvironmentId,
   currentPick,
   environmentLabel,
+  placeLabel,
   recallPick,
   rememberPick,
   sectionOptions,
   SECTION_ENVIRONMENT_ID,
+  subscribePick,
   type SectionTree,
 } from "./section-tree";
 import { direction, t, useLanguage } from "./i18n";
@@ -144,13 +152,20 @@ export function SectionEnvironmentInputs({
  */
 export function ComposerSectionBanner() {
   useLanguage();
+  const marker = useRef<HTMLSpanElement>(null);
+  const [insideNativeCompose, setInsideNativeCompose] = useState(false);
   const composer = useComposer();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
+  const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
+  useEffect(() => {
+    setInsideNativeCompose(Boolean(marker.current?.closest(".pf-native-compose")));
+  }, []);
   const listQuery = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "list",
     input: null,
+    enabled: !insideNativeCompose,
   });
   const tree = useMemo(
     () =>
@@ -175,6 +190,7 @@ export function ComposerSectionBanner() {
   // In BB 0.52 `composer.selection` updates reactively; only fall back to
   // sessionStorage polling on older hosts where selection is unavailable.
   useEffect(() => {
+    if (insideNativeCompose) return;
     const read = () =>
       setFallbackEnvId(composerEnvironmentId(projectId, sessionStorage));
     read();
@@ -183,15 +199,36 @@ export function ComposerSectionBanner() {
     }
     const timer = setInterval(read, 1000);
     return () => clearInterval(timer);
-  }, [projectId, composer.selection]);
+  }, [insideNativeCompose, projectId, composer.selection]);
   const environmentId = reactiveEnvId ?? fallbackEnvId;
-  const found =
+  const fromEnv =
     tree && environmentId ? environmentLabel(tree, environmentId) : null;
-  if (!found) return null;
+  const fromPick = useMemo(() => {
+    if (!tree || !pick || (projectId && pick.projectId !== projectId))
+      return null;
+    const folder = tree.folders.find((f) => f.id === pick.folderId);
+    if (!folder) return null;
+    const root = tree.roots.find((r) => r.projectId === folder.projectId);
+    const label = placeLabel(tree, {
+      folder,
+      depth: 1,
+      projectId: folder.projectId,
+      projectName: root?.name ?? "",
+      kind: folder.kind === "group" ? "group" : "section",
+    });
+    return { label, path: folder.path };
+  }, [tree, pick, projectId]);
+  const found = fromEnv ?? fromPick;
+  if (insideNativeCompose || !found) {
+    return <span ref={marker} hidden aria-hidden="true" />;
+  }
   return (
-    <p className="pf pf-composer-section" dir={direction()} title={found.path}>
-      <span>{t("Чат начнётся в разделе:")}</span> {found.label}
-    </p>
+    <>
+      <span ref={marker} hidden aria-hidden="true" />
+      <p className="pf pf-composer-section" dir={direction()} title={found.path}>
+        <span>{t("Чат начнётся в разделе:")}</span> {found.label}
+      </p>
+    </>
   );
 }
 
@@ -207,6 +244,11 @@ export function ComposerSectionBanner() {
  */
 export function SectionComposerAction() {
   useLanguage();
+  const marker = useRef<HTMLSpanElement>(null);
+  const [insideNativeCompose, setInsideNativeCompose] = useState(false);
+  useEffect(() => {
+    setInsideNativeCompose(Boolean(marker.current?.closest(".pf-native-compose")));
+  }, []);
   // With the tree inside BB's project chip this action would offer the same
   // choice a second time and crowd the action row into BB's overflow menu.
   const chipTaken = useChipTaken();
@@ -218,7 +260,7 @@ export function SectionComposerAction() {
     contract: treeReadRpc,
     method: "list",
     input: null,
-    enabled: !chipTaken,
+    enabled: !chipTaken && !insideNativeCompose,
   });
   const tree: SectionTree | null = useMemo(
     () =>
@@ -332,22 +374,29 @@ export function SectionComposerAction() {
       setBusy(false);
     }
   };
-  if (chipTaken) return null;
+  if (chipTaken || insideNativeCompose) {
+    return <span ref={marker} hidden aria-hidden="true" />;
+  }
   if (unavailable)
     return (
-      <button
-        type="button"
-        className="pf-composer-pick"
-        disabled
-        title={unavailable}
-        aria-label={t("Раздел проекта")}
-      >
-        <Icon name="Folder" />
-        <span className="min-w-0 truncate">{t("Раздел")}</span>
-      </button>
+      <>
+        <span ref={marker} hidden aria-hidden="true" />
+        <button
+          type="button"
+          className="pf-composer-pick"
+          disabled
+          title={unavailable}
+          aria-label={t("Раздел проекта")}
+        >
+          <Icon name="Folder" />
+          <span className="min-w-0 truncate">{t("Раздел")}</span>
+        </button>
+      </>
     );
   return (
-    <DropdownMenu>
+    <>
+      <span ref={marker} hidden aria-hidden="true" />
+      <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -382,5 +431,6 @@ export function SectionComposerAction() {
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+    </>
   );
 }

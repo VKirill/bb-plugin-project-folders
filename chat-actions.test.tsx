@@ -740,7 +740,8 @@ it("opens the folder ellipsis on a phone-width viewport without crashing", async
     await view.findByRole("menuitem", { name: /New section/ }),
   ).toBeTruthy();
   expect(view.getByText("Sorting")).toBeTruthy();
-  expect(view.getByText("Chat sorting")).toBeTruthy();
+  fireEvent.click(view.getByText("Sorting"));
+  expect(await view.findByText("Chat sorting")).toBeTruthy();
   expect(view.getByText("Section sorting")).toBeTruthy();
   expect(
     view.getByRole("menuitemradio", { name: /Recent activity/ }),

@@ -415,51 +415,124 @@ function FolderHeading({
             <Icon name="MoreHorizontal" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          mobileTitle={folder.name}
+          className={compact ? "pf-mobile-folder-menu" : undefined}
+        >
           {compact && (
-            <DropdownMenuItem onSelect={onNewChat}>
-              <Icon name="MessageCirclePlus" />
-              {t("Новый чат")}
-            </DropdownMenuItem>
+            <div className="pf-mobile-menu-header">
+              <Glyph {...look} />
+              <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+              {device && <span className="pf-host-badge">{device}</span>}
+            </div>
           )}
-          {onMarkAllRead && (
+          {compact ? (
+            <>
+              <div className="pf-mobile-action-grid">
+                {root && (
+                    <DropdownMenuItem
+                      className="pf-mobile-tile"
+                      onSelect={onNewProject}
+                    >
+                      <Icon name="FolderPlus" />
+                      <span className="truncate">{t("Новый проект")}</span>
+                    </DropdownMenuItem>
+                  )}
+                  {onCreate && (
+                    <DropdownMenuItem
+                      className="pf-mobile-tile"
+                      onSelect={onCreate}
+                    >
+                      <Icon name="SectionAdd" />
+                      <span className="truncate">{t("Новый раздел")}</span>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    className="pf-mobile-tile"
+                    onSelect={onNewGroup}
+                  >
+                    <Icon name="Layers" />
+                    <span className="truncate">{t("Новая группа")}</span>
+                  </DropdownMenuItem>
+                </div>
+              {(onCopyRef || onInsertRef) && (
+                <div className="pf-mobile-action-grid">
+                  {onCopyRef && (
+                    <DropdownMenuItem
+                      className="pf-mobile-tile"
+                      onSelect={onCopyRef}
+                    >
+                      <Icon name="Copy" />
+                      <span className="truncate">
+                        {root
+                          ? t("Скопировать @project:ID")
+                          : t("Скопировать @section:ID")}
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                  {onInsertRef && (
+                    <DropdownMenuItem
+                      className="pf-mobile-tile"
+                      onSelect={onInsertRef}
+                    >
+                      <Icon name="MessageSquarePlus" />
+                      <span className="truncate">
+                        {t("Вставить в текущий чат")}
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {onMarkAllRead && (
+                <DropdownMenuItem onSelect={onMarkAllRead}>
+                  <Icon name="Check" />
+                  {t("Прочитать всё")}
+                </DropdownMenuItem>
+              )}
+              {root && (
+                <DropdownMenuItem onSelect={onNewProject}>
+                  <Icon name="FolderPlus" />
+                  {t("Новый проект")}
+                </DropdownMenuItem>
+              )}
+              {onCreate && (
+                <DropdownMenuItem onSelect={onCreate}>
+                  <Icon name="SectionAdd" />
+                  {t("Новый раздел")}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={onNewGroup}>
+                <Icon name="Layers" />
+                {t("Новая группа")}
+              </DropdownMenuItem>
+              {(onCopyRef || onInsertRef) && <DropdownMenuSeparator />}
+              {onCopyRef && (
+                <DropdownMenuItem onSelect={onCopyRef}>
+                  <Icon name="Copy" />
+                  {root
+                    ? t("Скопировать @project:ID")
+                    : t("Скопировать @section:ID")}
+                </DropdownMenuItem>
+              )}
+              {onInsertRef && (
+                <DropdownMenuItem onSelect={onInsertRef}>
+                  <Icon name="MessageSquarePlus" />
+                  {t("Вставить в текущий чат")}
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
+          <DropdownMenuSeparator />
+          {compact && onMarkAllRead && (
             <DropdownMenuItem onSelect={onMarkAllRead}>
               <Icon name="Check" />
               {t("Прочитать всё")}
             </DropdownMenuItem>
           )}
-          {root && (
-            <DropdownMenuItem onSelect={onNewProject}>
-              <Icon name="FolderPlus" />
-              {t("Новый проект")}
-            </DropdownMenuItem>
-          )}
-          {onCreate && (
-            <DropdownMenuItem onSelect={onCreate}>
-              <Icon name="SectionAdd" />
-              {t("Новый раздел")}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onSelect={onNewGroup}>
-            <Icon name="Layers" />
-            {t("Новая группа")}
-          </DropdownMenuItem>
-          {(onCopyRef || onInsertRef) && <DropdownMenuSeparator />}
-          {onCopyRef && (
-            <DropdownMenuItem onSelect={onCopyRef}>
-              <Icon name="Copy" />
-              {root
-                ? t("Скопировать @project:ID")
-                : t("Скопировать @section:ID")}
-            </DropdownMenuItem>
-          )}
-          {onInsertRef && (
-            <DropdownMenuItem onSelect={onInsertRef}>
-              <Icon name="MessageSquarePlus" />
-              {t("Вставить в текущий чат")}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onRename}>
             <Icon name="Edit" />
             {t("Переименовать")}
@@ -524,6 +597,17 @@ function FolderHeading({
                 {t("Удалить")}
               </DropdownMenuItem>
             ))}
+          {compact && (
+            <div className="pf-mobile-primary-wrap">
+              <DropdownMenuItem
+                className="pf-mobile-primary-cta"
+                onSelect={onNewChat}
+              >
+                <Icon name="MessageCirclePlus" />
+                <span>{t("Новый чат")}</span>
+              </DropdownMenuItem>
+            </div>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

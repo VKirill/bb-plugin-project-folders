@@ -558,9 +558,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       ? data.folders.find((x) => x.id === ancestor!.parentId)
       : undefined;
   }
-  const projectName = data.roots.find(
-    (r) => r.projectId === projectId && r.hostId === f?.hostId,
-  )?.name;
+  const projectName =
+    data.roots.find((r) => r.projectId === projectId && r.hostId === f?.hostId)
+      ?.name ?? data.roots.find((r) => r.projectId === projectId)?.name;
   if (!rootSelected && projectName) selectedNames.unshift(projectName);
   const levelOf = (f: Folder) => sectionLevel(data.folders, f);
   const scopeOf = (root: boolean, f: Folder) =>
@@ -2007,6 +2007,47 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   if (action === "chat")
     return f ? (
       <div className="pf-native-compose" ref={composeRef}>
+        <div
+          className="pf pf-compose-target"
+          data-testid="pf-compose-target"
+          dir={direction()}
+        >
+          <div className="pf-compose-target-row">
+            <span className="pf-compose-target-label">
+              {t("Чат начнётся в разделе:")}
+            </span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="pf-compose-target-trigger"
+                  aria-label={t("Проекты и разделы")}
+                  title={selectedNames.join(" / ")}
+                >
+                  <Icon name={isGroupFolder(f) ? "Layers" : "Folder"} />
+                  <span className="min-w-0 truncate">
+                    {selectedNames.join(" / ")}
+                  </span>
+                  <Icon name="ChevronDown" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                collisionPadding={8}
+                mobileTitle={t("Проекты и разделы")}
+                className="max-h-80 overflow-auto min-w-64 max-w-[min(90vw,26rem)]"
+              >
+                {visibleRoots.map((r) => sectionMenu(r))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {(runIn ?? f).path && (
+            <div className="pf-compose-target-path" title={(runIn ?? f).path}>
+              {launchHost ? `${machineName(launchHost)} · ` : ""}
+              {(runIn ?? f).path}
+            </div>
+          )}
+        </div>
         {projectSlot &&
           createPortal(
             <DropdownMenu>
@@ -2019,7 +2060,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   aria-label={t("Проекты и разделы")}
                   title={selectedNames.join(" / ")}
                 >
-                  <Icon name="Folder" />
+                  <Icon name={isGroupFolder(f) ? "Layers" : "Folder"} />
                   <span className="min-w-0 truncate">
                     {selectedNames.join(" / ")}
                   </span>
@@ -2031,6 +2072,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
               <DropdownMenuContent
                 align="start"
                 collisionPadding={8}
+                mobileTitle={t("Проекты и разделы")}
                 className="max-h-80 overflow-auto min-w-64 max-w-[min(90vw,26rem)]"
               >
                 {visibleRoots.map((r) => sectionMenu(r))}

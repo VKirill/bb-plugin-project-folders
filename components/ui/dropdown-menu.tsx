@@ -1,6 +1,8 @@
 import * as React from "react";
+import { createPortal } from "react-dom";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 
+import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { usePortalScopeProps } from "../../lib/portal-scope";
 import { COARSE_POINTER_CHECK_SLOT_CLASS } from "./coarse-pointer-sizing.js";
@@ -39,6 +41,21 @@ const ResponsiveMenuContext =
     open: false,
     onOpenChange: () => {},
   });
+
+const MobileSubmenuContext = React.createContext<{
+  activeSubId: string | null;
+  setActiveSubId: (id: string | null) => void;
+  subHost: HTMLDivElement | null;
+}>({
+  activeSubId: null,
+  setActiveSubId: () => {},
+  subHost: null,
+});
+
+const MobileSubItemContext = React.createContext<{
+  subId: string;
+  labelRef: React.MutableRefObject<React.ReactNode>;
+} | null>(null);
 
 function useResponsiveMenu() {
   return React.useContext(ResponsiveMenuContext);
@@ -138,6 +155,12 @@ const DropdownMenuContent = React.forwardRef<
   ) => {
     const { isCompactViewport, open, onOpenChange } = useResponsiveMenu();
     const scopeProps = usePortalScopeProps();
+    const [activeSubId, setActiveSubId] = React.useState<string | null>(null);
+    const [subHost, setSubHost] = React.useState<HTMLDivElement | null>(null);
+
+    React.useEffect(() => {
+      if (!open) setActiveSubId(null);
+    }, [open]);
 
     if (isCompactViewport) {
       const { style, ...domProps } = stripRadixContentProps(props);
@@ -147,17 +170,33 @@ const DropdownMenuContent = React.forwardRef<
           onOpenChange={onOpenChange}
           srLabel={mobileTitle ?? "Menu"}
         >
-          <div
-            ref={ref}
-            className={cn(
-              "flex flex-col gap-0.5 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-              className,
-            )}
-            {...domProps}
-            style={{ ...style, ...COMPACT_SHEET_CONTENT_STYLE }}
+          <MobileSubmenuContext.Provider
+            value={{ activeSubId, setActiveSubId, subHost }}
           >
-            {children}
-          </div>
+            <div
+              ref={ref}
+              className={cn(
+                "flex flex-col gap-0.5 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+                className,
+              )}
+              {...domProps}
+              style={{ ...style, ...COMPACT_SHEET_CONTENT_STYLE }}
+            >
+              <div
+                className={
+                  activeSubId ? "hidden" : "flex flex-col gap-0.5"
+                }
+              >
+                {children}
+              </div>
+              <div
+                ref={setSubHost}
+                className={
+                  activeSubId ? "flex flex-col gap-0.5" : "hidden"
+                }
+              />
+            </div>
+          </MobileSubmenuContext.Provider>
         </ResponsiveDrawerShell>
       );
     }
@@ -607,12 +646,15 @@ function DropdownMenuSub({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
   const { isCompactViewport } = useResponsiveMenu();
+  const subId = React.useId();
+  const labelRef = React.useRef<React.ReactNode>(null);
+  const subCtx = React.useMemo(() => ({ subId, labelRef }), [subId]);
 
   if (isCompactViewport) {
     return (
-      <div role="group" className="flex flex-col">
+      <MobileSubItemContext.Provider value={subCtx}>
         {children}
-      </div>
+      </MobileSubItemContext.Provider>
     );
   }
 
@@ -632,6 +674,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
       className,
       inset,
       children,
+      disabled,
       onPointerEnter: callerPointerEnter,
       onKeyDown: callerKeyDown,
       ...props
@@ -639,29 +682,45 @@ const DropdownMenuSubTrigger = React.forwardRef<
     ref,
   ) => {
     const { isCompactViewport } = useResponsiveMenu();
+    const { activeSubId, setActiveSubId } = React.useContext(MobileSubmenuContext);
+    const subItem = React.useContext(MobileSubItemContext);
     const { hoverProps } = useMenuItemHover({
       onPointerEnter: callerPointerEnter,
       onKeyDown: callerKeyDown,
     });
 
-    if (isCompactViewport) {
+    if (isCompactViewport && subItem) {
+      subItem.labelRef.current = children;
       return (
-        <div
-          ref={ref as React.RefCallback<HTMLDivElement> | null}
+        <button
+          ref={ref as React.RefCallback<HTMLButtonElement> | null}
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={activeSubId === subItem.subId}
+          disabled={disabled}
+          aria-disabled={disabled || undefined}
+          data-disabled={disabled ? "" : undefined}
           className={cn(
-            "flex items-center gap-2 px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_[data-icon-root]]:size-4 [&_[data-icon-root]]:shrink-0",
+            "relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-2 text-left text-xs outline-none transition-colors focus:bg-state-hover focus:text-foreground active:bg-state-active active:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_[data-icon-root]]:size-4 [&_[data-icon-root]]:shrink-0",
             inset && "pl-8",
             className,
           )}
+          onClick={() => {
+            if (disabled) return;
+            setActiveSubId(subItem.subId);
+          }}
         >
           {children}
-        </div>
+          <Icon name="ChevronRight" className="ml-auto opacity-60" />
+        </button>
       );
     }
 
     return (
       <DropdownMenuPrimitive.SubTrigger
         ref={ref}
+        disabled={disabled}
         className={cn(
           "flex cursor-default gap-2 select-none items-center rounded-sm px-2 py-[0.3125rem] text-xs outline-none focus:bg-state-hover focus:text-foreground data-[state=open]:bg-state-active data-[state=open]:text-foreground [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 [&_[data-icon-root]]:pointer-events-none [&_[data-icon-root]]:size-4 [&_[data-icon-root]]:shrink-0",
           LIST_HOVER_TRANSITION,
@@ -686,19 +745,38 @@ const DropdownMenuSubContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
 >(({ className, children, ...props }, ref) => {
   const { isCompactViewport } = useResponsiveMenu();
+  const { activeSubId, setActiveSubId, subHost } =
+    React.useContext(MobileSubmenuContext);
+  const subItem = React.useContext(MobileSubItemContext);
   const scopeProps = usePortalScopeProps();
 
   if (isCompactViewport) {
+    if (!subItem || activeSubId !== subItem.subId || !subHost) return null;
     const { style, ...domProps } = stripRadixContentProps(props);
-    return (
+    return createPortal(
       <div
         ref={ref as React.RefCallback<HTMLDivElement> | null}
         className={cn("flex flex-col gap-0.5", className)}
         {...domProps}
         style={style}
       >
+        <button
+          type="button"
+          className="pf-mobile-sub-back flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-xs font-medium text-muted-foreground transition-colors active:bg-state-active active:text-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&_[data-icon-root]]:size-4 [&_[data-icon-root]]:shrink-0"
+          onClick={() => setActiveSubId(null)}
+        >
+          <Icon name="ChevronLeft" />
+          <span>{t("Назад")}</span>
+          {subItem.labelRef.current && (
+            <span className="pf-mobile-sub-title ml-auto flex items-center gap-1.5 truncate text-foreground">
+              {subItem.labelRef.current}
+            </span>
+          )}
+        </button>
+        <hr className="-mx-1 my-1 h-px border-0 bg-muted" />
         {children}
-      </div>
+      </div>,
+      subHost,
     );
   }
 

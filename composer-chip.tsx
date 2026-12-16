@@ -193,6 +193,9 @@ export function ComposerProjectChip() {
     let loggedMissing = false;
     const takeover = chipTakeover(
       () => {
+        // The plugin's own chat page (.pf-native-compose) already owns the
+        // project/section/group chip and destination bar; never fight over it.
+        if (anchor.closest(".pf-native-compose")) return null;
         const owner = controlOwner(anchor);
         const found = owner ? takeableProjectControl(owner) : null;
         if (!found && !loggedMissing) {
