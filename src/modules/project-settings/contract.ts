@@ -73,24 +73,7 @@ export const projectSettingsRpc = defineRpcContract({
     }),
     output: z.object({ ok: z.literal(true) }),
   },
-  project_settings_source_add: {
-    input: z.object({
-      projectId: z.string().min(1),
-      hostId: z.string().min(1),
-      path: z.string().min(1),
-    }),
-    output: z.object({ ok: z.literal(true) }),
-  },
-  project_settings_source_update: {
-    input: z.object({
-      projectId: z.string().min(1),
-      sourceId: z.string().min(1),
-      path: z.string().min(1).optional(),
-      isDefault: z.literal(true).optional(),
-    }),
-    output: z.object({ ok: z.literal(true) }),
-  },
-  project_settings_source_remove: {
+  project_settings_source_set_default: {
     input: z.object({
       projectId: z.string().min(1),
       sourceId: z.string().min(1),
@@ -103,6 +86,7 @@ export const projectSettingsRpc = defineRpcContract({
       name: z.string().min(1).max(128),
       value: z.string().max(65536),
       note: z.string().max(1024).nullable(),
+      operation: z.enum(["add", "replace"]),
     }),
     output: z.object({ ok: z.literal(true) }),
   },

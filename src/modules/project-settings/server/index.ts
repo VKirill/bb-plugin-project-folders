@@ -1,7 +1,6 @@
 import type { BbPluginApi, PluginRpcHandlers } from "@get-bb/plugin-sdk";
-import type { rpcContract } from "../../../../server";
-import { isAbsoluteRemote } from "../../../../remote-path";
 import { userError } from "../../../../user-error";
+import { displayGitRemote } from "../models/display-git-remote";
 import {
   VARIABLE_NAME_PATTERN,
   projectSettingsRpc,
@@ -11,40 +10,17 @@ import {
 export { projectSettingsRpc };
 export type { ProjectSettings };
 
-/** The plugin's copy workflows; folder edits go through them so the guards
- *  (moves, ownership, sections, chat environments) stay in one place. */
-type CopyWorkflows = Pick<
-  PluginRpcHandlers<typeof rpcContract>,
-  "copy_add" | "copy_edit" | "copy_remove"
->;
-
 const isMissingProject = (e: unknown) =>
   /not.?found|does not exist/i.test(String(e));
 
 /**
- * Strips embedded credentials (user[:pass]@) from a Git remote URL so the
- * settings page never renders or returns a secret token.
- */
-export function redactGitRemote(url: string | null): string | null {
-  if (url === null) return null;
-  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*@)/i.exec(url);
-  if (!m) return url;
-  return m[1] + url.slice(m[1].length + m[2].length);
-}
-
-/**
  * The project settings page's server side: reads and edits that go straight
- * to BB's own project APIs, with the same validation the create flow uses.
+ * to BB's project APIs. Folder add/edit/remove stay on the plugin's copy RPCs.
  */
 export function projectSettingsHandlers(
   bb: BbPluginApi,
   changed: () => void,
-  copyWorkflows: () => CopyWorkflows,
 ): PluginRpcHandlers<typeof projectSettingsRpc> {
-  const requireAbsolutePath = (path: string) => {
-    if (!isAbsoluteRemote(path) || /[\x00-\x1f]/.test(path))
-      throw userError("srv_path_not_absolute");
-  };
   const requireVariableName = (name: string) => {
     if (!VARIABLE_NAME_PATTERN.test(name) || name.length > 128)
       throw userError("srv_variable_name_invalid");
@@ -70,16 +46,44 @@ export function projectSettingsHandlers(
   const requireEnvironmentSupport = () => {
     if (!capabilities.environment) throw userError("srv_host_feature_missing");
   };
-  const findSource = async (projectId: string, sourceId: string) => {
-    const project = await bb.sdk.projects
-      .get({ projectId })
-      .catch((e: unknown) => {
-        throw isMissingProject(e) ? userError("srv_project_not_found") : e;
-      });
-    const source = project.sources.find((s) => s.id === sourceId);
-    if (!source) throw userError("srv_copy_missing", { project: project.name });
-    return source;
+  // BB exposes upsert, not create-if-absent. Serialize writes to the same
+  // variable through this plugin so two simultaneous Adds cannot both pass.
+  const variableWrites = new Map<string, Promise<void>>();
+  const writeVariable = (
+    projectId: string,
+    name: string,
+    operation: "add" | "replace" | "remove",
+    work: () => Promise<unknown>,
+  ) => {
+    const key = JSON.stringify([projectId, name]);
+    const previous = variableWrites.get(key) ?? Promise.resolve();
+    const write = previous.then(async () => {
+      // BB's logger owns level filtering. Never log names, values, URLs or SDK errors.
+      bb.log.debug(`[FIX:pr-36] Project variable action: ${operation}`);
+      try {
+        await work();
+        changed();
+        bb.log.debug(
+          `[FIX:pr-36] Project variable action succeeded: ${operation}`,
+        );
+        return { ok: true as const };
+      } catch (error) {
+        bb.log.debug(
+          `[FIX:pr-36] Project variable action failed: ${operation}`,
+        );
+        throw error;
+      }
+    });
+    const tail = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    variableWrites.set(key, tail);
+    return write.finally(() => {
+      if (variableWrites.get(key) === tail) variableWrites.delete(key);
+    });
   };
+
   return {
     project_settings_get: async ({ projectId }): Promise<ProjectSettings> => {
       const [project, defaults, environment, hosts] = await Promise.all([
@@ -99,7 +103,7 @@ export function projectSettingsHandlers(
         project: {
           id: project.id,
           name: project.name,
-          gitRemoteUrl: redactGitRemote(project.gitRemoteUrl),
+          gitRemoteUrl: displayGitRemote(project.gitRemoteUrl),
           createdAt: project.createdAt,
         },
         sources: project.sources.map((s) => ({
@@ -140,70 +144,49 @@ export function projectSettingsHandlers(
       changed();
       return { ok: true };
     },
-    project_settings_source_add: async ({ projectId, hostId, path }) => {
+    project_settings_source_set_default: async ({ projectId, sourceId }) => {
       requireFolderSupport();
-      // copy_add owns the folder workflow: move guard, ownership check,
-      // mkdir and agent templates.
-      await copyWorkflows().copy_add({ projectId, hostId, path });
-      return { ok: true };
-    },
-    project_settings_source_update: async ({
-      projectId,
-      sourceId,
-      path,
-      isDefault,
-    }) => {
-      requireFolderSupport();
-      if (path !== undefined) {
-        requireAbsolutePath(path);
-        const source = await findSource(projectId, sourceId);
-        // copy_edit re-bases sections, exports, archives and move records
-        // under the old root onto the new path.
-        await copyWorkflows().copy_edit({
-          projectId,
-          hostId: source.hostId,
-          path,
-        });
-      }
-      if (isDefault !== undefined) {
-        await bb.sdk.projects.sources.update({
-          projectId,
-          sourceId,
-          isDefault,
-          type: "local_path",
-        });
-        changed();
-      }
-      return { ok: true };
-    },
-    project_settings_source_remove: async ({ projectId, sourceId }) => {
-      requireFolderSupport();
-      const source = await findSource(projectId, sourceId);
-      // copy_remove keeps the guards: no removal mid-move, no last copy,
-      // no device with sections or chat environments left behind.
-      await copyWorkflows().copy_remove({ projectId, hostId: source.hostId });
-      return { ok: true };
-    },
-    project_settings_variable_set: async ({ projectId, name, value, note }) => {
-      requireEnvironmentSupport();
-      requireVariableName(name);
-      await bb.sdk.projects.setMachineEnvironmentVariable({
+      await bb.sdk.projects.sources.update({
         projectId,
-        name,
-        value,
-        note,
+        sourceId,
+        isDefault: true,
+        type: "local_path",
       });
       changed();
       return { ok: true };
+    },
+    project_settings_variable_set: async ({
+      projectId,
+      name,
+      value,
+      note,
+      operation,
+    }) => {
+      requireEnvironmentSupport();
+      requireVariableName(name);
+      return writeVariable(projectId, name, operation, async () => {
+        const environment = await bb.sdk.projects.machineEnvironment({
+          projectId,
+        });
+        const exists = environment.variables.some((row) => row.name === name);
+        if (operation === "add" && exists)
+          throw userError("srv_variable_exists");
+        if (operation === "replace" && !exists)
+          throw userError("srv_variable_missing");
+        await bb.sdk.projects.setMachineEnvironmentVariable({
+          projectId,
+          name,
+          value,
+          note,
+        });
+      });
     },
     project_settings_variable_remove: async ({ projectId, name }) => {
       requireEnvironmentSupport();
-      await bb.sdk.projects.deleteMachineEnvironmentVariable({
-        projectId,
-        name,
-      });
-      changed();
-      return { ok: true };
+      requireVariableName(name);
+      return writeVariable(projectId, name, "remove", () =>
+        bb.sdk.projects.deleteMachineEnvironmentVariable({ projectId, name }),
+      );
     },
   };
 }

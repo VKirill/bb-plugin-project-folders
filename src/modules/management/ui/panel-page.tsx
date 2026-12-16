@@ -2001,9 +2001,6 @@ export function Panel({ subPath }: PluginNavPanelProps) {
         </section>
       );
   if (action === "project-settings" && projectId)
-    // Keyed by project: BB reuses the panel on subPath changes, so without
-    // the key drafts and the delete confirmation would carry over between
-    // projects while mutations already target the new one.
     return <ProjectSettingsPage key={projectId} projectId={projectId} />;
   if (action === "chat")
     return f ? (

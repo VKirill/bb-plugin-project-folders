@@ -695,6 +695,7 @@
   "Значение": "Valor",
   "Заметка": "Nota",
   "Добавить переменную": "Añadir variable",
+  "Заменить значение": "Reemplazar valor",
   "Наследуемые переменные": "Variables heredadas",
   "Неверное имя переменной. Используются заглавные буквы, цифры и подчёркивания.": "Nombre de variable no válido. Usa letras mayúsculas, números y guiones bajos.",
   "Опасная зона": "Zona de peligro",
@@ -702,8 +703,5 @@
   "Удалить проект «{name}» и все его чаты?": "¿Eliminar «{name}» y todos sus chats?",
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "La gestión de carpetas no está disponible en esta versión de BB; las rutas son de solo lectura.",
   "Значения по умолчанию недоступны в этой версии BB.": "Los valores predeterminados del chat no están disponibles en esta versión de BB.",
-  "Переменные окружения недоступны в этой версии BB.": "Las variables de entorno no están disponibles en esta versión de BB.",
-  "Заменить значение": "Reemplazar valor",
-  "Переменная с таким именем уже есть.": "Ya existe una variable con este nombre.",
-  "Переменная с таким именем уже есть: замените её значение.": "Ya existe una variable con este nombre: reemplace su valor."
+  "Переменные окружения недоступны в этой версии BB.": "Las variables de entorno no están disponibles en esta versión de BB."
 }
