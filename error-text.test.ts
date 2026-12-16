@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { errorText } from "./error-text";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  ensureErrorCatalogLoaded,
+  errorText,
+  registerErrorCatalog,
+} from "./error-text";
 import { userError } from "./user-error";
 
 const setLanguage = (lang: string) =>
@@ -11,6 +15,10 @@ afterEach(() => {
 });
 
 describe("errorText", () => {
+  beforeAll(async () => {
+    await ensureErrorCatalogLoaded();
+  });
+
   it("shows the plugin's own error in the chosen language with its details", () => {
     const error = userError("device_offline", { device: "MAC Mini" });
     expect(error.message.split("\n")[0]).toBe(
@@ -58,5 +66,23 @@ describe("errorText", () => {
     expect(errorText("Timed out waiting for command result")).toContain(
       "Нет связи с сервером BB",
     );
+  });
+
+  it("strips technical prefixes and returns embedded fallback before catalog loads", async () => {
+    registerErrorCatalog(null);
+    try {
+      const error = userError("device_offline", { device: "MAC Mini" });
+      const wrapped = new Error(`experimental_PluginRpcCallError: ${error.message}`);
+      expect(errorText(wrapped)).toBe(
+        "The device “MAC Mini” is offline. Turn it on or start BB on it, then try again.",
+      );
+      await ensureErrorCatalogLoaded();
+      setLanguage("ru");
+      expect(errorText(wrapped)).toBe(
+        "Устройство «MAC Mini» сейчас не в сети. Включите его или запустите на нём BB и повторите.",
+      );
+    } finally {
+      await ensureErrorCatalogLoaded();
+    }
   });
 });

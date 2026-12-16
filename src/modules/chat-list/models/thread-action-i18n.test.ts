@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginThreadActionEntry } from "@get-bb/plugin-sdk/app";
-import { catalogs, languages } from "../../../../i18n";
+import { languages } from "../../../../i18n";
+import { allCatalogs as catalogs } from "../../../../i18n-catalogs";
 import {
   localizeThreadActionEntry,
   threadActionLabel,

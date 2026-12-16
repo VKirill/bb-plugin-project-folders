@@ -1,13 +1,12 @@
 import { errorCatalog, type ErrorId } from "./errors/catalog";
+import {
+  USER_ERROR_MARK,
+  fillText,
+  parseRawUserError,
+  type ErrorParams,
+} from "./user-error-parse";
 
-/** Separates the readable English text from the data the UI translates. */
-const MARK = "\n⁣pf-error:";
-export type ErrorParams = Record<string, string | number>;
-
-export const fillText = (text: string, params: ErrorParams = {}) =>
-  text.replace(/\{(\w+)\}/g, (all, name: string) =>
-    Object.hasOwn(params, name) ? String(params[name]) : all,
-  );
+export { fillText, type ErrorParams };
 
 /**
  * An error a person reads. The message starts with the English text, so the
@@ -16,30 +15,19 @@ export const fillText = (text: string, params: ErrorParams = {}) =>
  */
 export function userError(id: ErrorId, params: ErrorParams = {}): Error {
   return new Error(
-    fillText(errorCatalog[id].en, params) + MARK + JSON.stringify({ id, params }),
+    fillText(errorCatalog[id].en, params) +
+      USER_ERROR_MARK +
+      JSON.stringify({ id, params }),
   );
 }
 
 export function parseUserError(
   message: string,
 ): { id: ErrorId; params: ErrorParams } | null {
-  const at = message.indexOf(MARK);
-  if (at < 0) return null;
-  try {
-    const data = JSON.parse(message.slice(at + MARK.length)) as {
-      id?: unknown;
-      params?: unknown;
-    };
-    if (typeof data.id !== "string" || !Object.hasOwn(errorCatalog, data.id))
-      return null;
-    return {
-      id: data.id as ErrorId,
-      params:
-        data.params && typeof data.params === "object"
-          ? (data.params as ErrorParams)
-          : {},
-    };
-  } catch {
-    return null;
-  }
+  const raw = parseRawUserError(message);
+  if (!raw || !Object.hasOwn(errorCatalog, raw.id)) return null;
+  return {
+    id: raw.id as ErrorId,
+    params: raw.params,
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { errorCatalog } from "./catalog";
-import { catalogs } from "../i18n";
+import { allCatalogs as catalogs } from "../i18n-catalogs";
 
 const LANGS = ["ru", ...Object.keys(catalogs)] as const;
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

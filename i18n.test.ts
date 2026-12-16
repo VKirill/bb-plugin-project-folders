@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect } from "vitest";
-import { resolveLanguage, catalogs, languages, t } from "./i18n";
+import {
+  clearLoadedCatalogsForTests,
+  ensureLanguageLoaded,
+  registerLoadedCatalogs,
+  resolveLanguage,
+  languages,
+  t,
+} from "./i18n";
+import { allCatalogs as catalogs } from "./i18n-catalogs";
 import { english } from "./translations";
 const key = "project-folders:language";
 const navigatorOriginal = Object.getOwnPropertyDescriptor(
@@ -68,6 +76,25 @@ describe("language selection", () => {
       expect(t("Работает")).toBe("Работает");
     } finally {
       Storage.prototype.getItem = original;
+    }
+  });
+  it("lazily loads non-Russian catalogs on demand and serves Russian with zero catalogs loaded", async () => {
+    clearLoadedCatalogsForTests();
+    try {
+      localStorage.setItem(key, "ru");
+      expect(t("Работает")).toBe("Работает");
+
+      localStorage.setItem(key, "de");
+      // Synchronous boot registration titles are already localized before the full chunk loads.
+      expect(t("Проекты и разделы")).toBe("Projekte und Bereiche");
+      expect(t("Требуют внимания")).toBe("Erfordert Aufmerksamkeit");
+      expect(t("Скопировать @thread:ID")).toBe("@thread:ID kopieren");
+      expect(t("Вставить в текущий чат")).toBe("In aktuellen Chat einfügen");
+      const loaded = await ensureLanguageLoaded("de");
+      expect(loaded).not.toBeNull();
+      expect(t("Работает")).toBe(catalogs.de["Работает"]);
+    } finally {
+      registerLoadedCatalogs(catalogs);
     }
   });
 });

@@ -19,7 +19,7 @@ import {
 import { Icon } from "../../../../../components/ui/icon";
 import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
-import { userError } from "../../../../../user-error";
+import { clientUserError } from "../../../../../user-error-parse";
 import { FolderBrowser } from "../../../../../folder-browser";
 import { direction, t } from "../../../../../i18n";
 import type { Archive } from "../../../../../archive";
@@ -232,7 +232,11 @@ export function FolderDialog({
       else if (modal.action === "rename")
         await rpc.call("rename", { ...modal.target, name });
       else if (modal.action === "forget") {
-        if (!modal.target.folderId) throw userError("file_section_not_found");
+        if (!modal.target.folderId)
+          throw clientUserError(
+            "file_section_not_found",
+            "Section not found.",
+          );
         await rpc.call("section_remove", {
           folderId: modal.target.folderId,
           mode: sectionMode,

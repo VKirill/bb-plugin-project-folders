@@ -40,7 +40,7 @@ import {
 } from "../../../../components/ui/dropdown-menu";
 import { Icon } from "../../../../components/ui/icon";
 import { Input } from "../../../../components/ui/input";
-import { errorText } from "../../../../error-text";
+import { ensureErrorCatalogLoaded, errorText } from "../../../../error-text";
 import {
   managedWorktreeEnvironment,
   type PermissionMode,
@@ -95,7 +95,6 @@ import {
   SessionPolicyEditor,
   useSessionPolicyAvailable,
 } from "../../../../session-policy-ui";
-import { userError } from "../../../../user-error";
 import { showPluginError } from "../../../shared/ui/notify";
 import {
   MachinePanelCard,
@@ -129,6 +128,9 @@ import MoveToGroupDialog from "./dialogs/move-to-group-dialog";
 import ProjectDialog from "./dialogs/project-dialog";
 
 export function Panel({ subPath }: PluginNavPanelProps) {
+  useEffect(() => {
+    void ensureErrorCatalogLoaded();
+  }, []);
   const { threads } = experimental_useSidebarThreads();
   const { rpc, data, error, refresh } = useTreeWithThreads(threads);
   const sessionPolicyAvailable = useSessionPolicyAvailable();

@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { userError } from "./user-error";
+import { clientUserError } from "./user-error-parse";
 import { TREE_DEFAULT_INDENT } from "./tree-layout";
-import { defaultRepoHosts, repoHostsSchema, type RepoHost } from "./src/modules/repo-hosting";
+import {
+  defaultRepoHosts,
+  repoHostsSchema,
+  type RepoHost,
+} from "./src/modules/repo-hosting/models/hosting";
 
 /** Version of the tree geometry stored with the indent (`view.treeGeometry`). */
 const TREE_GEOMETRY = 2;
@@ -481,7 +485,10 @@ export function exportPayload(prefs: Prefs, items: ItemStyles) {
 export function parseImport(text: string, currentRepoHosts?: RepoHost[]): { prefs: Prefs; items: ItemStyles } {
   const data = JSON.parse(text);
   if (data?.kind !== EXPORT_KIND)
-    throw userError("file_settings_invalid");
+    throw clientUserError(
+      "file_settings_invalid",
+      "This file does not contain Projects & Sections settings.",
+    );
   const prefs = parsePrefs(data.prefs);
   if (currentRepoHosts && data.prefs?.projects?.repoHosts === undefined) {
     prefs.projects.repoHosts = currentRepoHosts;

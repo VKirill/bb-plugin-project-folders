@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -21,6 +22,11 @@ import {
 } from "./preferences";
 import { parseSettings } from "./chat-list";
 import { treeReadRpc } from "./src/modules/tree-data/contract";
+import {
+  readPrefsSnapshot,
+  useSnapshotScope,
+  writePrefsSnapshot,
+} from "./src/modules/tree-data/ui/snapshot-cache";
 import { pfDebug } from "./src/shared/ui/debug-log";
 
 type OptimisticState = {
@@ -49,6 +55,7 @@ const stripUndefined = <T,>(value: T): T =>
 
 export function usePrefs() {
   const rpc = useRpc<typeof rpcContract>();
+  const scope = useSnapshotScope();
   const query = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "prefs_get",
@@ -60,6 +67,18 @@ export function usePrefs() {
     () => optimistic,
   );
   const migratedFor = useRef<unknown>(null);
+
+  const cachedSnapshot = useMemo(() => readPrefsSnapshot(scope), [scope]);
+
+  useEffect(() => {
+    if (query.data) {
+      writePrefsSnapshot(scope, query.data, {
+        prefs: parsePrefs(query.data.prefs),
+        items: parseItemStyles(query.data.items),
+        stored: query.data.stored,
+      });
+    }
+  }, [scope, query.data]);
 
   useEffect(() => {
     if (query.error) {
@@ -89,25 +108,36 @@ export function usePrefs() {
 
   const activeOptimistic =
     pending && pending.base === query.data ? pending : null;
+  // Never keep displaying a cached snapshot after an RPC error.
+  const sourceData = query.data ?? (query.error ? null : cachedSnapshot);
   const prefs = activeOptimistic
     ? activeOptimistic.prefs
-    : query.data
-      ? parsePrefs(query.data.prefs)
+    : sourceData
+      ? parsePrefs(sourceData.prefs)
       : defaultPrefs;
   const items = activeOptimistic
     ? activeOptimistic.items
-    : query.data
-      ? parseItemStyles(query.data.items)
+    : sourceData
+      ? parseItemStyles(sourceData.items)
       : {};
   const loaded = query.data !== undefined || query.error !== null;
+  const usingSnapshot = !loaded && cachedSnapshot !== null;
 
-  const currentRef = useRef({ base: query.data, prefs, items });
-  currentRef.current = { base: query.data, prefs, items };
+  const currentRef = useRef({
+    base: query.data,
+    prefs,
+    items,
+    usingSnapshot,
+  });
+  currentRef.current = { base: query.data, prefs, items, usingSnapshot };
 
   const savePrefs = useCallback(
     async (next: Prefs, nextItems?: ItemStyles) => {
-      const prev = optimistic;
       const cur = currentRef.current;
+      // Refuse writing back an unconfirmed localStorage snapshot before the
+      // server's authoritative prefs_get has arrived.
+      if (cur.usingSnapshot) return;
+      const prev = optimistic;
       const cleanPrefs = stripUndefined(next);
       const cleanItems = nextItems ? stripUndefined(nextItems) : undefined;
       setOptimistic({
@@ -132,8 +162,9 @@ export function usePrefs() {
 
   const saveItem = useCallback(
     async (key: string, style: ItemStyle | null) => {
-      const prev = optimistic;
       const cur = currentRef.current;
+      if (cur.usingSnapshot) return;
+      const prev = optimistic;
       const rawClean = style ? stripUndefined(style) : null;
       const rawValue = rawClean && !isEmptyItem(rawClean) ? rawClean : null;
       const existingNotifications = cur.items[key]?.notifications;

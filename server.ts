@@ -169,6 +169,11 @@ import {
   treeReadRpc,
   type Folder,
 } from "./src/modules/tree-data/contract";
+import {
+  createTreeListCache,
+  type CachedEnvironment,
+  type TreeListCache,
+} from "./src/modules/tree-data/server/list-cache";
 export type { Folder };
 const targetSchema = z.object({
   projectId: z.string().min(1),
@@ -1939,9 +1944,15 @@ export default async function plugin(bb: BbPluginApi) {
     bb.log.debug(`invalidate ${JSON.stringify({ tags })}`);
     bb.rpc.experimental_invalidate(tags);
   };
+  let treeListCache: TreeListCache<unknown> | null = null;
   const changed = () => {
+    treeListCache?.markLocalDirty();
     bb.realtime.publish("changed", {});
     invalidate(["tree"]);
+  };
+  const remoteChanged = () => {
+    treeListCache?.markRemoteDirty();
+    changed();
   };
   const prefsChanged = () => {
     bb.realtime.publish("prefs", {});
@@ -2569,6 +2580,7 @@ export default async function plugin(bb: BbPluginApi) {
       dir,
       Date.now(),
     );
+    treeListCache?.markLocalDirty();
     exportedHeads.delete(cacheKey);
     exportedHeads.set(cacheKey, { digest, snapshot });
     if (exportedHeads.size > 256)
@@ -2621,13 +2633,14 @@ export default async function plugin(bb: BbPluginApi) {
             message,
             Date.now(),
           );
+        treeListCache?.markLocalDirty();
         throw e;
       })
       .finally(() => syncing.delete(threadId));
     syncing.set(threadId, task);
     return task;
   }
-  const moves = makeProjectMoves(bb, changed, () =>
+  const moves = makeProjectMoves(bb, remoteChanged, () =>
     Promise.allSettled([...syncing.values()]),
   );
   const archives = makeArchives(bb, {
@@ -2710,7 +2723,7 @@ export default async function plugin(bb: BbPluginApi) {
           (a) => a.folder.projectId === projectId && a.state !== "archived",
         ),
     dropProjectRows,
-    changed,
+    changed: remoteChanged,
   };
   const threadMoves = makeThreadMoves(bb, {
     target,
@@ -2724,7 +2737,7 @@ export default async function plugin(bb: BbPluginApi) {
         throw userError("srv_chat_place_blocked", { section: folder.name });
     },
     pendingExports: () => Promise.allSettled([...syncing.values()]),
-    changed,
+    changed: remoteChanged,
     settled: (threadId) =>
       void db
         .prepare("DELETE FROM thread_places WHERE threadId=?")
@@ -2776,9 +2789,136 @@ export default async function plugin(bb: BbPluginApi) {
     place: executionPlace,
   });
   const threadContextUsage = createThreadContextUsageModule(bb);
+  const isVitest = Boolean(process.env.VITEST);
+  const listCache = createTreeListCache({
+    remoteTtlMs: isVitest ? 0 : 15_000,
+    sectionSyncIntervalMs: isVitest ? 0 : 30_000,
+    cleanupIntervalMs: isVitest ? 0 : 60_000,
+    fetchRemote: async () => {
+      const [environments, projectRoots, machines] = await Promise.all([
+        listAll((p) => bb.sdk.environments.list(p)),
+        roots(),
+        bb.sdk.hosts.list(),
+      ]);
+      return {
+        environments: environments as readonly CachedEnvironment[],
+        projectRoots,
+        machines: machines.map((h) => ({
+          id: h.id,
+          name: h.name,
+          status: h.status,
+        })),
+      };
+    },
+    fetchSingleEnvironment: async (environmentId) => {
+      const env = await bb.sdk.environments
+        .get({ environmentId })
+        .catch(() => null);
+      if (!env) return null;
+      return env as CachedEnvironment;
+    },
+    runSectionSync: ({ projectRoots, bindings }) =>
+      bbSectionSync.sync({ projectRoots, bindings }),
+    computeBindings: (all, projectRoots) => {
+      const bindings: Record<string, string> = {};
+      const worktreesToRead: { hostId: string; path: string }[] = [];
+      for (const e of all) {
+        const workspace = canonicalPath(e.hostId, e.path ?? "");
+        const ownRoots = projectRoots.filter(
+          (r) => r.projectId === e.projectId && r.hostId === e.hostId,
+        );
+        const bound = sectionForEnvironment(
+          e.hostId,
+          e.path ?? "",
+          e.projectId,
+          ownRoots.map((r) => r.path),
+          e.additionalPaths ?? undefined,
+        );
+        if (bound) bindings[e.id] = bound.id;
+        else if (
+          !ownRoots.some((r) => r.path === workspace) &&
+          e.isWorktree &&
+          e.path &&
+          e.lifecycle?.phase !== "destroyed"
+        )
+          worktreesToRead.push({ hostId: e.hostId, path: e.path });
+      }
+      return { bindings, worktreesToRead };
+    },
+    runCleanup: () => {
+      // Export failures re-record themselves while they keep failing; drop stale
+      // rows and any non-actionable outcomes stored by earlier builds.
+      db.prepare(
+        "DELETE FROM exports WHERE error IS NOT NULL AND updatedAt < ?",
+      ).run(Date.now() - 3600_000);
+      for (const row of db
+        .prepare("SELECT threadId, error FROM exports WHERE error IS NOT NULL")
+        .all() as { threadId: string; error: string }[])
+        if (IGNORED_EXPORT_ERROR.test(row.error))
+          db.prepare("DELETE FROM exports WHERE threadId=?").run(row.threadId);
+      // A section can disappear under a chat filed into it; fall back to where
+      // the chat works rather than hiding it from the tree.
+      db.prepare(
+        "DELETE FROM thread_places WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM folders)",
+      ).run();
+    },
+    buildPayload: ({ projectRoots, machines, bindings, worktreesToRead }) => {
+      const fs = folders();
+      const places: Record<string, string> = {};
+      for (const row of db
+        .prepare("SELECT threadId, folderId FROM thread_places")
+        .all() as { threadId: string; folderId: string | null }[])
+        places[row.threadId] = row.folderId ?? "";
+      const listedFolders = fs.map((f) => repoHosting.decorate(withPaths(f)));
+      const listedRoots = projectRoots.map(repoHosting.decorate);
+      const connected = new Set(
+        machines.filter((h) => h.status === "connected").map((h) => h.id),
+      );
+      repoHosting.schedule(connected, [...listedFolders, ...listedRoots]);
+      scheduleWorktreeRefresh(connected, worktreesToRead);
+      return {
+        folders: listedFolders,
+        roots: listedRoots,
+        bindings,
+        places,
+        sectionIds: bbSectionSync.listSectionIds(),
+        machines: machines.map((h) => ({
+          id: h.id,
+          name: h.name,
+          connected: h.status === "connected",
+        })),
+        projectGroups: projectGroupsRepo.listGroups(),
+        projectGroupMembers: projectGroupsRepo.listMembers(),
+        errors: (
+          db
+            .prepare(
+              "SELECT threadId,error FROM exports WHERE error IS NOT NULL LIMIT 10",
+            )
+            .all() as { threadId: string; error: string }[]
+        ).map((e) => `${e.threadId}: ${e.error}`),
+      };
+    },
+    onBackgroundChange: () => {
+      bb.realtime.publish("changed", {});
+      invalidate(["tree"]);
+    },
+  });
+  treeListCache = listCache;
+  if (!isVitest) {
+    const warmupTimer = setTimeout(() => {
+      void listCache.warm();
+    }, 150);
+    warmupTimer.unref?.();
+    bb.onDispose(() => {
+      clearTimeout(warmupTimer);
+      listCache.dispose();
+    });
+  } else {
+    bb.onDispose(() => listCache.dispose());
+  }
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
-    ...projectSettingsHandlers(bb, changed),
+    ...projectSettingsHandlers(bb, remoteChanged),
     ...machineExecutionHandlers(machineExecution),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
@@ -3123,79 +3263,7 @@ export default async function plugin(bb: BbPluginApi) {
         throw userError("srv_project_moving");
       return archives.restore(id);
     },
-    list: async () => {
-      const all = await listAll((p) => bb.sdk.environments.list(p));
-      const projectRoots = await roots();
-      const bindings: Record<string, string> = {};
-      const worktreesToRead: { hostId: string; path: string }[] = [];
-      for (const e of all) {
-        const workspace = canonicalPath(e.hostId, e.path ?? "");
-        const ownRoots = projectRoots.filter(
-          (r) => r.projectId === e.projectId && r.hostId === e.hostId,
-        );
-        const bound = sectionForEnvironment(
-          e.hostId,
-          e.path ?? "",
-          e.projectId,
-          ownRoots.map((r) => r.path),
-          e.additionalPaths,
-        );
-        if (bound) bindings[e.id] = bound.id;
-        else if (!ownRoots.some((r) => r.path === workspace) && e.isWorktree && e.path && e.lifecycle?.phase !== "destroyed")
-          worktreesToRead.push({ hostId: e.hostId, path: e.path });
-      }
-      // Export failures re-record themselves while they keep failing; drop stale
-      // rows and any non-actionable outcomes stored by earlier builds.
-      db.prepare(
-        "DELETE FROM exports WHERE error IS NOT NULL AND updatedAt < ?",
-      ).run(Date.now() - 3600_000);
-      for (const row of db
-        .prepare("SELECT threadId, error FROM exports WHERE error IS NOT NULL")
-        .all() as { threadId: string; error: string }[])
-        if (IGNORED_EXPORT_ERROR.test(row.error))
-          db.prepare("DELETE FROM exports WHERE threadId=?").run(row.threadId);
-      // A section can disappear under a chat filed into it; fall back to where
-      // the chat works rather than hiding it from the tree.
-      db.prepare(
-        "DELETE FROM thread_places WHERE folderId IS NOT NULL AND folderId NOT IN (SELECT id FROM folders)",
-      ).run();
-      await bbSectionSync.sync({ projectRoots, bindings });
-      const fs = folders();
-      const places: Record<string, string> = {};
-      for (const row of db
-        .prepare("SELECT threadId, folderId FROM thread_places")
-        .all() as { threadId: string; folderId: string | null }[])
-        places[row.threadId] = row.folderId ?? "";
-      const machines = await bb.sdk.hosts.list();
-      const listedFolders = fs.map((f) => repoHosting.decorate(withPaths(f)));
-      const listedRoots = projectRoots.map(repoHosting.decorate);
-      const connected = new Set(
-        machines.filter((h) => h.status === "connected").map((h) => h.id),
-      );
-      repoHosting.schedule(connected, [...listedFolders, ...listedRoots]);
-      scheduleWorktreeRefresh(connected, worktreesToRead);
-      return {
-        folders: listedFolders,
-        roots: listedRoots,
-        bindings,
-        places,
-        sectionIds: bbSectionSync.listSectionIds(),
-        machines: machines.map((h) => ({
-          id: h.id,
-          name: h.name,
-          connected: h.status === "connected",
-        })),
-        projectGroups: projectGroupsRepo.listGroups(),
-        projectGroupMembers: projectGroupsRepo.listMembers(),
-        errors: (
-          db
-            .prepare(
-              "SELECT threadId,error FROM exports WHERE error IS NOT NULL LIMIT 10",
-            )
-            .all() as { threadId: string; error: string }[]
-        ).map((e) => `${e.threadId}: ${e.error}`),
-      };
-    },
+    list: () => listCache.getList(),
     machines: async () => ({
       machines: (await bb.sdk.hosts.list()).map((h) => ({
         id: h.id,
@@ -3286,7 +3354,7 @@ export default async function plugin(bb: BbPluginApi) {
       await seedGitignore({ hostId: h.id, path: p }, "project").catch((e) =>
         bb.log.warn(`.gitignore template for ${p}: ${String(e)}`),
       );
-      changed();
+      remoteChanged();
       return { id: project.id };
     },
     project_delete: (input) => deleteProject(bb, projectDeleteDeps, input),
@@ -3333,7 +3401,7 @@ export default async function plugin(bb: BbPluginApi) {
       await seedGitignore({ hostId: h.id, path: p }, "project").catch((e) =>
         bb.log.warn(`.gitignore template for ${p}: ${String(e)}`),
       );
-      changed();
+      remoteChanged();
       return { ok: true as const };
     },
     copy_remove: async (input) => {
@@ -3373,7 +3441,7 @@ export default async function plugin(bb: BbPluginApi) {
         projectId: project.id,
         sourceId: source.id,
       });
-      changed();
+      remoteChanged();
       return { ok: true as const };
     },
     copy_edit: async (input) => {
@@ -3513,7 +3581,7 @@ export default async function plugin(bb: BbPluginApi) {
           destination: p,
         });
       })();
-      changed();
+      remoteChanged();
       return { ok: true as const };
     },
     section_path_set: async (input) => {
@@ -3701,7 +3769,8 @@ export default async function plugin(bb: BbPluginApi) {
           name: input.name,
         });
       if (!isGroup(f)) forgetGithub(f.hostId, f.path);
-      changed();
+      if (input.folderId) changed();
+      else remoteChanged();
       return { ok: true };
     },
     forget: async (input) => {
@@ -4041,7 +4110,7 @@ export default async function plugin(bb: BbPluginApi) {
               .run(projectId, index),
           );
         })();
-        changed();
+        remoteChanged();
         return { ok: true as const };
       }
       if (moves.busy(input.projectId))
@@ -4762,7 +4831,14 @@ export default async function plugin(bb: BbPluginApi) {
     rememberThreadSnapshot(thread);
     historyExport.resetFinalize(thread.id);
     enqueueExport(thread.id);
-    invalidate(["tree"]);
+    const observed = thread.environmentId
+      ? listCache
+          .observeEnvironment(thread.environmentId)
+          .then((added) => {
+            if (added) invalidate(["tree"]);
+          })
+          .catch(() => {})
+      : Promise.resolve();
     if (!thread.sectionId) {
       void naturalPlace(thread.id)
         .then((folderId) =>
@@ -4775,23 +4851,45 @@ export default async function plugin(bb: BbPluginApi) {
             : undefined,
         )
         .catch(() => {});
+    } else {
+      // Wait for the new thread's environment binding to enter the cache before
+      // running native section sync so a folder-backed chat is never misfiled.
+      void observed.finally(() => {
+        listCache.scheduleSectionSync(true);
+      });
     }
     void folderNotifications.syncThread(thread).catch(() => {});
   });
   bb.events.on("thread.active", ({ thread }) => {
     rememberThreadSnapshot(thread);
     historyExport.resetFinalize(thread.id);
-    invalidate(["tree"]);
+    if (
+      thread.environmentId &&
+      !listCache.hasReadyEnvironment(thread.environmentId)
+    ) {
+      void listCache
+        .observeEnvironment(thread.environmentId)
+        .then((added) => {
+          if (added) invalidate(["tree"]);
+        })
+        .catch(() => {});
+    } else {
+      listCache.maybeRefreshInBackground();
+    }
   });
   bb.events.on("thread.deleted", ({ thread }) => {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
   });
-  bb.events.on("experimental_environment.removed", () => invalidate(["tree"]));
-  bb.events.on("experimental_host.deleted", () =>
-    invalidate(["tree", "machines"]),
-  );
+  bb.events.on("experimental_environment.removed", () => {
+    listCache.markRemoteDirty();
+    invalidate(["tree"]);
+  });
+  bb.events.on("experimental_host.deleted", () => {
+    listCache.markRemoteDirty();
+    invalidate(["tree", "machines"]);
+  });
   function enqueueExport(threadId: string, urgent = false) {
     persistPendingExport(threadId);
     exportQueue.enqueue(threadId, urgent ? { urgent: true } : undefined);
@@ -5078,10 +5176,11 @@ export default async function plugin(bb: BbPluginApi) {
             );
             if (bound) cliBindings[e.id] = bound.id;
           }
-          await bbSectionSync.sync({
+          const synced = await bbSectionSync.sync({
             projectRoots: allRoots,
             bindings: cliBindings,
           });
+          if (synced) changed();
           const allFolders = folders();
           value = projectId
             ? {

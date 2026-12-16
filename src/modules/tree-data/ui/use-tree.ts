@@ -12,6 +12,12 @@ import type { rpcContract } from "../../../../server";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import type { ProjectGroup } from "../../project-groups/contract";
 import { treeReadRpc, type Folder } from "../contract";
+import {
+  filterTreeSnapshotForProjects,
+  readTreeSnapshot,
+  useSnapshotScope,
+  writeTreeSnapshot,
+} from "./snapshot-cache";
 
 const EMPTY_DATA = {
   folders: [] as Folder[],
@@ -27,12 +33,30 @@ const EMPTY_DATA = {
 
 export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
   const rpc = useRpc<typeof rpcContract>();
+  const scope = useSnapshotScope();
+  const { projects } = experimental_useSidebarThreads();
   const query = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "list",
     input: null,
   });
   const { refresh: refreshRpc } = experimental_useRpcRefresh();
+
+  const liveProjectIds = useMemo(
+    () => new Set(projects.map((p) => p.id)),
+    [projects],
+  );
+
+  const cachedSnapshot = useMemo(() => {
+    const snap = readTreeSnapshot(scope);
+    return snap ? filterTreeSnapshotForProjects(snap, liveProjectIds) : null;
+  }, [scope, liveProjectIds]);
+
+  useEffect(() => {
+    if (query.data) {
+      writeTreeSnapshot(scope, query.data);
+    }
+  }, [scope, query.data]);
 
   useEffect(() => {
     if (query.error) {
@@ -45,8 +69,10 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
   }, [refreshRpc]);
 
   // Children of a hand-filed chat sit with it; `filed` keeps the hand-filed ones.
+  // Never keep displaying a cached snapshot if the live RPC failed (e.g., auth/server change).
   const data = useMemo(() => {
-    const raw = query.data ?? EMPTY_DATA;
+    const raw =
+      query.data ?? (query.error ? EMPTY_DATA : cachedSnapshot ?? EMPTY_DATA);
     const places = raw.places ?? {};
     const sectionIds = raw.sectionIds ?? {};
     const machines = raw.machines ?? [];
@@ -61,7 +87,7 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
       projectGroups,
       projectGroupMembers,
     };
-  }, [query.data, threads]);
+  }, [query.data, query.error, cachedSnapshot, threads]);
 
   const error = query.error ? errorText(query.error) : "";
   return { rpc, data, error, refresh };

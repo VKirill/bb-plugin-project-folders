@@ -8,10 +8,8 @@ import {
   projectKey,
   type FolderNotificationChoice,
 } from "./preferences";
-import {
-  MachineSidebar,
-  type MachineProjectScope,
-} from "./src/modules/machine-groups";
+import { MachineSidebar } from "./src/modules/machine-groups/ui/sidebar";
+import type { MachineProjectScope } from "./src/modules/machine-groups/models/tree";
 import { ComposerProjectChip } from "./composer-chip";
 import {
   ComposerSectionBanner,
@@ -86,7 +84,7 @@ import {
 import { Button } from "./components/ui/button";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
-import { RepoLink } from "./src/modules/repo-hosting/ui";
+import { RepoLink } from "./src/modules/repo-hosting/ui/repo-link";
 import {
   foreignHost,
   isGroupFolder,

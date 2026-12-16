@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.7
+
+- **Drastically faster startup & mobile sidebar load** using native BB APIs only:
+  - **Lazy-load non-Russian locales and the 11-language error catalog on demand** (plus direct module imports removing barrel leaks), shrinking the initial client entry JS bundle by ~6× locally (~9× on BB hub) while keeping boot navigation/menu titles localized across all 11 languages.
+  - **Warm server-side `list` RAM cache with single-flight deduplication and stale-while-revalidate refresh** (`createTreeListCache`): parallelizes `environments`/`projects`/`hosts` fetches, moves periodic BB section sync and SQLite cleanup off the hot `list` path, pre-warms at plugin startup, sequences `thread.created` environment observation ahead of forced section sync, and eliminates full-tree invalidation storms on `thread.active`.
+  - **Instant client sidebar hydration from scoped `localStorage` snapshots** (`snapshot-cache`): renders the last known folder hierarchy, project groups, and appearance immediately on cold open while live `list` and `prefs_get` revalidate in the background, isolated per BB server/origin with live project filtering, strict entry validation, 7-day expiry, deferred idle writes, and write protection while preferences are unconfirmed.
+
 ## 0.17.6
 
 - Add **Copy `@section:ID` / `@project:ID`** and **Insert into current chat** actions to the right-click / `…` menu of every section, group, and project in the sidebar, plus **drag-and-drop** of any section, group, or project onto any open chat or new-thread composer (including split panes) using native BB mentions and `useComposer()` (`list` now exposes mirrored `sec_*` IDs and `section_bb_id` creates one on demand if missing).

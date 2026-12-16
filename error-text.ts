@@ -1,10 +1,48 @@
-import { errorCatalog, type ErrorId } from "./errors/catalog";
+import type { ErrorId, errorCatalog as ErrorCatalogShape } from "./errors/catalog";
 import { language } from "./i18n";
-import { fillText, parseUserError, type ErrorParams } from "./user-error";
+import {
+  fillText,
+  parseRawUserError,
+  type ErrorParams,
+} from "./user-error-parse";
 
-const text = (id: ErrorId, params: ErrorParams = {}) => {
+type ErrorCatalog = typeof ErrorCatalogShape;
+
+let loadedCatalog: ErrorCatalog | null = null;
+let loadingPromise: Promise<ErrorCatalog | null> | null = null;
+
+export function isErrorCatalogLoaded(): boolean {
+  return loadedCatalog !== null;
+}
+
+export function registerErrorCatalog(catalog: ErrorCatalog | null): void {
+  loadedCatalog = catalog;
+}
+
+export function ensureErrorCatalogLoaded(): Promise<ErrorCatalog | null> {
+  if (loadedCatalog) return Promise.resolve(loadedCatalog);
+  if (!loadingPromise) {
+    loadingPromise = import("./errors/catalog")
+      .then((mod) => {
+        loadedCatalog = mod.errorCatalog;
+        return loadedCatalog;
+      })
+      .catch(() => null)
+      .finally(() => {
+        loadingPromise = null;
+      });
+  }
+  return loadingPromise;
+}
+
+const text = (id: ErrorId, params: ErrorParams = {}, fallback?: string) => {
+  if (!loadedCatalog) {
+    void ensureErrorCatalogLoaded();
+    return fallback || id;
+  }
   const lang = language();
-  const entry = errorCatalog[id];
+  const entry = loadedCatalog[id];
+  if (!entry) return fallback || id;
   return fillText(entry[lang] || entry.en, params);
 };
 
@@ -46,35 +84,56 @@ function invalidFields(message: string): string | null {
  * chosen language, a plain explanation of a disk, network or BB failure, or
  * the original text without the technical class prefix.
  */
+const stripPrefix = (raw: string) =>
+  raw.replace(/^(?:[\w$.]*(?:Error|Exception):\s*)+/, "").trim();
+
 export function errorText(error: unknown): string {
   const raw =
     error instanceof Error ? error.message || String(error) : String(error);
-  const own = parseUserError(raw);
-  if (own) return text(own.id, own.params);
-  const message = raw.replace(/^(?:[\w$.]*(?:Error|Exception):\s*)+/, "").trim();
+  const own = parseRawUserError(raw);
+  if (own) {
+    const cleanFallback = stripPrefix(own.fallback);
+    if (loadedCatalog && Object.hasOwn(loadedCatalog, own.id)) {
+      return text(own.id as ErrorId, own.params, cleanFallback);
+    }
+    if (!loadedCatalog) {
+      void ensureErrorCatalogLoaded();
+      if (cleanFallback) return cleanFallback;
+    }
+  }
+  const message = stripPrefix(raw);
   if (
     /fetch failed|Failed to fetch|NetworkError|Load failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|Timed out waiting for/i.test(
       message,
     )
   )
-    return text("bb_unreachable");
+    return text("bb_unreachable", {}, message);
   const symlinkMatch = /\bsymlink\s+'([^']+)'\s*->\s*'([^']+)'/.exec(message);
   if (symlinkMatch)
-    return text("file_link_failed", {
-      destination: symlinkMatch[1],
-      source: symlinkMatch[2],
-    });
+    return text(
+      "file_link_failed",
+      {
+        destination: symlinkMatch[1],
+        source: symlinkMatch[2],
+      },
+      message,
+    );
   for (const [pattern, id] of ERRNO)
     if (pattern.test(message))
-      return text(id, { path: quotedPath(message) || "—" });
+      return text(id, { path: quotedPath(message) || "—" }, message);
   const fields = invalidFields(message);
-  if (fields) return text("invalid_input", { fields });
+  if (fields) return text("invalid_input", { fields }, message);
   const status = /\bHTTP (\d{3})\b/.exec(message)?.[1];
-  if (status === "401" || status === "403") return text("bb_forbidden");
-  if (status === "404") return text("bb_not_found");
+  if (status === "401" || status === "403")
+    return text("bb_forbidden", {}, message);
+  if (status === "404") return text("bb_not_found", {}, message);
   if (status?.startsWith("5"))
-    return text("bb_server_error", {
-      detail: message.replace(/^.*?\bHTTP \d{3}:?\s*/, "") || `HTTP ${status}`,
-    });
-  return message || text("unknown", { detail: raw });
+    return text(
+      "bb_server_error",
+      {
+        detail: message.replace(/^.*?\bHTTP \d{3}:?\s*/, "") || `HTTP ${status}`,
+      },
+      message,
+    );
+  return message || text("unknown", { detail: raw }, raw);
 }
