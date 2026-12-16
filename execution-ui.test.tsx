@@ -93,9 +93,9 @@ it("starts a section chat with the provider and model pinned above it", async ()
   expect(JSON.parse(composer.getAttribute("data-default-environment")!)).toEqual(
     {
       type: "provider",
-      environmentProviderId: "project-checkout",
+      environmentProviderId: "section",
       machine: { type: "existing", hostId: "h1" },
-      inputs: { path: "/work/Section" },
+      inputs: { folderId: "f1" },
     },
   );
   view.lifecycle.unmount();
@@ -202,9 +202,9 @@ it("starts a section chat on the pinned machine and that host's folder path", as
   expect(JSON.parse(composer.getAttribute("data-default-environment")!)).toEqual(
     {
       type: "provider",
-      environmentProviderId: "project-checkout",
+      environmentProviderId: "section",
       machine: { type: "existing", hostId: "h2" },
-      inputs: { path: "/srv/Section" },
+      inputs: { folderId: "f1" },
     },
   );
   view.lifecycle.unmount();
@@ -306,9 +306,9 @@ it("starts a section chat on the home host when the pinned machine has no folder
   expect(JSON.parse(composer.getAttribute("data-default-environment")!)).toEqual(
     {
       type: "provider",
-      environmentProviderId: "project-checkout",
+      environmentProviderId: "section",
       machine: { type: "existing", hostId: "h1" },
-      inputs: { path: "/work/Section" },
+      inputs: { folderId: "f1" },
     },
   );
   view.lifecycle.unmount();

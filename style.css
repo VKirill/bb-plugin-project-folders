@@ -2182,13 +2182,50 @@ body.pf-place-dragging * {
   height: 14px;
 }
 .pf-env-inputs {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 220px;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
-.pf-env-inputs .pf-select {
-  width: 100%;
+.pf-env-inputs-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pf-env-inputs-trigger:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.pf-env-inputs-trigger svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+@media (max-width: 767px) and (pointer: coarse) {
+  .pf-env-inputs-trigger {
+    height: 36px;
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--foreground);
+    font-size: 13px;
+  }
+  .pf-env-inputs-trigger svg {
+    width: 16px;
+    height: 16px;
+  }
 }
 .pf-env-inputs-note {
   margin: 0;
@@ -3257,60 +3294,6 @@ body.pf-place-dragging * {
   opacity: 0.9;
 }
 
-/* Clear destination indicator above the new-chat composer in a project/section/group. */
-.pf-compose-target {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
-}
-.pf-compose-target-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-.pf-compose-target-label {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-.pf-compose-target-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--background);
-  color: var(--foreground);
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.pf-compose-target-trigger:hover {
-  background: var(--accent);
-}
-.pf-compose-target-trigger svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-.pf-compose-target-path {
-  font-size: 11px;
-  color: var(--muted-foreground);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (max-width: 640px) {
   .pf-native-compose {
     padding: 12px 12px;

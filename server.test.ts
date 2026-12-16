@@ -2165,6 +2165,96 @@ describe("multi-device working copies", () => {
     }
   });
 
+  it("spawns a section chat through the native section environment provider and rejects a mismatched section", async () => {
+    const { h } = await twoDeviceSetup();
+    try {
+      h.harness.inspection.sdk.stub("threads.spawn", async () =>
+        makeThreadResponse({ id: "t-sec", projectId: "p1" }),
+      );
+      h.harness.inspection.sdk.stub("threads.get", async () =>
+        makeThreadResponse({
+          id: "t-sec",
+          projectId: "p1",
+          environmentId: null,
+        }),
+      );
+      const sec1 = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        hostId: "h1",
+        name: "Alpha",
+        relativePath: "alpha",
+      })) as { id: string };
+      const sec2 = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        hostId: "h1",
+        name: "Beta",
+        relativePath: "beta",
+      })) as { id: string };
+      const grp = (await h.harness.behavior.callRpc("group_create", {
+        projectId: "p1",
+        folderId: sec1.id,
+        hostId: "h1",
+        name: "PR",
+      })) as { id: string };
+      await h.harness.behavior.callRpc("spawn", {
+        projectId: "p1",
+        folderId: grp.id,
+        hostId: "h1",
+        request: {
+          projectId: "p1",
+          providerId: "codex",
+          model: "selected-model",
+          reasoningLevel: "medium",
+          permissionMode: "full",
+          environment: {
+            type: "provider",
+            environmentProviderId: "section",
+            machine: { type: "existing", hostId: "h1" },
+            inputs: { folderId: sec1.id },
+          },
+          input: [],
+          executionInputSources: {},
+        },
+      });
+      const calls = h.harness.inspection.sdk.callsTo("threads.spawn");
+      expect(calls[calls.length - 1]?.[0]).toMatchObject({
+        projectId: "p1",
+        environment: {
+          type: "provider",
+          environmentProviderId: "section",
+          machine: { type: "existing", hostId: "h1" },
+          inputs: { folderId: sec1.id },
+        },
+      });
+      await expect(
+        h.harness.behavior.callRpc("spawn", {
+          projectId: "p1",
+          folderId: sec1.id,
+          hostId: "h1",
+          request: {
+            projectId: "p1",
+            providerId: "codex",
+            model: "selected-model",
+            reasoningLevel: "medium",
+            permissionMode: "full",
+            environment: {
+              type: "provider",
+              environmentProviderId: "section",
+              machine: { type: "existing", hostId: "h1" },
+              inputs: { folderId: sec2.id },
+            },
+            input: [],
+            executionInputSources: {},
+          },
+        }),
+      ).rejects.toThrow(/srv_workspace_mismatch/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("refuses to remove the last copy or a copy with sections or chats", async () => {
     const { h, sources } = await twoDeviceSetup();
     try {

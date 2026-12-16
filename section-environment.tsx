@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   experimental_useRpcQuery,
+  useBbNavigate,
   useComposer,
   useRpc,
   type PluginEnvironmentProviderInputsProps,
@@ -47,9 +48,9 @@ export { SECTION_ENVIRONMENT_ID };
 const isGroup = (f: Folder) => f.kind === "group";
 
 /**
- * The control BB's own New thread screen renders beside "Project section".
- * A plain select, because it lives inside BB's environment popover: the tree
- * is carried by the indent, not by a second scrolling panel.
+ * The control BB's New thread composer renders beside "Project section".
+ * Matches BB's native environment-inputs trigger (e.g. branch picker): a
+ * compact inline button opening a dropdown/mobile sheet with the section tree.
  */
 export function SectionEnvironmentInputs({
   projectId,
@@ -58,6 +59,8 @@ export function SectionEnvironmentInputs({
   onChange,
 }: PluginEnvironmentProviderInputsProps) {
   useLanguage();
+  const nav = useBbNavigate();
+  const rootRef = useRef<HTMLDivElement>(null);
   const listQuery = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "list",
@@ -72,10 +75,11 @@ export function SectionEnvironmentInputs({
   );
   const error = listQuery.error ? errorText(listQuery.error) : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
-  const chosen =
+  const valueFolderId =
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
-      : (recallPick(projectId, hostId) ?? "");
+      : "";
+  const chosen = valueFolderId || (recallPick(projectId, hostId) ?? "");
   const options = useMemo(
     () =>
       tree && projectId && hostId
@@ -85,17 +89,22 @@ export function SectionEnvironmentInputs({
         : [],
     [tree, projectId, hostId],
   );
-  // A chosen section that is gone — archived, moved to another device — must
-  // not submit silently under a stale id.
+  // Keep BB's inputs state synchronized with the tree: block a removed section
+  // and mark a recalled pick ready so submission is never stuck on "Configure".
   useEffect(() => {
     if (!tree) return;
-    if (chosen && !options.some((o) => o.folder.id === chosen))
+    if (chosen && !options.some((o) => o.folder.id === chosen)) {
       onChange({
         status: "blocked",
         reason: t("Раздел больше не доступен здесь. Выберите другой."),
       });
+      return;
+    }
+    if (chosen && chosen !== valueFolderId) {
+      onChange({ status: "ready", value: { folderId: chosen } });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tree, chosen, options]);
+  }, [tree, chosen, valueFolderId, options]);
   if (error)
     return (
       <p role="alert" className="pf-env-inputs-note text-destructive">
@@ -115,31 +124,65 @@ export function SectionEnvironmentInputs({
         {t("У проекта нет разделов на этом устройстве.")}
       </p>
     );
+  const selected = options.find((o) => o.folder.id === chosen) ?? null;
+  const selectSection = (folderId: string) => {
+    if (rootRef.current?.closest(".pf-native-compose")) {
+      nav.toPluginPanel("folders", {
+        subPath: `chat/${projectId}/${folderId}`,
+      });
+      return;
+    }
+    onChange(
+      folderId
+        ? { status: "ready", value: { folderId } }
+        : { status: "blocked", reason: t("Выберите раздел проекта.") },
+    );
+  };
   return (
-    <div className="pf pf-env-inputs" data-bb-ru-skip="" data-bb-russian-skip="">
-      <select
-        className="pf-select"
-        aria-label={t("Раздел проекта")}
-        value={chosen}
-        onChange={(e) =>
-          onChange(
-            e.target.value
-              ? { status: "ready", value: { folderId: e.target.value } }
-              : { status: "blocked", reason: t("Выберите раздел проекта.") },
-          )
-        }
-      >
-        <option value="">{t("Выберите раздел проекта")}</option>
-        {options.map(({ folder, depth }) => (
-          <option key={folder.id} value={folder.id}>
-            {`${"  ".repeat(depth)}${folder.name}`}
-          </option>
-        ))}
-      </select>
-      <p className="pf-env-inputs-note">
-        {options.find((o) => o.folder.id === chosen)?.folder.path ??
-          t("Чат начнёт работу в папке этого раздела.")}
-      </p>
+    <div
+      ref={rootRef}
+      className="pf pf-env-inputs"
+      data-bb-ru-skip=""
+      data-bb-russian-skip=""
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="pf-env-inputs-trigger"
+            aria-label={t("Раздел проекта")}
+            title={
+              selected?.folder.path ??
+              t("Чат начнёт работу в папке этого раздела.")
+            }
+          >
+            <Icon name="Folder" />
+            <span className="min-w-0 truncate">
+              {selected?.folder.name ?? t("Выберите раздел проекта")}
+            </span>
+            <Icon name="ChevronDown" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          collisionPadding={8}
+          mobileTitle={selected?.folder.path ?? t("Раздел проекта")}
+          className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
+        >
+          {options.map(({ folder, depth }) => (
+            <DropdownMenuItem
+              key={folder.id}
+              style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
+              title={folder.path}
+              onSelect={() => selectSection(folder.id)}
+            >
+              <Icon name="Folder" />
+              <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+              {folder.id === chosen ? " ✓" : ""}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

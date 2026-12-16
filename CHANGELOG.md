@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.11
+
+- **Native BB New-chat controls without duplicate header box**:
+  - Remove the redundant `pf-compose-target` banner above `<NewThreadComposer>` on the section/group New-chat screen.
+  - Show the concise target name (e.g. `PR` or `project-folders`) with its folder/group icon in BB's bottom project chip so narrow mobile screens never clip the actual target name behind the project prefix, while keeping the full `Project / Section / Group` path in the sheet header and tooltip.
+  - Seed BB's native `section` environment provider (`environmentProviderId: "section"`) instead of `project-checkout` for sections and section-backed groups, accept and validate `section` in server `spawn`, and restyle `SectionEnvironmentInputs` (`experimental_environmentProviderInputs`) as a compact native-style BB dropdown trigger — replacing the bogus `Unknown checkout` button with the real working section folder.
+
 ## 0.17.10
 
 - **Compact, thumb-friendly mobile `…` drawer menu**:

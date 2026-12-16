@@ -4387,9 +4387,24 @@ export default async function plugin(bb: BbPluginApi) {
         req.environment.environmentProviderId === GIT_WORKTREE_PROVIDER_ID
           ? req.environment
           : null;
+      const sectionProvider =
+        req.environment.type === "provider" &&
+        req.environment.environmentProviderId === SECTION_ENVIRONMENT_ID
+          ? req.environment
+          : null;
+      const sectionProviderFolderId =
+        sectionProvider &&
+        sectionProvider.inputs &&
+        typeof sectionProvider.inputs === "object" &&
+        !Array.isArray(sectionProvider.inputs) &&
+        typeof (sectionProvider.inputs as { folderId?: unknown }).folderId ===
+          "string"
+          ? (sectionProvider.inputs as { folderId: string }).folderId
+          : null;
       if (
         req.environment.type === "provider" &&
         ((!worktreeProvider &&
+          !sectionProvider &&
           req.environment.environmentProviderId !== "project-checkout") ||
           req.environment.machine?.type !== "existing" ||
           (req.environment.machine.hostId !== f.hostId &&
@@ -4403,6 +4418,12 @@ export default async function plugin(bb: BbPluginApi) {
       if (
         worktreeProvider &&
         !worktreeMatchesFolder(worktreeProvider.inputs, f.path)
+      )
+        throw userError("srv_workspace_mismatch", { section: f.name });
+      if (
+        sectionProvider &&
+        (!sectionId ||
+          (sectionProviderFolderId && sectionProviderFolderId !== sectionId))
       )
         throw userError("srv_workspace_mismatch", { section: f.name });
       if (
@@ -4460,14 +4481,16 @@ export default async function plugin(bb: BbPluginApi) {
                   },
                   inputs: worktreeProvider
                     ? worktreeProvider.inputs
-                    : {
-                        ...(req.environment.inputs &&
-                        typeof req.environment.inputs === "object" &&
-                        !Array.isArray(req.environment.inputs)
-                          ? req.environment.inputs
-                          : {}),
-                        path: f.path,
-                      },
+                    : sectionProvider && sectionId
+                      ? { folderId: sectionId }
+                      : {
+                          ...(req.environment.inputs &&
+                          typeof req.environment.inputs === "object" &&
+                          !Array.isArray(req.environment.inputs)
+                            ? req.environment.inputs
+                            : {}),
+                          path: f.path,
+                        },
                 }
               : {
                   type: "host",

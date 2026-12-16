@@ -163,6 +163,12 @@ export function Panel({ subPath }: PluginNavPanelProps) {
             environmentProviderId: "project-checkout";
             machine: { type: "existing"; hostId: string };
             inputs: { path: string };
+          }
+        | {
+            type: "provider";
+            environmentProviderId: typeof SECTION_ENVIRONMENT_ID;
+            machine: { type: "existing"; hostId: string };
+            inputs: { folderId: string };
           };
     };
   } | null>(null);
@@ -401,9 +407,15 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     );
   const rootSelected = folderId?.startsWith("root:") ?? false;
   /** A group runs chats where its nearest section, else the project root, does. */
+  const envSection =
+    f && !rootSelected
+      ? isGroupFolder(f)
+        ? anchorOf(data.folders, f)
+        : f
+      : null;
   const runIn =
     f && isGroupFolder(f)
-      ? (anchorOf(data.folders, f) ??
+      ? (envSection ??
         data.roots.find(
           (r) => r.projectId === f.projectId && r.hostId === (scopedChatHost ?? f.hostId),
         ) ??
@@ -447,12 +459,19 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           defaultEnvironment:
             r.effective.environment?.value === "worktree"
               ? managedWorktreeEnvironment(place.hostId)
-              : {
-                  type: "provider",
-                  environmentProviderId: "project-checkout",
-                  machine: { type: "existing", hostId: place.hostId },
-                  inputs: { path: place.path },
-                },
+              : envSection
+                ? {
+                    type: "provider",
+                    environmentProviderId: SECTION_ENVIRONMENT_ID,
+                    machine: { type: "existing", hostId: place.hostId },
+                    inputs: { folderId: envSection.id },
+                  }
+                : {
+                    type: "provider",
+                    environmentProviderId: "project-checkout",
+                    machine: { type: "existing", hostId: place.hostId },
+                    inputs: { path: place.path },
+                  },
         };
       } catch {}
       if (live) setChatSeeds({ key: seedKey, seeds });
@@ -2007,47 +2026,6 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   if (action === "chat")
     return f ? (
       <div className="pf-native-compose" ref={composeRef}>
-        <div
-          className="pf pf-compose-target"
-          data-testid="pf-compose-target"
-          dir={direction()}
-        >
-          <div className="pf-compose-target-row">
-            <span className="pf-compose-target-label">
-              {t("Чат начнётся в разделе:")}
-            </span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="pf-compose-target-trigger"
-                  aria-label={t("Проекты и разделы")}
-                  title={selectedNames.join(" / ")}
-                >
-                  <Icon name={isGroupFolder(f) ? "Layers" : "Folder"} />
-                  <span className="min-w-0 truncate">
-                    {selectedNames.join(" / ")}
-                  </span>
-                  <Icon name="ChevronDown" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                collisionPadding={8}
-                mobileTitle={t("Проекты и разделы")}
-                className="max-h-80 overflow-auto min-w-64 max-w-[min(90vw,26rem)]"
-              >
-                {visibleRoots.map((r) => sectionMenu(r))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {(runIn ?? f).path && (
-            <div className="pf-compose-target-path" title={(runIn ?? f).path}>
-              {launchHost ? `${machineName(launchHost)} · ` : ""}
-              {(runIn ?? f).path}
-            </div>
-          )}
-        </div>
         {projectSlot &&
           createPortal(
             <DropdownMenu>
@@ -2061,9 +2039,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   title={selectedNames.join(" / ")}
                 >
                   <Icon name={isGroupFolder(f) ? "Layers" : "Folder"} />
-                  <span className="min-w-0 truncate">
-                    {selectedNames.join(" / ")}
-                  </span>
+                  <span className="min-w-0 truncate">{f.name}</span>
                   <Icon name="ChevronDown" />
                 </button>
               </DropdownMenuTrigger>
@@ -2072,7 +2048,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
               <DropdownMenuContent
                 align="start"
                 collisionPadding={8}
-                mobileTitle={t("Проекты и разделы")}
+                mobileTitle={selectedNames.join(" / ")}
                 className="max-h-80 overflow-auto min-w-64 max-w-[min(90vw,26rem)]"
               >
                 {visibleRoots.map((r) => sectionMenu(r))}
@@ -2093,12 +2069,20 @@ export function Panel({ subPath }: PluginNavPanelProps) {
             {...chatSeeds.seeds}
             defaultProjectId={projectId}
             defaultEnvironment={
-              chatSeeds.seeds.defaultEnvironment ?? {
-                type: "provider",
-                environmentProviderId: "project-checkout",
-                machine: { type: "existing", hostId: (runIn ?? f).hostId },
-                inputs: { path: (runIn ?? f).path },
-              }
+              chatSeeds.seeds.defaultEnvironment ??
+              (envSection
+                ? {
+                    type: "provider",
+                    environmentProviderId: SECTION_ENVIRONMENT_ID,
+                    machine: { type: "existing", hostId: (runIn ?? f).hostId },
+                    inputs: { folderId: envSection.id },
+                  }
+                : {
+                    type: "provider",
+                    environmentProviderId: "project-checkout",
+                    machine: { type: "existing", hostId: (runIn ?? f).hostId },
+                    inputs: { path: (runIn ?? f).path },
+                  })
             }
             draftKey={`project-folders:${f.id}`}
             layout="document"

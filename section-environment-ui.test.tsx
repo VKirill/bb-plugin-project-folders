@@ -74,17 +74,19 @@ describe("the control BB renders for it", () => {
         },
       },
     );
-    const select = (await waitFor(() =>
-      view.getByLabelText("Project section"),
-    )) as HTMLSelectElement;
-    expect(select.closest("[data-bb-ru-skip]")).not.toBeNull();
-    expect(select.closest("[data-bb-russian-skip]")).not.toBeNull();
-    expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
-      "Choose a project section",
+    const trigger = (await waitFor(() =>
+      view.getByRole("button", { name: "Project section" }),
+    )) as HTMLButtonElement;
+    expect(trigger.closest("[data-bb-ru-skip]")).not.toBeNull();
+    expect(trigger.closest("[data-bb-russian-skip]")).not.toBeNull();
+    expect(trigger.textContent).toContain("Choose a project section");
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+    const items = await waitFor(() => view.getAllByRole("menuitem"));
+    expect(items.map((el) => el.textContent?.trim())).toEqual([
       "Website",
       "Design",
     ]);
-    fireEvent.change(select, { target: { value: "f2" } });
+    fireEvent.click(items[1]!);
     expect(changes).toEqual([{ status: "ready", value: { folderId: "f2" } }]);
     view.lifecycle.unmount();
   });

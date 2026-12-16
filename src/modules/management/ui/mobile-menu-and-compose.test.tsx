@@ -116,7 +116,7 @@ describe("mobile folder drawer & new-chat target clarity", () => {
     view.lifecycle.unmount();
   });
 
-  it("shows the full group breadcrumb and marks the chosen group (not project root) on the New chat screen", async () => {
+  it("uses native BB controls without a duplicate top box and seeds the section environment for a nested group", async () => {
     const view = renderSlot(
       app.navPanels[0]!,
       { subPath: "chat/p1/g1" },
@@ -139,18 +139,42 @@ describe("mobile folder drawer & new-chat target clarity", () => {
       },
     );
 
-    const targetBar = await view.findByTestId("pf-compose-target");
-    expect(targetBar.textContent).toContain("The chat will start in:");
-    expect(targetBar.textContent).toContain("BB-service / project-folders / PR");
-    expect(targetBar.textContent).toContain("Mac mini");
-    expect(targetBar.textContent).toContain("/work/bb/project-folders");
+    const composer = await waitFor(() =>
+      view.getByTestId("bb-new-thread-composer"),
+    );
+    // No redundant custom header box above BB's native composer.
+    expect(view.queryByTestId("pf-compose-target")).toBeNull();
+    // Seeds BB's native section environment provider (pointing at the anchor section),
+    // avoiding project-checkout's "Unknown checkout" on non-git project roots.
+    expect(
+      JSON.parse(composer.getAttribute("data-default-environment")!),
+    ).toEqual({
+      type: "provider",
+      environmentProviderId: "section",
+      machine: { type: "existing", hostId: "h1" },
+      inputs: { folderId: "f1" },
+    });
 
-    // Opening the destination switcher marks PR with ✓ and NOT the project root.
-    const trigger = targetBar.querySelector(
-      ".pf-compose-target-trigger",
-    ) as HTMLButtonElement;
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
-    fireEvent.click(trigger);
+    // Simulate BB's native project control inside the composer so takeover portals our chip.
+    const nativeBtn = document.createElement("button");
+    nativeBtn.setAttribute("data-promptbox-project-control", "");
+    nativeBtn.className = "bb-native-chip";
+    composer.appendChild(nativeBtn);
+
+    const chip = await waitFor(() => {
+      const btn = document.querySelector(
+        '.pf-native-project-slot button[data-promptbox-project-control]',
+      ) as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      return btn!;
+    });
+    // Compact leaf name stays visible on narrow mobile viewports; full path is in title.
+    expect(chip.textContent?.trim()).toBe("PR");
+    expect(chip.getAttribute("title")).toBe("BB-service / project-folders / PR");
+
+    // Opening the native chip marks PR with ✓ and NOT the project root.
+    fireEvent.pointerDown(chip, { button: 0, ctrlKey: false });
+    fireEvent.click(chip);
 
     await waitFor(() => {
       const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
