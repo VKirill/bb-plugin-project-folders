@@ -25,3 +25,10 @@ export {
   type UsePointerDragOptions,
 } from "./ui/use-pointer-drag";
 export { DragGhost } from "./ui/drag-ghost";
+export {
+  usePlaceDrag,
+  type ActivePlaceDrag,
+  type DraggablePlaceItem,
+  type UsePlaceDragOptions,
+} from "./ui/use-place-drag";
+export { PlaceDragGhost } from "./ui/place-drag-ghost";

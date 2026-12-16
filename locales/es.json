@@ -703,5 +703,11 @@
   "Удалить проект «{name}» и все его чаты?": "¿Eliminar «{name}» y todos sus chats?",
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "La gestión de carpetas no está disponible en esta versión de BB; las rutas son de solo lectura.",
   "Значения по умолчанию недоступны в этой версии BB.": "Los valores predeterminados del chat no están disponibles en esta versión de BB.",
-  "Переменные окружения недоступны в этой версии BB.": "Las variables de entorno no están disponibles en esta versión de BB."
+  "Переменные окружения недоступны в этой версии BB.": "Las variables de entorno no están disponibles en esta versión de BB.",
+  "Скопировать @section:ID": "Copiar @section:ID",
+  "Скопировать @project:ID": "Copiar @project:ID",
+  "Скопировано: {text}": "Copiado: {text}",
+  "Разделы BB недоступны в этой версии": "Las secciones de BB no están disponibles en esta versión",
+  "Перетащите в поле ввода чата": "Arrastra al campo de texto del chat",
+  "Вставить в чат": "Insertar en el chat"
 }

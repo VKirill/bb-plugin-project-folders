@@ -18,6 +18,7 @@ const EMPTY_DATA = {
   roots: [] as Folder[],
   bindings: {} as Record<string, string>,
   places: {} as Record<string, string>,
+  sectionIds: {} as Record<string, string>,
   errors: [] as string[],
   machines: [] as { id: string; name: string; connected: boolean }[],
   projectGroups: [] as ProjectGroup[],
@@ -47,6 +48,7 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
   const data = useMemo(() => {
     const raw = query.data ?? EMPTY_DATA;
     const places = raw.places ?? {};
+    const sectionIds = raw.sectionIds ?? {};
     const machines = raw.machines ?? [];
     const projectGroups = raw.projectGroups ?? [];
     const projectGroupMembers = raw.projectGroupMembers ?? {};
@@ -54,6 +56,7 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
       ...raw,
       places: followParentPlaces(threads, places),
       filed: places,
+      sectionIds,
       machines,
       projectGroups,
       projectGroupMembers,

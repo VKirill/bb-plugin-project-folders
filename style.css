@@ -1086,6 +1086,23 @@
 .pf-drag-ghost-refused {
   border-style: dashed;
 }
+.pf-drag-ghost-ready {
+  border-color: var(--primary, var(--ink));
+}
+.pf-drag-ghost-ready .pf-drag-ghost-reason {
+  color: var(--primary, var(--ink));
+  font-weight: 500;
+}
+.pf-composer-drop-active {
+  outline: 2px solid var(--primary, var(--ink));
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+body.pf-place-dragging,
+body.pf-place-dragging * {
+  user-select: none !important;
+  cursor: grabbing !important;
+}
 .pf-window-rows {
   display: flex;
   flex-direction: column;

@@ -58,6 +58,7 @@ export interface BbSectionSyncService {
     threadIdsToClear?: readonly string[],
   ): Promise<void>;
   deleteProjectLinks(projectId: string): void;
+  listSectionIds(): Record<string, string>;
 }
 
 const normalizedName = (name: string) => name.trim().toLowerCase();
@@ -317,6 +318,14 @@ export function createBbSectionSyncService(deps: {
 
     deleteProjectLinks(projectId) {
       deps.store.deleteProjectLinks(projectId);
+    },
+
+    listSectionIds() {
+      const out: Record<string, string> = {};
+      for (const link of deps.store.readSectionLinks()) {
+        out[link.folderId] = link.bbSectionId;
+      }
+      return out;
     },
   };
 }

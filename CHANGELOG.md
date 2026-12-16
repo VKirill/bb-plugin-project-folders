@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.6
+
+- Add **Copy `@section:ID` / `@project:ID`** and **Insert into current chat** actions to the right-click / `…` menu of every section, group, and project in the sidebar, plus **drag-and-drop** of any section, group, or project onto any open chat or new-thread composer (including split panes) using native BB mentions and `useComposer()` (`list` now exposes mirrored `sec_*` IDs and `section_bb_id` creates one on demand if missing).
+
 ## 0.17.5
 
 - Add **Minimum visible sections per level** (`minVisibleSections`, default `5`, range `0–100`) under **Chat list** settings so inactivity-based hiding (`hideInactiveSectionDays`) never folds every section, subsection, or group down to zero: when active siblings fall below the floor, the most recently active inactive items stay visible in their natural order (capped by `sectionLimit` when set; `0` restores hiding all inactive items).

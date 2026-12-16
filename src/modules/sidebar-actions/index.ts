@@ -16,3 +16,23 @@ export {
 } from "./ui/notice-store";
 export { SidebarNotice } from "./ui/sidebar-notice";
 export { registerSidebarThreadActions } from "./ui/register-thread-actions";
+export {
+  buildPlaceMentionParts,
+  placeDisplayLabel,
+  placeRefText,
+  type PlaceRefTarget,
+} from "./models/place-refs";
+export {
+  ComposerDropAnchor,
+  findComposerAtPoint,
+  pickActiveComposer,
+  registerComposerTarget,
+  type ComposerDropHit,
+} from "./ui/composer-registry";
+export {
+  copyPlaceRef,
+  insertPlaceRef,
+  insertPlaceRefIntoComposer,
+  resolvePlaceRefTarget,
+  type ResolvePlaceRefArgs,
+} from "./ui/place-ref-actions";

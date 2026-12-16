@@ -37,6 +37,8 @@ export const treeReadRpc = defineRpcContract({
       bindings: z.record(z.string(), z.string()),
       /** Chats placed by hand: thread id to section id, empty for the project root. */
       places: z.record(z.string(), z.string()),
+      /** Mirrored native BB section ids: plugin folder/group id -> BB `sec_*` id. */
+      sectionIds: z.record(z.string(), z.string()).optional(),
       errors: z.array(z.string()),
       machines: z.array(
         z.object({ id: z.string(), name: z.string(), connected: z.boolean() }),

@@ -703,5 +703,11 @@
   "Удалить проект «{name}» и все его чаты?": "„{name}“ und alle seine Chats löschen?",
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "Folder-Verwaltung ist in dieser BB-Version nicht verfügbar; Pfade sind schreibgeschützt.",
   "Значения по умолчанию недоступны в этой версии BB.": "Thread-Standardeinstellungen sind in dieser BB-Version nicht verfügbar.",
-  "Переменные окружения недоступны в этой версии BB.": "Umgebungsvariablen sind in dieser BB-Version nicht verfügbar."
+  "Переменные окружения недоступны в этой версии BB.": "Umgebungsvariablen sind in dieser BB-Version nicht verfügbar.",
+  "Скопировать @section:ID": "@section:ID kopieren",
+  "Скопировать @project:ID": "@project:ID kopieren",
+  "Скопировано: {text}": "Kopiert: {text}",
+  "Разделы BB недоступны в этой версии": "BB-Abschnitte sind in dieser Version nicht verfügbar",
+  "Перетащите в поле ввода чата": "In ein Chat-Eingabefeld ziehen",
+  "Вставить в чат": "In Chat einfügen"
 }

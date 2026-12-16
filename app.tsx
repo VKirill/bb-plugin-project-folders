@@ -95,7 +95,11 @@ import {
   type Modal,
 } from "./src/modules/tree-data";
 import {
+  ComposerDropAnchor,
+  copyPlaceRef,
+  insertPlaceRef,
   markFolderThreadsRead,
+  placeDisplayLabel,
   registerSidebarThreadActions,
   showSidebarNotice,
   SidebarNotice,
@@ -111,7 +115,9 @@ import {
   dropReasonText,
   evaluateDrop,
   moveChats,
+  PlaceDragGhost,
   rootForChat,
+  usePlaceDrag,
   usePointerDrag,
   type DropTargetEntry,
 } from "./src/modules/sidebar-dnd";
@@ -260,6 +266,10 @@ function FolderHeading({
   hidden = false,
   onToggleHidden,
   onMarkAllRead,
+  onCopyRef,
+  onInsertRef,
+  onPointerDown,
+  shouldSuppressClick,
   splitRollupPanes,
   notifications,
 }: {
@@ -297,6 +307,10 @@ function FolderHeading({
   onRemove: () => void;
   onArchive: () => void;
   onMarkAllRead?: () => void;
+  onCopyRef?: () => void;
+  onInsertRef?: () => void;
+  onPointerDown?: (event: React.PointerEvent<HTMLElement>) => void;
+  shouldSuppressClick?: () => boolean;
   splitRollupPanes?: readonly PluginSidebarSplitPane[];
   notifications?: {
     resolved: ResolvedFolderNotification;
@@ -319,6 +333,7 @@ function FolderHeading({
       }
       data-pf-drop-key={dropKey}
       style={row.style}
+      onPointerDown={onPointerDown}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -327,7 +342,10 @@ function FolderHeading({
     >
       <button
         className={"pf-label" + (unread ? " pf-unread" : "")}
-        onClick={onToggle}
+        onClick={() => {
+          if (shouldSuppressClick?.()) return;
+          onToggle();
+        }}
         title={folder.path}
       >
         <Icon
@@ -396,6 +414,21 @@ function FolderHeading({
             <Icon name="Layers" />
             {t("Новая группа")}
           </DropdownMenuItem>
+          {(onCopyRef || onInsertRef) && <DropdownMenuSeparator />}
+          {onCopyRef && (
+            <DropdownMenuItem onSelect={onCopyRef}>
+              <Icon name="Copy" />
+              {root
+                ? t("Скопировать @project:ID")
+                : t("Скопировать @section:ID")}
+            </DropdownMenuItem>
+          )}
+          {onInsertRef && (
+            <DropdownMenuItem onSelect={onInsertRef}>
+              <Icon name="MessageSquarePlus" />
+              {t("Вставить в текущий чат")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onRename}>
             <Icon name="Edit" />
@@ -777,6 +810,23 @@ function Tree(props: PluginThreadListProps) {
     : (pointerDrag.activeDrag?.dropKey ?? null);
   const activeDropRefused =
     pointerDrag.activeDrag?.evaluation?.status === "none";
+  const ensureBbSection = async (folderId: string): Promise<string | null> => {
+    const res = await rpc.call("section_bb_id", { folderId });
+    return res.bbSectionId;
+  };
+  const placeDrag = usePlaceDrag({
+    disabled: moveBusy || pointerDrag.isDragging,
+    onDropComposer: (item, composer) => {
+      void insertPlaceRef({
+        folder: item.folder,
+        root: item.root,
+        allFolders: data.folders,
+        sectionIds: data.sectionIds,
+        ensureBbSection,
+        composer,
+      });
+    },
+  });
 
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -1313,6 +1363,33 @@ function Tree(props: PluginThreadListProps) {
               : undefined
           }
           onToggle={() => toggle(nodeKey, folderClosed)}
+          onCopyRef={() =>
+            void copyPlaceRef({
+              folder: f,
+              root,
+              allFolders: data.folders,
+              sectionIds: data.sectionIds,
+              ensureBbSection,
+            })
+          }
+          onInsertRef={() =>
+            void insertPlaceRef({
+              folder: f,
+              root,
+              allFolders: data.folders,
+              sectionIds: data.sectionIds,
+              ensureBbSection,
+            })
+          }
+          onPointerDown={(event) =>
+            placeDrag.onPointerDown(event, {
+              folder: f,
+              root,
+              group,
+              label: placeDisplayLabel(f, root, data.folders),
+            })
+          }
+          shouldSuppressClick={placeDrag.shouldSuppressClick}
           onNewChat={() => open(f, root, hostScope)}
           dropKey={nodeKey}
           onNewProject={() => setNewProject(true)}
@@ -1772,6 +1849,7 @@ function Tree(props: PluginThreadListProps) {
         {t("Управление разделами")}
       </button>
       <DragGhost drag={pointerDrag.activeDrag} />
+      <PlaceDragGhost drag={placeDrag.activeDrag} />
       {moveError && movingChats.length === 0 && (
         <div role="alert" className="pf-error pf-move-notice">
           {moveError}
@@ -2095,6 +2173,11 @@ export default definePluginApp((app) => {
   app.slots.experimental_environmentProviderInputs({
     environmentProviderId: SECTION_ENVIRONMENT_ID,
     component: SectionEnvironmentInputs,
+  });
+  app.composer.customize({
+    id: "place-drop-target",
+    scopes: ["thread", "new-thread"],
+    banners: [{ id: "anchor", chrome: "bare", component: ComposerDropAnchor }],
   });
   // BB's own New thread screen names the project and stops there; this says
   // which section folder the chat will actually start in.

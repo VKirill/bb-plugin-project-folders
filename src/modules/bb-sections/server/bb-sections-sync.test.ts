@@ -339,8 +339,24 @@ describe("native BB thread sections preservation", () => {
       nativeSections.find((s) => s.name === "Blog / Backend")!.id,
     );
 
-    const listed = (await call("list", null)) as { folders: { id: string }[] };
+    const listed = (await call("list", null)) as {
+      folders: { id: string }[];
+      sectionIds?: Record<string, string>;
+    };
     expect(listed.folders).toHaveLength(4);
+    expect(listed.sectionIds?.[auth.id]).toBe(
+      nativeSections.find((s) => s.name === "Backend / Auth")!.id,
+    );
+    expect(listed.sectionIds?.[designGroup.id]).toBe(
+      nativeSections.find((s) => s.name === "Design")!.id,
+    );
+
+    const resolved = (await call("section_bb_id", {
+      folderId: auth.id,
+    })) as { bbSectionId: string | null };
+    expect(resolved.bbSectionId).toBe(
+      nativeSections.find((s) => s.name === "Backend / Auth")!.id,
+    );
 
     // 3. Renaming parent updates both parent and nested descendant breadcrumbs in BB core.
     await call("rename", {

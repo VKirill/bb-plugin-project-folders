@@ -665,6 +665,14 @@ export const rpcContract = defineRpcContract({
     }),
     output: z.object({ ok: z.literal(true) }),
   },
+  section_bb_id: {
+    input: z.object({
+      folderId: z.string().min(1),
+    }),
+    output: z.object({
+      bbSectionId: z.string().nullable(),
+    }),
+  },
   execution_agents: {
     input: z.object({
       scope: executionScopeSchema,
@@ -3171,6 +3179,7 @@ export default async function plugin(bb: BbPluginApi) {
         roots: listedRoots,
         bindings,
         places,
+        sectionIds: bbSectionSync.listSectionIds(),
         machines: machines.map((h) => ({
           id: h.id,
           name: h.name,
@@ -3960,6 +3969,12 @@ export default async function plugin(bb: BbPluginApi) {
         at: Date.now(),
       });
       return { ok: true as const };
+    },
+    section_bb_id: async ({ folderId }) => {
+      const before = bbSectionSync.listSectionIds()[folderId] ?? null;
+      const bbSectionId = await bbSectionSync.mirrorFolderCreated(folderId);
+      if (bbSectionId && bbSectionId !== before) changed();
+      return { bbSectionId };
     },
     execution_agents: async ({ scope, providerId }) => {
       const place = await executionPlace(scope);
