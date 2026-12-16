@@ -21,7 +21,11 @@ import { errorText } from "../../../../error-text";
 import { t, useLanguage } from "../../../../i18n";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import { hasRuntimeMember } from "../../../shared/ui/runtime";
-import { statusLabels, threadStatus } from "../../../../thread-status";
+import {
+  statusForIndicator,
+  statusLabels,
+  threadStatus,
+} from "../../../../thread-status";
 import { useThreadCommands } from "../../sidebar-actions";
 import { SplitMiniMap } from "./split-mini-map";
 import {
@@ -246,6 +250,28 @@ export function ThreadRow({
 
   const status = threadStatus(thread);
   const statusIconMode = threadDisplay === "provider-status-icon";
+  const classicStatus =
+    threadDisplay !== "classic"
+      ? null
+      : thread.hasPendingInteraction || status === "waiting"
+        ? "waiting"
+        : status === "working"
+          ? "working"
+          : null;
+  const classicLabel =
+    classicStatus === null
+      ? undefined
+      : thread.indicatorLabel &&
+          statusForIndicator(thread.indicator) === classicStatus
+        ? thread.indicatorLabel
+        : t(statusLabels[classicStatus]);
+  const statusLabel =
+    status === "inactive"
+      ? undefined
+      : thread.indicatorLabel &&
+          statusForIndicator(thread.indicator) === status
+        ? thread.indicatorLabel
+        : t(statusLabels[status]);
 
   return (
     <LocalizedThreadActionsContextMenu
@@ -363,26 +389,35 @@ export function ThreadRow({
             title={statusIconMode ? undefined : (thread.indicatorLabel ?? undefined)}
           >
             <span className="pf-thread-main">
-              {threadDisplay === "classic" &&
-                (thread.hasPendingInteraction ||
-                  thread.indicator === "runtime") && (
-                  <span
-                    className="pf-status"
-                    aria-label={
-                      thread.indicatorLabel ??
-                      t(
-                        statusLabels[
-                          thread.hasPendingInteraction ? "waiting" : "working"
-                        ],
-                      )
-                    }
-                  >
-                    {thread.hasPendingInteraction ? "◉" : "●"}
-                  </span>
-                )}
+              {classicStatus && (
+                <span
+                  className={
+                    classicStatus === "working"
+                      ? "pf-status pf-state-working"
+                      : "pf-status"
+                  }
+                  role="img"
+                  aria-label={classicLabel}
+                  title={classicLabel}
+                >
+                  {classicStatus === "waiting" ? (
+                    "◉"
+                  ) : (
+                    <Icon
+                      name="Spinner"
+                      className="pf-status-spinner"
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
+              )}
               {threadDisplay !== "classic" && (
                 <span
-                  className="pf-provider"
+                  className={
+                    threadDisplay === "provider-status" && status !== "inactive"
+                      ? "pf-provider pf-provider-ringed"
+                      : "pf-provider"
+                  }
                   data-provider-id={thread.providerId}
                   title={provider?.displayName ?? thread.providerId}
                   aria-label={provider?.displayName ?? thread.providerId}
@@ -393,12 +428,12 @@ export function ThreadRow({
                     className="pf-provider-icon"
                   />
                   {threadDisplay === "provider-status" &&
-                    (compact || nested) &&
                     status !== "inactive" && (
                       <span
-                        className={`pf-thread-state-dot pf-state-${status}${compact ? "" : " pf-desktop-state-dot"}`}
+                        className={`pf-provider-status-ring pf-state-${status}`}
                         role="img"
-                        aria-label={t(statusLabels[status])}
+                        aria-label={statusLabel}
+                        title={statusLabel}
                       />
                     )}
                 </span>

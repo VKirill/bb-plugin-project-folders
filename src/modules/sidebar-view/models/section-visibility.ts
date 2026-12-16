@@ -49,11 +49,14 @@ export interface PartitionSectionsResult<TFolder extends SectionFolderRef> {
 
 /**
  * Splits sibling sections of one project or parent folder into visible and
- * folded inactive groups according to the inactivity-days and visible-count
- * settings.
+ * folded inactive groups according to the inactivity-days, minimum-visible,
+ * and visible-count settings.
  *
  * A section stays visible whenever its subtree contains the open chat, a
  * pinned/unread/waiting/working chat, or a folder explicitly kept visible.
+ * When `minVisibleSections > 0`, inactivity never hides every sibling down to
+ * zero: the most recently active sections/groups fill the floor up to that
+ * count (capped by `sectionLimit` when set), while preserving sibling order.
  */
 export function partitionVisibleSections<
   TFolder extends SectionFolderRef,
@@ -69,6 +72,7 @@ export function partitionVisibleSections<
     expanded: boolean;
     sectionLimit: number;
     hideInactiveDays: number;
+    minVisibleSections?: number;
     now?: number;
     forceVisibleIds?: ReadonlySet<string>;
   },
@@ -82,22 +86,32 @@ export function partitionVisibleSections<
     expanded,
     sectionLimit,
     hideInactiveDays,
+    minVisibleSections = 0,
     now = Date.now(),
     forceVisibleIds,
   } = params;
 
   const limit = sectionLimit > 0 ? sectionLimit : 0;
   const maxAgeMs = hideInactiveDays > 0 ? hideInactiveDays * DAY_MS : 0;
+  const requestedMin = minVisibleSections > 0 ? minVisibleSections : 0;
+  const minVisible = limit > 0 ? Math.min(requestedMin, limit) : requestedMin;
 
   if (children.length === 0 || (limit === 0 && maxAgeMs === 0)) {
     return { visible: [...children], hidden: [], hiddenCount: 0 };
   }
 
-  const collapsedVisible: TFolder[] = [];
-  const collapsedHidden: TFolder[] = [];
+  type EvaluatedSection = {
+    child: TFolder;
+    index: number;
+    latestActivity: number;
+    visible: boolean;
+  };
+
+  const evaluated: EvaluatedSection[] = [];
   let used = 0;
 
-  for (const child of children) {
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
     const subtreeIds =
       forceVisibleIds && forceVisibleIds.size > 0
         ? collectSubtreeFolderIds(child.id, child.projectId, allFolders)
@@ -135,22 +149,37 @@ export function partitionVisibleSections<
     const staleByAge =
       maxAgeMs > 0 && (latestActivity <= 0 || now - latestActivity > maxAgeMs);
 
-    if (!mustKeep && staleByAge) {
-      collapsedHidden.push(child);
-      continue;
-    }
-
+    let visible = false;
     if (mustKeep) {
       used += 1;
-      collapsedVisible.push(child);
-      continue;
+      visible = true;
+    } else if (!staleByAge && (limit === 0 || used < limit)) {
+      used += 1;
+      visible = true;
     }
 
-    if (limit === 0 || used < limit) {
-      used += 1;
-      collapsedVisible.push(child);
+    evaluated.push({ child, index, latestActivity, visible });
+  }
+
+  if (minVisible > 0 && used < minVisible) {
+    const deficit = minVisible - used;
+    const candidates = evaluated
+      .filter((entry) => !entry.visible)
+      .sort(
+        (a, b) => b.latestActivity - a.latestActivity || a.index - b.index,
+      );
+    for (const candidate of candidates.slice(0, deficit)) {
+      candidate.visible = true;
+    }
+  }
+
+  const collapsedVisible: TFolder[] = [];
+  const collapsedHidden: TFolder[] = [];
+  for (const entry of evaluated) {
+    if (entry.visible) {
+      collapsedVisible.push(entry.child);
     } else {
-      collapsedHidden.push(child);
+      collapsedHidden.push(entry.child);
     }
   }
 

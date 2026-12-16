@@ -133,55 +133,76 @@ it("renders no status element for an inactive thread on compact and desktop", as
   const desktop = mountTree([thread()]);
   await desktop.findByText("Example chat");
   expect(desktop.baseElement.querySelector(".pf-thread-state")).toBeNull();
-  expect(desktop.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+  expect(desktop.baseElement.querySelector(".pf-provider-status-ring")).toBeNull();
   desktop.lifecycle.unmount();
 
   setCompactViewport(true);
   const compact = mountTree([thread()]);
   await compact.findByText("Example chat");
   expect(compact.baseElement.querySelector(".pf-thread-state")).toBeNull();
-  expect(compact.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+  expect(compact.baseElement.querySelector(".pf-provider-status-ring")).toBeNull();
   compact.lifecycle.unmount();
 });
 
-it("shows a working thread as one provider dot on compact and a text pill on desktop", async () => {
+it("frames the provider icon with status-colored rings for working, waiting, failed and unread threads", async () => {
   state.display = "provider-status";
   setCompactViewport(true);
-  const compact = mountTree([thread({ indicator: "runtime" })]);
-  await compact.findByText("Example chat");
-  const dots = compact.baseElement.querySelectorAll(
-    ".pf-provider > .pf-thread-state-dot.pf-state-working",
-  );
-  expect(dots).toHaveLength(1);
-  expect(dots[0].getAttribute("role")).toBe("img");
-  expect(dots[0].getAttribute("aria-label")).toBe("Working");
-  expect(compact.baseElement.querySelector(".pf-thread-state")).toBeNull();
+  const compact = mountTree([
+    thread({ id: "t1", title: "Running chat", indicator: "runtime" }),
+    thread({ id: "t2", title: "Waiting chat", hasPendingInteraction: true }),
+    thread({ id: "t3", title: "Failed chat", indicator: "unread-error" }),
+    thread({ id: "t4", title: "Unread chat", isUnread: true }),
+    thread({ id: "t5", title: "Quiet chat" }),
+  ]);
+  await compact.findByText("Quiet chat");
+
+  const cases = [
+    ["Running chat", "working", "Working"],
+    ["Waiting chat", "waiting", "Needs you"],
+    ["Failed chat", "failed", "Failed"],
+    ["Unread chat", "unread", "Unread"],
+  ] as const;
+  for (const [title, status, label] of cases) {
+    const row = compact.getByText(title).closest("a")!;
+    const rings = row.querySelectorAll(
+      `.pf-provider.pf-provider-ringed > .pf-provider-status-ring.pf-state-${status}`,
+    );
+    expect(rings).toHaveLength(1);
+    expect(rings[0].getAttribute("role")).toBe("img");
+    expect(rings[0].getAttribute("aria-label")).toBe(label);
+    expect(row.querySelector(".pf-thread-state")).toBeNull();
+  }
+  const quietRow = compact.getByText("Quiet chat").closest("a")!;
+  expect(quietRow.querySelector(".pf-provider-status-ring")).toBeNull();
+  expect(quietRow.querySelector(".pf-provider-ringed")).toBeNull();
   compact.lifecycle.unmount();
 
   setCompactViewport(false);
   const desktop = mountTree([thread({ indicator: "runtime" })]);
   await desktop.findByText("Example chat");
+  const desktopRings = desktop.baseElement.querySelectorAll(
+    ".pf-provider.pf-provider-ringed > .pf-provider-status-ring.pf-state-working",
+  );
+  expect(desktopRings).toHaveLength(1);
   const pill = desktop.baseElement.querySelector(
     ".pf-thread-state.pf-state-working",
   );
   expect(pill?.textContent).toBe("Working");
-  expect(
-    desktop.baseElement.querySelector(".pf-provider > .pf-thread-state-dot"),
-  ).toBeNull();
   desktop.lifecycle.unmount();
 });
 
-it("styles the status dot as an 8px circle with the surface ring", () => {
+it("styles the provider status ring as a circular border and spins only working rings", () => {
   const css = readFileSync("style.css", "utf8");
-  const start = css.indexOf(".pf-thread-state-dot");
+  const start = css.indexOf(".pf-provider-status-ring {");
   expect(start).toBeGreaterThan(-1);
   const block = css.slice(start, css.indexOf("}", start));
-  expect(block).toContain("width: 8px");
-  expect(block).toContain("height: 8px");
   expect(block).toContain("border-radius: 50%");
-  expect(block).toContain("border-width: 0");
-  expect(block).toContain(
-    "box-shadow: 0 0 0 2px var(--pk-surface, var(--sidebar, var(--background)))",
+  expect(block).toContain("border: 1.5px solid currentColor");
+  expect(css).toMatch(
+    /\.pf-provider-status-ring\.pf-state-working\s*\{[^}]*animation:\s*pf-spin\b/,
+  );
+  expect(css).toMatch(
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.pf-provider-status-ring\.pf-state-working[^}]*animation:\s*none/,
   );
 });
 

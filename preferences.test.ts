@@ -189,6 +189,7 @@ describe("preferences", () => {
     expect(prefs.chatList.sortSectionsByActivity).toBe(true);
     expect(prefs.chatList.inactiveUnit).toBe("hours");
     expect(prefs.chatList.hideIdleHours).toBe(48);
+    expect(prefs.chatList.minVisibleSections).toBe(5);
     expect(prefs.view.density).toBe("compact");
     expect(prefs.appearance.levels.level1).toEqual({
       icon: "icon:Rocket",

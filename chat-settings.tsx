@@ -282,6 +282,24 @@ export function ChatSettings() {
           />
         </SettingRow>
         <SettingRow
+          label={t("Минимум разделов на виду")}
+          hint={t(
+            "Сколько последних использованных разделов и групп оставлять видимыми на каждом уровне, даже если они неактивны. Ноль — скрывать все неактивные.",
+          )}
+          htmlFor="pf-set-min-visible-sections"
+          disabled={settings.hideInactiveSectionDays === 0}
+        >
+          <NumberInput
+            id="pf-set-min-visible-sections"
+            value={settings.minVisibleSections}
+            min={0}
+            max={100}
+            step={1}
+            disabled={settings.hideInactiveSectionDays === 0}
+            onCommit={(minVisibleSections) => update({ minVisibleSections })}
+          />
+        </SettingRow>
+        <SettingRow
           label={t("Разделов на виду в проекте")}
           hint={t(
             "Сколько разделов показывать на каждом уровне до кнопки «Показать разделы». Ноль — показывать все.",

@@ -793,6 +793,9 @@ export const english = {
   "Скрывать разделы без активности, дней": "Hide inactive sections after, days",
   "Разделы без новых событий в чатах дольше этого срока прячутся под кнопку «Показать разделы». Ноль — не скрывать по сроку. Разделы с открытым, закреплённым, непрочитанным или работающим чатом остаются.":
     "Sections with no new chat activity for longer than this fold under «Show sections». Zero disables hiding by age. Sections with an open, pinned, unread, or active chat always stay visible.",
+  "Минимум разделов на виду": "Minimum visible sections per level",
+  "Сколько последних использованных разделов и групп оставлять видимыми на каждом уровне, даже если они неактивны. Ноль — скрывать все неактивные.":
+    "How many recently used sections and groups to keep visible at each level even when inactive. Zero allows hiding all inactive sections.",
   "Разделов на виду в проекте": "Visible sections per level",
   "Сколько разделов показывать на каждом уровне до кнопки «Показать разделы». Ноль — показывать все.":
     "How many sections to show at each level before «Show sections». Zero shows all.",

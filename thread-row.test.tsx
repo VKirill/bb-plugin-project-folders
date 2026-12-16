@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
@@ -196,7 +197,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
     );
   const expectNoPill = (view: ReturnType<typeof mount>) => {
     expect(view.baseElement.querySelector(".pf-thread-state")).toBeNull();
-    expect(view.baseElement.querySelector(".pf-thread-state-dot")).toBeNull();
+    expect(view.baseElement.querySelector(".pf-provider-status-ring")).toBeNull();
     expect(view.baseElement.querySelector(".pf-branch-flag")).toBeNull();
   };
 
@@ -409,8 +410,146 @@ it("keeps root, section and nested chat lists and Show all inside their own inde
     expect(chats.querySelector(":scope > .pf-show-more")).toBeTruthy();
     expect(chats.querySelector(".pf-folder")).toBeNull();
   }
-  expect(view.getByLabelText("Working").textContent).toBe("●");
+  const workingStatus = view.getByRole("img", { name: "Working" });
+  expect(workingStatus.classList.contains("pf-status")).toBe(true);
+  expect(workingStatus.classList.contains("pf-state-working")).toBe(true);
+  expect(workingStatus.textContent).toBe("");
+  expect(
+    workingStatus.querySelector('[data-icon="Spinner"].pf-status-spinner'),
+  ).toBeTruthy();
   expect(view.getByLabelText("Needs you").textContent).toBe("◉");
   view.lifecycle.unmount();
   state.limit = 10;
+});
+
+it("renders an animated spinner for running sessions in classic mode and honors reduced motion", async () => {
+  installTestMatchMedia();
+  state.display = "classic";
+  const app = await loadPluginApp(() => import("./app"));
+  const baseThread: PluginSidebarThread = {
+    id: "t1",
+    projectId: "p1",
+    title: "Chat",
+    titleFallback: null,
+    parentThreadId: null,
+    sectionId: null,
+    originKind: null,
+    originPluginId: null,
+    providerId: "codex",
+    hasPendingInteraction: false,
+    activity: {
+      workflows: 0,
+      backgroundAgents: 0,
+      backgroundCommands: 0,
+      planMode: 0,
+      goals: 0,
+    },
+    indicator: "none",
+    indicatorLabel: null,
+    isUnread: false,
+    isPinned: false,
+    isArchived: false,
+    environment: {
+      id: "e1",
+      name: null,
+      branchName: null,
+      providerId: null,
+      workspaceDisplayKind: null,
+    },
+    host: { id: "h1", name: "Mini" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    lastReadAt: Date.now(),
+    latestAttentionAt: Date.now(),
+  };
+  const root = {
+    id: "p1",
+    projectId: "p1",
+    hostId: "h1",
+    parentId: null,
+    path: "/work",
+    name: "Project",
+  };
+  const view = renderSlot(
+    app.threadLists[0]!,
+    { activeThreadId: null, onNavigate() {} },
+    {
+      sidebarThreads: {
+        threads: [
+          {
+            ...baseThread,
+            id: "runtime",
+            title: "Running chat",
+            indicator: "runtime",
+            indicatorLabel: "Thread working",
+          },
+          {
+            ...baseThread,
+            id: "bg",
+            title: "Background chat",
+            indicator: "unread-success",
+            indicatorLabel: "Unread thread succeeded",
+            activity: { ...baseThread.activity, backgroundAgents: 1 },
+          },
+          {
+            ...baseThread,
+            id: "waiting",
+            title: "Waiting chat",
+            indicator: "waiting-for-input",
+            indicatorLabel: "Waiting for approval",
+          },
+          {
+            ...baseThread,
+            id: "idle",
+            title: "Idle chat",
+          },
+        ],
+        projects: [],
+      },
+      rpc: {
+        list: () => ({
+          roots: [root],
+          folders: [],
+          bindings: {},
+          errors: [],
+          machines: [{ id: "h1", name: "Mini", connected: true }],
+        }),
+      },
+    },
+  );
+
+  await view.findByText("Idle chat");
+  const runtimeLink = view.getByText("Running chat").closest("a")!;
+  const runtimeSpinner = within(runtimeLink).getByRole("img", {
+    name: "Thread working",
+  });
+  expect(runtimeSpinner.classList.contains("pf-state-working")).toBe(true);
+  expect(
+    runtimeSpinner.querySelector('[data-icon="Spinner"].pf-status-spinner'),
+  ).toBeTruthy();
+
+  const bgLink = view.getByText("Background chat").closest("a")!;
+  const bgSpinner = within(bgLink).getByRole("img", { name: "Working" });
+  expect(
+    bgSpinner.querySelector('[data-icon="Spinner"].pf-status-spinner'),
+  ).toBeTruthy();
+
+  const waitingLink = view.getByText("Waiting chat").closest("a")!;
+  const waitingMarker = within(waitingLink).getByRole("img", {
+    name: "Waiting for approval",
+  });
+  expect(waitingMarker.textContent).toBe("◉");
+  expect(waitingMarker.querySelector(".pf-status-spinner")).toBeNull();
+
+  const idleLink = view.getByText("Idle chat").closest("a")!;
+  expect(idleLink.querySelector(".pf-status")).toBeNull();
+  view.lifecycle.unmount();
+
+  const css = readFileSync("style.css", "utf8");
+  expect(css).toMatch(
+    /\.pf-status\s+\.pf-status-spinner\s*\{[^}]*animation:\s*pf-spin\b/,
+  );
+  expect(css).toMatch(
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.pf-status\s+\.pf-status-spinner[^}]*animation:\s*none/,
+  );
 });

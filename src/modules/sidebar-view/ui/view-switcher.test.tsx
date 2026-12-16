@@ -112,7 +112,12 @@ const makeThread = (
 
 function mountTree(
   threads: PluginSidebarThread[],
-  folders: Array<typeof root>,
+  folders: Array<
+    Omit<typeof root, "parentId"> & {
+      parentId: string | null;
+      kind?: "folder" | "group";
+    }
+  >,
   bindings: Record<string, string>,
   activeThreadId: string | null = null,
 ) {
@@ -208,6 +213,7 @@ describe("sidebar view switcher and inactive section folding", () => {
       chatList: {
         ...defaultPrefs.chatList,
         hideInactiveSectionDays: 14,
+        minVisibleSections: 1,
       },
     };
     const folders = [
@@ -242,6 +248,67 @@ describe("sidebar view switcher and inactive section folding", () => {
     expect(await view.findByText("Старый раздел 1")).toBeTruthy();
     expect(view.getByText("Старый раздел 2")).toBeTruthy();
     expect(view.getByRole("button", { name: "Свернуть разделы" })).toBeTruthy();
+    view.lifecycle.unmount();
+  });
+
+  it("keeps at least minVisibleSections recent subsections/groups visible inside a parent section", async () => {
+    localStorage.setItem("project-folders:language", "ru");
+    state.prefs = {
+      ...structuredClone(defaultPrefs),
+      chatList: {
+        ...defaultPrefs.chatList,
+        autoCollapseInactive: false,
+        hideInactiveSectionDays: 7,
+        minVisibleSections: 3,
+      },
+    };
+    const folders = [
+      { ...root, id: "parent", name: "Родительский раздел", path: "/work/parent" },
+      { ...root, id: "sub-1", parentId: "parent", name: "Недавний подраздел", path: "/work/parent/1" },
+      { ...root, id: "sub-2", parentId: "parent", name: "Группа 1", path: "@group/sub-2", kind: "group" as const },
+      { ...root, id: "sub-3", parentId: "parent", name: "Средний подраздел", path: "/work/parent/3" },
+      { ...root, id: "sub-4", parentId: "parent", name: "Очень старый подраздел", path: "/work/parent/4" },
+    ];
+    const now = Date.now();
+    const threads = [
+      makeThread("t1", "e1", {
+        createdAt: now - 30 * DAY,
+        updatedAt: now - 10 * DAY,
+        latestAttentionAt: now - 10 * DAY,
+        experimental_statusChangedAt: now - 10 * DAY,
+      }),
+      makeThread("t2", "e2", {
+        createdAt: now - 30 * DAY,
+        updatedAt: now - 15 * DAY,
+        latestAttentionAt: now - 15 * DAY,
+        experimental_statusChangedAt: now - 15 * DAY,
+      }),
+      makeThread("t3", "e3", {
+        createdAt: now - 30 * DAY,
+        updatedAt: now - 20 * DAY,
+        latestAttentionAt: now - 20 * DAY,
+        experimental_statusChangedAt: now - 20 * DAY,
+      }),
+      makeThread("t4", "e4", {
+        createdAt: now - 60 * DAY,
+        updatedAt: now - 50 * DAY,
+        latestAttentionAt: now - 50 * DAY,
+        experimental_statusChangedAt: now - 50 * DAY,
+      }),
+    ];
+    const view = mountTree(threads, folders, {
+      e1: "sub-1",
+      e2: "sub-2",
+      e3: "sub-3",
+      e4: "sub-4",
+    });
+
+    expect(await view.findByText("Родительский раздел")).toBeTruthy();
+    expect(view.getByText("Недавний подраздел")).toBeTruthy();
+    expect(view.getByText("Группа 1")).toBeTruthy();
+    expect(view.getByText("Средний подраздел")).toBeTruthy();
+    expect(view.queryByText("Очень старый подраздел")).toBeNull();
+    expect(view.getByRole("button", { name: "Показать разделы (1)" })).toBeTruthy();
     view.lifecycle.unmount();
   });
 });

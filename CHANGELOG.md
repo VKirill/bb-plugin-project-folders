@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.5
+
+- Add **Minimum visible sections per level** (`minVisibleSections`, default `5`, range `0–100`) under **Chat list** settings so inactivity-based hiding (`hideInactiveSectionDays`) never folds every section, subsection, or group down to zero: when active siblings fall below the floor, the most recently active inactive items stay visible in their natural order (capped by `sectionLimit` when set; `0` restores hiding all inactive items).
+
+## 0.17.4
+
+- Use status-colored rings around the provider icon (`.pf-provider-status-ring`) for all active chat states in **Provider and status** (`provider-status`) mode: spinning blue arc while working, solid amber ring when waiting for input, solid red ring on failure, solid green ring for unread replies, and a clean icon without a ring when idle.
+
+## 0.17.3
+
+- Orbit the animated working spinner ring directly around the provider icon (`.pf-provider-spinner-ring`) in **Provider and status** (`provider-status`) mode instead of taking extra space beside the title, keeping the provider glyph centered inside the spinning accent ring across narrow, wide, and compact rows (honoring `prefers-reduced-motion: reduce`).
+
+## 0.17.2
+
+- Show an animated `Spinner` icon for running sessions in **Provider and status** (`provider-status`) mode too: replace the static blue dot on narrow desktop sidebars and compact/mobile rows with a spinning accent icon beside the title, and include a spinning icon inside the **Working** pill on wide rows (honoring `prefers-reduced-motion: reduce`).
+
+## 0.17.1
+
+- Replace the static bullet (`●`) next to running chats in the default (`classic`) chat-list style with an animated `Spinner` icon colored with the theme's working-status accent (honoring `prefers-reduced-motion: reduce`), covering runtime turns as well as active workflows, background agents, background commands, and plan mode while keeping `◉` for sessions waiting on input.
+
 ## 0.17.0
 
 - Add **top-level project groups** above projects (e.g., Work, Clients, Personal) with collapsible headers in both the sidebar tree and management page, custom icon/color/fill styling, hide/show toggles, drag-and-drop project assignment, hierarchical notification cascading to member projects, full backup/restore support, CLI commands (`project-group-create|rename|delete|assign`), and 11-language localization.
