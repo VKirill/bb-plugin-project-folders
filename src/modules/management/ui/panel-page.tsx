@@ -121,6 +121,7 @@ import {
   ProjectWorkingFoldersPane,
   useWorkingFoldersAvailable,
 } from "../../working-folders";
+import { ProjectSettingsPage } from "../../project-settings";
 import { ArchiveList } from "./settings-page";
 import CopiesDialog from "./dialogs/copies-dialog";
 import FolderDialog from "./dialogs/folder-dialog";
@@ -1999,6 +2000,8 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           )}
         </section>
       );
+  if (action === "project-settings" && projectId)
+    return <ProjectSettingsPage key={projectId} projectId={projectId} />;
   if (action === "chat")
     return f ? (
       <div className="pf-native-compose" ref={composeRef}>
