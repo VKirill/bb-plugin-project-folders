@@ -882,4 +882,7 @@ export const english = {
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "Folder management is not available in this BB version; paths are read-only.",
   "Значения по умолчанию недоступны в этой версии BB.": "Thread defaults are not available in this BB version.",
   "Переменные окружения недоступны в этой версии BB.": "Environment variables are not available in this BB version.",
+  "Заменить значение": "Replace value",
+  "Переменная с таким именем уже есть.": "A variable with this name already exists.",
+  "Переменная с таким именем уже есть: замените её значение.": "A variable with this name already exists: replace its value.",
 } as const;

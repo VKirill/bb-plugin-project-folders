@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "../../../../components/ui/button";
 import { Icon } from "../../../../components/ui/icon";
@@ -47,13 +47,26 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
   const [variable, setVariable] = useState({ name: "", value: "", note: "" });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteFiles, setDeleteFiles] = useState<"keep" | "archive">("keep");
+  /** BB reuses the panel on subPath changes; stale replies must not land. */
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  /** Bumped per browse request so superseded listings are ignored. */
+  const browseSeq = useRef(0);
 
   const load = useCallback(async () => {
     try {
-      setData(await rpc.call("project_settings_get", { projectId }));
-      setError("");
+      const next = await rpc.call("project_settings_get", { projectId });
+      if (alive.current) {
+        setData(next);
+        setError("");
+      }
     } catch (e) {
-      setError(errorText(e));
+      if (alive.current) setError(errorText(e));
     }
   }, [projectId, rpc]);
   useEffect(() => {
@@ -64,6 +77,7 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
 
   /** Runs a mutation and reloads; the result says whether it worked. */
   const run = async (work: () => Promise<unknown>): Promise<boolean> => {
+    if (!alive.current) return false;
     setBusy(true);
     setError("");
     try {
@@ -71,10 +85,10 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
       await load();
       return true;
     } catch (e) {
-      setError(errorText(e));
+      if (alive.current) setError(errorText(e));
       return false;
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   };
 
@@ -84,28 +98,40 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
     data?.sources.find((s) => s.hostId === hostId) ?? null;
 
   const openBrowse = async (target: BrowseTarget, path: string) => {
+    const seq = ++browseSeq.current;
     setBrowse({ target, path });
+    // The old listing must not stay selectable while the new one loads.
     setListing(null);
     setError("");
     try {
-      setListing(
-        await rpc.call("project_browse", {
-          hostId: target.hostId,
-          ...(path ? { path } : {}),
-        }),
-      );
+      const next = await rpc.call("project_browse", {
+        hostId: target.hostId,
+        ...(path ? { path } : {}),
+      });
+      if (alive.current && seq === browseSeq.current) setListing(next);
     } catch (e) {
-      setError(errorText(e));
+      if (alive.current && seq === browseSeq.current) setError(errorText(e));
     }
   };
   const refreshBrowse = (path: string) => {
     if (!browse) return;
+    const seq = ++browseSeq.current;
+    setListing(null);
     void rpc
       .call("project_browse", { hostId: browse.target.hostId, path })
-      .then(setListing, (e) => setError(errorText(e)));
+      .then(
+        (next) => {
+          if (alive.current && seq === browseSeq.current) setListing(next);
+        },
+        (e) => {
+          if (alive.current && seq === browseSeq.current)
+            setError(errorText(e));
+        },
+      );
   };
   const chooseFolder = (picked: string) => {
     const target = browse?.target;
+    browseSeq.current++;
     setBrowse(null);
     setListing(null);
     if (!target) return;
@@ -145,7 +171,15 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
     );
   };
 
-  const addVariable = () => {
+  const variableName = variable.name.trim();
+  const variableExists =
+    data?.variables.some((item) => item.name === variableName) ?? false;
+
+  /**
+   * BB's set call replaces an existing value by name, so "add" refuses a
+   * duplicate and replacement is a separate, explicit action.
+   */
+  const saveVariable = (replace: boolean) => {
     const name = variable.name.trim();
     const value = variable.value;
     const note = variable.note.trim();
@@ -155,6 +189,10 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
           "Неверное имя переменной. Используются заглавные буквы, цифры и подчёркивания.",
         ),
       );
+      return;
+    }
+    if (!replace && data?.variables.some((item) => item.name === name)) {
+      setError(t("Переменная с таким именем уже есть."));
       return;
     }
     setVariable({ name: "", value: "", note: "" });
@@ -169,13 +207,20 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
   };
 
   const deleteProject = () => {
+    if (!alive.current) return;
     setBusy(true);
     setError("");
     void rpc
       .call("project_delete", { projectId, files: deleteFiles })
-      .then(() => nav.toPluginPanel("folders"))
-      .catch((e) => setError(errorText(e)))
-      .finally(() => setBusy(false));
+      .then(() => {
+        if (alive.current) void nav.toPluginPanel("folders");
+      })
+      .catch((e) => {
+        if (alive.current) setError(errorText(e));
+      })
+      .finally(() => {
+        if (alive.current) setBusy(false);
+      });
   };
 
   const permissionLabel = (mode: string) =>
@@ -193,8 +238,12 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
   const workingMachine = data?.machines.find((m) => m.id === workingHost);
 
   return (
+    // The panel clips overflowing content. As a flex item, this root gets
+    // its automatic minimum size zeroed by the overflow and shrinks to the
+    // pane, so the page scrolls inside itself — the same layout the
+    // management panel uses (.pf-panel).
     <div
-      className="mx-auto w-full max-w-3xl space-y-6 p-4 md:p-6"
+      className="mx-auto w-full max-w-3xl space-y-6 overflow-y-auto p-4 md:p-6"
       dir={direction()}
     >
       <header className="flex items-center gap-2">
@@ -398,6 +447,7 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
                   refresh={() => refreshBrowse(browse.path)}
                   onBusyChange={setBusy}
                   onBack={() => {
+                    browseSeq.current++;
                     setBrowse(null);
                     setListing(null);
                   }}
@@ -567,15 +617,33 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
                       }
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !variable.name.trim() || !variable.value}
-                    onClick={addVariable}
-                  >
-                    {t("Добавить переменную")}
-                  </Button>
+                  {variableExists ? (
+                    <span
+                      title={t(
+                        "Переменная с таким именем уже есть: замените её значение.",
+                      )}
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || !variable.value}
+                        onClick={() => saveVariable(true)}
+                      >
+                        {t("Заменить значение")}
+                      </Button>
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || !variable.name.trim() || !variable.value}
+                      onClick={() => saveVariable(false)}
+                    >
+                      {t("Добавить переменную")}
+                    </Button>
+                  )}
                 </div>
                 {data.inheritedVariables.length > 0 && (
                   <div className="pt-2">

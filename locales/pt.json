@@ -702,5 +702,8 @@
   "Удалить проект «{name}» и все его чаты?": "Excluir «{name}» e todos os seus chats?",
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "O gerenciamento de pastas não está disponível nesta versão do BB; os caminhos são somente leitura.",
   "Значения по умолчанию недоступны в этой версии BB.": "Os padrões do chat não estão disponíveis nesta versão do BB.",
-  "Переменные окружения недоступны в этой версии BB.": "As variáveis de ambiente não estão disponíveis nesta versão do BB."
+  "Переменные окружения недоступны в этой версии BB.": "As variáveis de ambiente não estão disponíveis nesta versão do BB.",
+  "Заменить значение": "Substituir valor",
+  "Переменная с таким именем уже есть.": "Já existe uma variável com esse nome.",
+  "Переменная с таким именем уже есть: замените её значение.": "Já existe uma variável com esse nome: substitua o valor."
 }

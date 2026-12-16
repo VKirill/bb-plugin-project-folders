@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
-import { projectSettingsHandlers } from "./index";
+import { projectSettingsHandlers, redactGitRemote } from "./index";
 
 const project = {
   id: "p1",
   name: "Main App",
-  gitRemoteUrl: null,
+  gitRemoteUrl: "https://user:secret@github.com/a/b.git",
   createdAt: 0,
   sources: [{ id: "s1", hostId: "h1", path: "/work/main", isDefault: true }],
 };
@@ -24,10 +24,29 @@ const makeBb = (extra: Record<string, unknown>) =>
     },
   }) as never;
 
-const connectedHost = async (id: string) => ({ id });
+/** Records copy-workflow calls instead of running the real workflows. */
+const makeCopy = (calls: string[]) => ({
+  copy_add: async (input: { hostId: string; path: string }) => {
+    calls.push(`add:${input.hostId}:${input.path}`);
+    return { ok: true as const };
+  },
+  copy_edit: async (input: { hostId: string; path: string }) => {
+    calls.push(`edit:${input.hostId}:${input.path}`);
+    return { ok: true as const };
+  },
+  copy_remove: async (input: { hostId: string }) => {
+    calls.push(`remove:${input.hostId}`);
+    return { ok: true as const };
+  },
+});
 
 it("degrades gracefully when the host lacks the newer project APIs", async () => {
-  const handlers = projectSettingsHandlers(makeBb({}), connectedHost, () => {});
+  const handlers = projectSettingsHandlers(
+    makeBb({}),
+
+    () => {},
+    () => makeCopy([]),
+  );
   const result = await handlers.project_settings_get({ projectId: "p1" });
   expect(result.capabilities).toEqual({
     folders: false,
@@ -72,8 +91,9 @@ it("reports full capabilities when the host exposes the APIs", async () => {
       setMachineEnvironmentVariable: async () => {},
       deleteMachineEnvironmentVariable: async () => {},
     }),
-    connectedHost,
+
     () => {},
+    () => makeCopy([]),
   );
   const result = await handlers.project_settings_get({ projectId: "p1" });
   expect(result.capabilities).toEqual({
@@ -83,4 +103,69 @@ it("reports full capabilities when the host exposes the APIs", async () => {
   });
   expect(result.defaults?.model).toBe("m");
   expect(result.variables).toEqual([{ name: "A_B", note: null }]);
+});
+
+it("redacts embedded credentials from the git remote", async () => {
+  const handlers = projectSettingsHandlers(
+    makeBb({}),
+
+    () => {},
+    () => makeCopy([]),
+  );
+  const result = await handlers.project_settings_get({ projectId: "p1" });
+  expect(result.project.gitRemoteUrl).toBe("https://github.com/a/b.git");
+});
+
+it("routes folder mutations through the copy workflows", async () => {
+  const calls: string[] = [];
+  const handlers = projectSettingsHandlers(
+    makeBb({
+      sources: {
+        add: async () => {},
+        update: async () => {},
+        delete: async () => {},
+      },
+    }),
+
+    () => {},
+    () => makeCopy(calls),
+  );
+  await handlers.project_settings_source_add({
+    projectId: "p1",
+    hostId: "h1",
+    path: "/work/new",
+  });
+  await handlers.project_settings_source_update({
+    projectId: "p1",
+    sourceId: "s1",
+    path: "/work/moved",
+  });
+  // The default-only action stays out of copy_edit.
+  await handlers.project_settings_source_update({
+    projectId: "p1",
+    sourceId: "s1",
+    isDefault: true,
+  });
+  await handlers.project_settings_source_remove({
+    projectId: "p1",
+    sourceId: "s1",
+  });
+  expect(calls).toEqual([
+    "add:h1:/work/new",
+    "edit:h1:/work/moved",
+    "remove:h1",
+  ]);
+});
+
+it("redacts credentials without touching plain or scp-style remotes", () => {
+  expect(redactGitRemote("https://x-access-token@github.com/a/b.git")).toBe(
+    "https://github.com/a/b.git",
+  );
+  expect(redactGitRemote("https://github.com/a/b.git")).toBe(
+    "https://github.com/a/b.git",
+  );
+  expect(redactGitRemote("git@github.com:a/b.git")).toBe(
+    "git@github.com:a/b.git",
+  );
+  expect(redactGitRemote(null)).toBeNull();
 });

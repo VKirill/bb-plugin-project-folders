@@ -2770,7 +2770,7 @@ export default async function plugin(bb: BbPluginApi) {
   const threadContextUsage = createThreadContextUsageModule(bb);
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
-    ...projectSettingsHandlers(bb, connectedHost, changed),
+    ...projectSettingsHandlers(bb, changed, () => handlers),
     ...machineExecutionHandlers(machineExecution),
     session_policy_capability: () => ({
       available: sessionPolicies.available,
