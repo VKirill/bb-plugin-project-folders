@@ -31,8 +31,19 @@ export const projectSettingsDefaultsSchema = z
   })
   .nullable();
 
+/**
+ * Which parts of the host SDK the running BB build exposes. The page degrades
+ * gracefully: sections whose capability is false show a notice instead.
+ */
+export const projectSettingsCapabilitiesSchema = z.object({
+  folders: z.boolean(),
+  defaults: z.boolean(),
+  environment: z.boolean(),
+});
+
 /** Everything the project settings page needs, in one round trip. */
 export const projectSettingsGetOutputSchema = z.object({
+  capabilities: projectSettingsCapabilitiesSchema,
   project: z.object({
     id: z.string(),
     name: z.string(),

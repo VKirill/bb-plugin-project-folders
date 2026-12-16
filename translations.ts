@@ -879,4 +879,7 @@ export const english = {
   "Опасная зона": "Danger zone",
   "Удаление проекта удалит его и все чаты внутри, включая архивные. Папки на устройствах останутся на месте.": "Deleting the project removes it and every chat in it, including archived ones. The folders on devices stay in place.",
   "Удалить проект «{name}» и все его чаты?": "Delete “{name}” and all its chats?",
+  "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "Folder management is not available in this BB version; paths are read-only.",
+  "Значения по умолчанию недоступны в этой версии BB.": "Thread defaults are not available in this BB version.",
+  "Переменные окружения недоступны в этой версии BB.": "Environment variables are not available in this BB version.",
 } as const;

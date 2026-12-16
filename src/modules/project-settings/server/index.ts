@@ -30,21 +30,43 @@ export function projectSettingsHandlers(
     if (!VARIABLE_NAME_PATTERN.test(name) || name.length > 128)
       throw userError("srv_variable_name_invalid");
   };
+  // Older BB builds do not expose every project API yet; feature-test instead
+  // of checking versions so the page degrades instead of failing.
+  const projectsSdk = bb.sdk.projects as unknown as Record<string, unknown>;
+  const sourcesSdk = projectsSdk.sources as Record<string, unknown> | undefined;
+  const capabilities = {
+    folders: ["add", "update", "delete"].every(
+      (key) => typeof sourcesSdk?.[key] === "function",
+    ),
+    defaults: typeof projectsSdk.defaultExecutionOptions === "function",
+    environment: [
+      "machineEnvironment",
+      "setMachineEnvironmentVariable",
+      "deleteMachineEnvironmentVariable",
+    ].every((key) => typeof projectsSdk[key] === "function"),
+  };
+  const requireFolderSupport = () => {
+    if (!capabilities.folders) throw userError("srv_host_feature_missing");
+  };
+  const requireEnvironmentSupport = () => {
+    if (!capabilities.environment) throw userError("srv_host_feature_missing");
+  };
   return {
     project_settings_get: async ({ projectId }): Promise<ProjectSettings> => {
       const [project, defaults, environment, hosts] = await Promise.all([
-        bb.sdk.projects
-          .get({ projectId })
-          .catch((e: unknown) => {
-            throw isMissingProject(e)
-              ? userError("srv_project_not_found")
-              : e;
-          }),
-        bb.sdk.projects.defaultExecutionOptions({ projectId }),
-        bb.sdk.projects.machineEnvironment({ projectId }),
+        bb.sdk.projects.get({ projectId }).catch((e: unknown) => {
+          throw isMissingProject(e) ? userError("srv_project_not_found") : e;
+        }),
+        capabilities.defaults
+          ? bb.sdk.projects.defaultExecutionOptions({ projectId })
+          : Promise.resolve(null),
+        capabilities.environment
+          ? bb.sdk.projects.machineEnvironment({ projectId })
+          : Promise.resolve(null),
         bb.sdk.hosts.list(),
       ]);
       return {
+        capabilities,
         project: {
           id: project.id,
           name: project.name,
@@ -72,14 +94,16 @@ export function projectSettingsHandlers(
                 reasoningLevel: defaults.reasoningLevel,
                 serviceTier: defaults.serviceTier,
               },
-        variables: environment.variables.map((v) => ({
+        variables: (environment?.variables ?? []).map((v) => ({
           name: v.name,
           note: v.note,
         })),
-        inheritedVariables: environment.inheritedVariables.map((v) => ({
-          name: v.name,
-          note: v.note,
-        })),
+        inheritedVariables: (environment?.inheritedVariables ?? []).map(
+          (v) => ({
+            name: v.name,
+            note: v.note,
+          }),
+        ),
       };
     },
     project_settings_rename: async ({ projectId, name }) => {
@@ -88,6 +112,7 @@ export function projectSettingsHandlers(
       return { ok: true };
     },
     project_settings_source_add: async ({ projectId, hostId, path }) => {
+      requireFolderSupport();
       requireAbsolutePath(path);
       const host = await connectedHost(hostId);
       await bb.sdk.projects.sources.add({
@@ -105,6 +130,7 @@ export function projectSettingsHandlers(
       path,
       isDefault,
     }) => {
+      requireFolderSupport();
       if (path !== undefined) requireAbsolutePath(path);
       await bb.sdk.projects.sources.update({
         projectId,
@@ -117,11 +143,13 @@ export function projectSettingsHandlers(
       return { ok: true };
     },
     project_settings_source_remove: async ({ projectId, sourceId }) => {
+      requireFolderSupport();
       await bb.sdk.projects.sources.delete({ projectId, sourceId });
       changed();
       return { ok: true };
     },
     project_settings_variable_set: async ({ projectId, name, value, note }) => {
+      requireEnvironmentSupport();
       requireVariableName(name);
       await bb.sdk.projects.setMachineEnvironmentVariable({
         projectId,
@@ -133,6 +161,7 @@ export function projectSettingsHandlers(
       return { ok: true };
     },
     project_settings_variable_remove: async ({ projectId, name }) => {
+      requireEnvironmentSupport();
       await bb.sdk.projects.deleteMachineEnvironmentVariable({
         projectId,
         name,

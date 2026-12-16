@@ -9,10 +9,7 @@ import { direction, t, useLanguage } from "../../../../i18n";
 import type { rpcContract } from "../../../../server";
 import { SettingRow, SettingsGroup } from "../../../../settings-ui";
 import { ProjectWorkingFoldersPane } from "../../working-folders";
-import {
-  VARIABLE_NAME_PATTERN,
-  type ProjectSettings,
-} from "../contract";
+import { VARIABLE_NAME_PATTERN, type ProjectSettings } from "../contract";
 
 type Listing = {
   path: string;
@@ -189,7 +186,9 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
     })[mode] ?? mode;
 
   const workingSource =
-    data?.sources.find((s) => s.hostId === wfHostId) ?? data?.sources[0] ?? null;
+    data?.sources.find((s) => s.hostId === wfHostId) ??
+    data?.sources[0] ??
+    null;
   const workingHost = workingSource?.hostId ?? null;
   const workingMachine = data?.machines.find((m) => m.id === workingHost);
 
@@ -273,6 +272,13 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
               "Папки проекта на каждом устройстве. Чаты этого проекта работают в них.",
             )}
           >
+            {!data.capabilities.folders && (
+              <p className="text-muted-foreground text-sm">
+                {t(
+                  "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.",
+                )}
+              </p>
+            )}
             {data.machines.map((machine) => {
               const source = sourceOf(machine.id);
               return (
@@ -294,74 +300,77 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
                     </p>
                   </div>
                   <div className="pf-srow-control">
-                    {!source ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || !machine.connected || browse !== null}
-                        onClick={() =>
-                          void openBrowse(
-                            { kind: "add", hostId: machine.id },
-                            "",
-                          )
-                        }
-                      >
-                        {t("Настроить")}
-                      </Button>
-                    ) : (
-                      <div className="flex items-center gap-1">
+                    {data.capabilities.folders &&
+                      (!source ? (
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t("Изменить путь")}
-                          disabled={busy || browse !== null}
+                          variant="outline"
+                          size="sm"
+                          disabled={
+                            busy || !machine.connected || browse !== null
+                          }
                           onClick={() =>
                             void openBrowse(
-                              {
-                                kind: "update",
-                                sourceId: source.id,
-                                hostId: machine.id,
-                              },
-                              source.path,
+                              { kind: "add", hostId: machine.id },
+                              "",
                             )
                           }
                         >
-                          <Icon name="FolderEdit" />
+                          {t("Настроить")}
                         </Button>
-                        {!source.isDefault && (
+                      ) : (
+                        <div className="flex items-center gap-1">
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={t("Сделать основным")}
-                            disabled={busy}
+                            aria-label={t("Изменить путь")}
+                            disabled={busy || browse !== null}
                             onClick={() =>
-                              void run(() =>
-                                rpc.call("project_settings_source_update", {
-                                  projectId,
+                              void openBrowse(
+                                {
+                                  kind: "update",
                                   sourceId: source.id,
-                                  isDefault: true,
-                                }),
+                                  hostId: machine.id,
+                                },
+                                source.path,
                               )
                             }
                           >
-                            <Icon name="CircleCheck" />
+                            <Icon name="FolderEdit" />
                           </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={t("Удалить")}
-                          disabled={busy}
-                          onClick={() => removeSource(source.id)}
-                        >
-                          <Icon name="Trash2" />
-                        </Button>
-                      </div>
-                    )}
+                          {!source.isDefault && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t("Сделать основным")}
+                              disabled={busy}
+                              onClick={() =>
+                                void run(() =>
+                                  rpc.call("project_settings_source_update", {
+                                    projectId,
+                                    sourceId: source.id,
+                                    isDefault: true,
+                                  }),
+                                )
+                              }
+                            >
+                              <Icon name="CircleCheck" />
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t("Удалить")}
+                            disabled={busy}
+                            onClick={() => removeSource(source.id)}
+                          >
+                            <Icon name="Trash2" />
+                          </Button>
+                        </div>
+                      ))}
                   </div>
                 </div>
               );
@@ -433,7 +442,11 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
               "Значения, с которых начинаются новые чаты проекта. Задаются в самом чате.",
             )}
           >
-            {data.defaults === null ? (
+            {!data.capabilities.defaults ? (
+              <p className="text-muted-foreground text-sm">
+                {t("Значения по умолчанию недоступны в этой версии BB.")}
+              </p>
+            ) : data.defaults === null ? (
               <p className="text-muted-foreground text-sm">
                 {t(
                   "Ещё не было чатов в этом проекте. Настройки первого чата станут значениями по умолчанию.",
@@ -474,99 +487,109 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
             title={t("Переменные окружения")}
             hint={t("Переменные этого проекта видны агентам в его чатах.")}
           >
-            {data.variables.length === 0 && (
+            {!data.capabilities.environment ? (
               <p className="text-muted-foreground text-sm">
-                {t("Переменные не добавлены.")}
+                {t("Переменные окружения недоступны в этой версии BB.")}
               </p>
-            )}
-            {data.variables.map((item) => (
-              <div className="pf-srow" key={item.name}>
-                <div className="pf-srow-text">
-                  <label className="font-mono text-xs">{item.name}</label>
-                  <p className="text-muted-foreground text-xs">
-                    {item.note || t("Значение скрыто")}
+            ) : (
+              <>
+                {data.variables.length === 0 && (
+                  <p className="text-muted-foreground text-sm">
+                    {t("Переменные не добавлены.")}
                   </p>
-                </div>
-                <div className="pf-srow-control">
+                )}
+                {data.variables.map((item) => (
+                  <div className="pf-srow" key={item.name}>
+                    <div className="pf-srow-text">
+                      <label className="font-mono text-xs">{item.name}</label>
+                      <p className="text-muted-foreground text-xs">
+                        {item.note || t("Значение скрыто")}
+                      </p>
+                    </div>
+                    <div className="pf-srow-control">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t("Удалить")}
+                        disabled={busy}
+                        onClick={() =>
+                          void run(() =>
+                            rpc.call("project_settings_variable_remove", {
+                              projectId,
+                              name: item.name,
+                            }),
+                          )
+                        }
+                      >
+                        <Icon name="Trash2" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-end gap-2 pt-2">
+                  <div className="min-w-32 flex-1">
+                    <label className="text-muted-foreground mb-1 block text-xs">
+                      {t("Имя переменной")}
+                    </label>
+                    <Input
+                      value={variable.name}
+                      placeholder="MY_VAR"
+                      disabled={busy}
+                      onChange={(e) =>
+                        setVariable((v) => ({ ...v, name: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="min-w-32 flex-1">
+                    <label className="text-muted-foreground mb-1 block text-xs">
+                      {t("Значение")}
+                    </label>
+                    <Input
+                      type="password"
+                      value={variable.value}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setVariable((v) => ({ ...v, value: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="min-w-32 flex-1">
+                    <label className="text-muted-foreground mb-1 block text-xs">
+                      {t("Заметка")}
+                    </label>
+                    <Input
+                      value={variable.note}
+                      maxLength={1024}
+                      disabled={busy}
+                      onChange={(e) =>
+                        setVariable((v) => ({ ...v, note: e.target.value }))
+                      }
+                    />
+                  </div>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("Удалить")}
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() =>
-                        rpc.call("project_settings_variable_remove", {
-                          projectId,
-                          name: item.name,
-                        }),
-                      )
-                    }
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !variable.name.trim() || !variable.value}
+                    onClick={addVariable}
                   >
-                    <Icon name="Trash2" />
+                    {t("Добавить переменную")}
                   </Button>
                 </div>
-              </div>
-            ))}
-            <div className="flex flex-wrap items-end gap-2 pt-2">
-              <div className="min-w-32 flex-1">
-                <label className="text-muted-foreground mb-1 block text-xs">
-                  {t("Имя переменной")}
-                </label>
-                <Input
-                  value={variable.name}
-                  placeholder="MY_VAR"
-                  disabled={busy}
-                  onChange={(e) =>
-                    setVariable((v) => ({ ...v, name: e.target.value }))
-                  }
-                />
-              </div>
-              <div className="min-w-32 flex-1">
-                <label className="text-muted-foreground mb-1 block text-xs">
-                  {t("Значение")}
-                </label>
-                <Input
-                  type="password"
-                  value={variable.value}
-                  disabled={busy}
-                  onChange={(e) =>
-                    setVariable((v) => ({ ...v, value: e.target.value }))
-                  }
-                />
-              </div>
-              <div className="min-w-32 flex-1">
-                <label className="text-muted-foreground mb-1 block text-xs">
-                  {t("Заметка")}
-                </label>
-                <Input
-                  value={variable.note}
-                  maxLength={1024}
-                  disabled={busy}
-                  onChange={(e) =>
-                    setVariable((v) => ({ ...v, note: e.target.value }))
-                  }
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy || !variable.name.trim() || !variable.value}
-                onClick={addVariable}
-              >
-                {t("Добавить переменную")}
-              </Button>
-            </div>
-            {data.inheritedVariables.length > 0 && (
-              <div className="pt-2">
-                <p className="text-muted-foreground mb-1 text-xs">
-                  {t("Наследуемые переменные")}
-                </p>
-                <p className="text-muted-foreground font-mono text-xs">
-                  {data.inheritedVariables.map((item) => item.name).join(", ")}
-                </p>
-              </div>
+                {data.inheritedVariables.length > 0 && (
+                  <div className="pt-2">
+                    <p className="text-muted-foreground mb-1 text-xs">
+                      {t("Наследуемые переменные")}
+                    </p>
+                    <p className="text-muted-foreground font-mono text-xs">
+                      {data.inheritedVariables
+                        .map((item) => item.name)
+                        .join(", ")}
+                    </p>
+                  </div>
+                )}
+              </>
             )}
           </SettingsGroup>
 

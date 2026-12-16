@@ -699,5 +699,8 @@
   "Неверное имя переменной. Используются заглавные буквы, цифры и подчёркивания.": "Nombre de variable no válido. Usa letras mayúsculas, números y guiones bajos.",
   "Опасная зона": "Zona de peligro",
   "Удаление проекта удалит его и все чаты внутри, включая архивные. Папки на устройствах останутся на месте.": "Eliminar el proyecto lo elimina a él y a todos sus chats, incluidos los archivados. Las carpetas en los dispositivos se quedan en su sitio.",
-  "Удалить проект «{name}» и все его чаты?": "¿Eliminar «{name}» y todos sus chats?"
+  "Удалить проект «{name}» и все его чаты?": "¿Eliminar «{name}» y todos sus chats?",
+  "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "La gestión de carpetas no está disponible en esta versión de BB; las rutas son de solo lectura.",
+  "Значения по умолчанию недоступны в этой версии BB.": "Los valores predeterminados del chat no están disponibles en esta versión de BB.",
+  "Переменные окружения недоступны в этой версии BB.": "Las variables de entorno no están disponibles en esta versión de BB."
 }
