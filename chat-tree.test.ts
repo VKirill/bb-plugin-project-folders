@@ -6,6 +6,7 @@ import {
   buildChatTree,
   descendantsOf,
   parseCollapsedChats,
+  parseExpandedChats,
   visibleChatRows,
   type ChatNode,
   type TreeChat,
@@ -202,7 +203,7 @@ describe("visibleChatRows", () => {
     lastReadAt: NOW - 5 * HOUR,
   };
 
-  it("limits actual rows and summarises the hidden part of a branch", () => {
+  it("collapses subthreads by default and counts only root chats toward the limit", () => {
     const roots = tree([
       chat("a"),
       chat("a1", "a"),
@@ -211,12 +212,13 @@ describe("visibleChatRows", () => {
       chat("c"),
     ]);
     const shown = visibleChatRows(roots, { ...params, limit: 2 });
-    expect(ids(shown)).toEqual(["a", "a1"]);
+    expect(ids(shown)).toEqual(["a", "b"]);
     expect(shown.hasHidden).toBe(true);
-    expect(shown.rows[0]!.summary?.count).toBe(1);
+    expect(shown.rows[0]!.expanded).toBe(false);
+    expect(shown.rows[0]!.summary?.count).toBe(2);
   });
 
-  it("keeps other roots when a branch is unfolded by hand", () => {
+  it("keeps all root chats within the limit when a branch is expanded", () => {
     const roots = tree([
       chat("a"),
       chat("a1", "a"),
@@ -225,37 +227,90 @@ describe("visibleChatRows", () => {
       chat("b"),
       chat("c"),
     ]);
-    const shown = visibleChatRows(roots, {
+    const collapsed = visibleChatRows(roots, {
       ...params,
       limit: 3,
-      collapsed: new Set(["a"]),
     });
-    expect(ids(shown)).toEqual(["a", "b", "c"]);
-    expect(
-      ids(
-        visibleChatRows(roots, {
-          ...params,
-          limit: 3,
-          expandedBranches: new Set(["a"]),
-        }),
-      ),
-    ).toEqual(["a", "a1", "a2", "a3", "b", "c"]);
+    expect(ids(collapsed)).toEqual(["a", "b", "c"]);
+    expect(collapsed.hasHidden).toBe(false);
+    const expanded = visibleChatRows(roots, {
+      ...params,
+      limit: 3,
+      expandedBranches: new Set(["a"]),
+    });
+    expect(ids(expanded)).toEqual(["a", "a1", "a2", "a3", "b", "c"]);
+    expect(expanded.hasHidden).toBe(false);
   });
 
-  it("returns every root once the list is expanded", () => {
-    const roots = tree([chat("a"), chat("b"), chat("c")]);
+  it("restores pushed-out roots once newly created threads become subthreads", () => {
+    const beforeAttach = buildChatTree(
+      sortChats(
+        [
+          chat("n1", null, { updatedAt: NOW - 10 }),
+          chat("n2", null, { updatedAt: NOW - 20 }),
+          chat("r1", null, { updatedAt: NOW - 30 }),
+          chat("r2", null, { updatedAt: NOW - 40 }),
+          chat("r3", null, { updatedAt: NOW - 50 }),
+        ],
+        "activity",
+        "en",
+      ),
+    );
+    expect(ids(visibleChatRows(beforeAttach, { ...params, limit: 3 }))).toEqual(
+      ["n1", "n2", "r1"],
+    );
+
+    const afterAttach = buildChatTree(
+      sortChats(
+        [
+          chat("n1", "r1", { updatedAt: NOW - 10 }),
+          chat("n2", "r1", { updatedAt: NOW - 20 }),
+          chat("r1", null, { updatedAt: NOW - 30 }),
+          chat("r2", null, { updatedAt: NOW - 40 }),
+          chat("r3", null, { updatedAt: NOW - 50 }),
+        ],
+        "activity",
+        "en",
+      ),
+    );
+    // Collapsed automatically and r2/r3 immediately return to the root list.
+    const collapsed = visibleChatRows(afterAttach, { ...params, limit: 3 });
+    expect(ids(collapsed)).toEqual(["r1", "r2", "r3"]);
+    expect(collapsed.rows[0]!.expanded).toBe(false);
+    expect(collapsed.rows[0]!.summary?.count).toBe(2);
+    expect(collapsed.hasHidden).toBe(false);
+
+    // Even if r1 is expanded, its subthreads never push r2/r3 out of the limit.
+    const expanded = visibleChatRows(afterAttach, {
+      ...params,
+      limit: 3,
+      expandedBranches: new Set(["r1"]),
+    });
+    expect(ids(expanded)).toEqual(["r1", "n1", "n2", "r2", "r3"]);
+  });
+
+  it("returns every root once the list is expanded while keeping folded branches closed", () => {
+    const roots = tree([chat("a"), chat("a1", "a"), chat("b"), chat("c")]);
     expect(
       ids(visibleChatRows(roots, { ...params, limit: 1, expanded: true })),
     ).toEqual(["a", "b", "c"]);
   });
 
-  it("hides an idle root with idle descendants", () => {
+  it("hides an idle root with idle descendants even if its branch was previously expanded", () => {
     const roots = tree([
       chat("old", null, idle),
       chat("old1", "old", idle),
       chat("fresh"),
     ]);
     expect(ids(visibleChatRows(roots, params))).toEqual(["fresh"]);
+    expect(
+      ids(
+        visibleChatRows(roots, {
+          ...params,
+          expandedBranches: new Set(["old"]),
+        }),
+      ),
+    ).toEqual(["fresh"]);
   });
 
   it.each([
@@ -267,10 +322,20 @@ describe("visibleChatRows", () => {
       chat("old", null, idle),
       chat("kid", "old", { ...idle, ...extra }),
     ]);
-    expect(ids(visibleChatRows(roots, params))).toEqual(["old", "kid"]);
+    const collapsed = visibleChatRows(roots, params);
+    expect(ids(collapsed)).toEqual(["old"]);
+    expect(collapsed.rows[0]!.summary?.count).toBe(1);
+    expect(
+      ids(
+        visibleChatRows(roots, {
+          ...params,
+          expandedBranches: new Set(["old"]),
+        }),
+      ),
+    ).toEqual(["old", "kid"]);
   });
 
-  it("keeps an idle root while its open descendant is on screen", () => {
+  it("keeps an idle root while its open descendant is active", () => {
     const roots = tree([
       chat("old", null, idle),
       chat("kid", "old", idle),
@@ -279,10 +344,19 @@ describe("visibleChatRows", () => {
     expect(ids(visibleChatRows(roots, params))).toEqual([]);
     expect(
       ids(visibleChatRows(roots, { ...params, activeThreadId: "grandkid" })),
+    ).toEqual(["old"]);
+    expect(
+      ids(
+        visibleChatRows(roots, {
+          ...params,
+          activeThreadId: "grandkid",
+          expandedBranches: new Set(["old", "kid"]),
+        }),
+      ),
     ).toEqual(["old", "kid", "grandkid"]);
   });
 
-  it("keeps important roots and descendants with their context past the limit", () => {
+  it("keeps important roots and roots with important descendants past the limit", () => {
     const roots = tree([
       chat("a"),
       chat("b", null, { isUnread: true }),
@@ -291,12 +365,18 @@ describe("visibleChatRows", () => {
       chat("d"),
       chat("d1", "d", { updatedAt: NOW - 1 }),
     ]);
-    expect(ids(visibleChatRows(roots, { ...params, limit: 1 }))).toEqual([
-      "a",
-      "b",
-      "c",
-      "c1",
-    ]);
+    const collapsed = visibleChatRows(roots, { ...params, limit: 1 });
+    expect(ids(collapsed)).toEqual(["a", "b", "c"]);
+    expect(collapsed.rows[2]!.summary?.unread).toBe(true);
+    expect(
+      ids(
+        visibleChatRows(roots, {
+          ...params,
+          limit: 1,
+          expandedBranches: new Set(["c"]),
+        }),
+      ),
+    ).toEqual(["a", "b", "c", "c1"]);
   });
 
   it("lets a root with a pinned child through past the limit", () => {
@@ -307,10 +387,16 @@ describe("visibleChatRows", () => {
       chat("c"),
       chat("c1", "c"),
     ]);
-    expect(ids(visibleChatRows(roots, { ...params, limit: 1 }))).toEqual([
-      "b",
-      "b1",
-    ]);
+    expect(ids(visibleChatRows(roots, { ...params, limit: 1 }))).toEqual(["b"]);
+    expect(
+      ids(
+        visibleChatRows(roots, {
+          ...params,
+          limit: 1,
+          expandedBranches: new Set(["b"]),
+        }),
+      ),
+    ).toEqual(["b", "b1"]);
   });
 
   it("does not hide important roots behind the limit", () => {
@@ -360,11 +446,12 @@ describe("ancestorsInTree", () => {
   });
 });
 
-describe("parseCollapsedChats", () => {
+describe("parseExpandedChats", () => {
   it("reads a list of ids and ignores malformed storage", () => {
-    expect([...parseCollapsedChats('["a","b"]')]).toEqual(["a", "b"]);
-    expect([...parseCollapsedChats('["a",3,null]')]).toEqual(["a"]);
+    expect([...parseExpandedChats('["a","b"]')]).toEqual(["a", "b"]);
+    expect([...parseExpandedChats('["a",3,null]')]).toEqual(["a"]);
+    expect([...parseCollapsedChats('["a"]')]).toEqual(["a"]);
     for (const raw of [null, "", "{", '{"a":true}', "5"])
-      expect(parseCollapsedChats(raw).size).toBe(0);
+      expect(parseExpandedChats(raw).size).toBe(0);
   });
 });

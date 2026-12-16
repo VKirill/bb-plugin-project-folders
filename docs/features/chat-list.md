@@ -2,7 +2,7 @@
 title: Chat list and activity
 type: component
 created: 2026-09-27
-updated: 2026-12-03
+updated: 2026-12-16
 status: active
 confidence: high
 tags: [chat-list, activity, sidebar, nested-chats]
@@ -27,11 +27,11 @@ The sidebar groups BB chats by project and section, then draws forks and child c
 
 ## Short lists and idle hiding
 
-The configured limit of 1–100 counts actual displayed rows. A quiet branch with 1,000 children does not mount all of them by default. Idle hiding applies to individual chats; their ancestors remain when needed to reach a retained child.
+The configured limit of 1–100 counts only top-level (root) chats in the section or project. Subthreads stay folded by default when they attach to a parent chat and never consume the section limit, whether folded or expanded. Idle hiding applies to individual chats; a root remains visible while any descendant is kept visible.
 
-Pinned, unread, busy and currently open chats bypass the short-list limit together with their ancestor path. This exception applies equally to roots and descendants. The existing `isThreadBusy` visibility predicate includes attention indicators, so failures and input requests cannot disappear behind the age filter or row budget.
+Pinned, unread, busy and currently open chats bypass the short-list limit for their root (and for their ancestor chain once unfolded). The existing `isThreadBusy` visibility predicate includes attention indicators, so failures and input requests cannot disappear behind the age filter or root limit.
 
-**Show all** reveals the rest of that list and disables idle hiding for it. Expanding an individual branch explicitly reveals that branch beyond the budget and age filter. Neither action opens a descendant the user manually folded. These explicit expansions and important-chat exceptions can exceed the configured limit.
+**Show all** reveals the remaining hidden root chats in that list and disables idle hiding for it, while keeping folded branches closed. Expanding an individual branch reveals its direct children without pushing other root chats out of the limit.
 
 ## Hidden counts and statuses
 
@@ -45,9 +45,9 @@ Both styles use theme tokens for Pokecut and Default, and labels fall back to th
 
 ## Browser state and navigation
 
-Manual folds are stored as chat IDs in `project-folders:collapsed-chats`. Missing or malformed state starts with no manual folds; blocked storage keeps changes for the current page only. Explicit budget overrides last for the mounted sidebar.
+Explicitly expanded branches are stored as chat IDs in `project-folders:expanded-chats`. Missing or malformed state starts with all branches folded; blocked storage keeps changes for the current page only.
 
-Opening another chat unfolds only its displayed ancestor chain, once. A later manual fold remains until the user reopens the chat or expands the branch. Missing list entries during an update do not undo manual choices. Folds in other sections and behind archived parents are left alone.
+Opening a nested chat unfolds only its displayed ancestor chain, once. A later manual fold remains until the user reopens the chat or expands the branch. Missing list entries during an update do not undo manual choices. Branches in other sections and behind archived parents are left alone.
 
 Both tree construction and row projection are iterative. Rows are rendered as sibling wrappers with depth-based logical indentation, so chat depth does not consume the JavaScript call stack.
 

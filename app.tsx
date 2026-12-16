@@ -32,7 +32,7 @@ import {
 import {
   ancestorsInTree,
   buildChatTree,
-  parseCollapsedChats,
+  parseExpandedChats,
   visibleChatRows,
   type ChatRow,
   type ChatTreePriority,
@@ -169,7 +169,7 @@ import {
 import "./style.css";
 import { errorText } from "./error-text";
 
-const COLLAPSED_CHATS_KEY = "project-folders:collapsed-chats";
+const EXPANDED_CHATS_KEY = "project-folders:expanded-chats";
 
 const LazyMoveDialog = lazyComponent(() =>
   import("./move-dialog").then((m) => ({ default: m.MoveDialog })),
@@ -959,37 +959,28 @@ function Tree(props: PluginThreadListProps) {
     }
   });
 
-  // Chats whose branch the user folded. Everything else is open, so a new
-  // branch shows its children until someone closes it.
-  const [collapsedChats, setCollapsedChats] = useState<Set<string>>(() => {
+  // Chats whose branch the user explicitly unfolded. Subthreads stay folded by
+  // default when they attach to a parent chat until someone opens the branch.
+  const [expandedChats, setExpandedChats] = useState<Set<string>>(() => {
     try {
-      return parseCollapsedChats(localStorage.getItem(COLLAPSED_CHATS_KEY));
+      return parseExpandedChats(localStorage.getItem(EXPANDED_CHATS_KEY));
     } catch {
       return new Set();
     }
   });
-  const saveCollapsedChats = (next: Set<string>) => {
+  const saveExpandedChats = (next: Set<string>) => {
     try {
-      localStorage.setItem(COLLAPSED_CHATS_KEY, JSON.stringify([...next]));
+      localStorage.setItem(EXPANDED_CHATS_KEY, JSON.stringify([...next]));
     } catch {
-      // The fold only lasts for this page when storage is blocked.
+      // The expansion only lasts for this page when storage is blocked.
     }
   };
-  const [expandedBranches, setExpandedBranches] = useState<Set<string>>(
-    () => new Set(),
-  );
   const toggleChatBranch = (id: string, open: boolean) => {
-    setExpandedBranches((old) => {
+    setExpandedChats((old) => {
       const next = new Set(old);
       if (open) next.delete(id);
       else next.add(id);
-      return next;
-    });
-    setCollapsedChats((old) => {
-      const next = new Set(old);
-      if (open) next.add(id);
-      else next.delete(id);
-      saveCollapsedChats(next);
+      saveExpandedChats(next);
       return next;
     });
   };
@@ -1014,11 +1005,11 @@ function Tree(props: PluginThreadListProps) {
     if (!props.activeThreadId || !above) return;
     if (revealed.current === props.activeThreadId) return;
     revealed.current = props.activeThreadId;
-    setCollapsedChats((old) => {
-      if (!above.some((a) => old.has(a))) return old;
+    setExpandedChats((old) => {
+      if (above.every((a) => old.has(a))) return old;
       const next = new Set(old);
-      for (const a of above) next.delete(a);
-      saveCollapsedChats(next);
+      for (const a of above) next.add(a);
+      saveExpandedChats(next);
       return next;
     });
   });
@@ -1123,8 +1114,7 @@ function Tree(props: PluginThreadListProps) {
       limit,
       hideIdleMs: opts?.hideIdleMs ?? listSettings.hideIdleHours * 60 * 60 * 1000,
       activeThreadId: props.activeThreadId,
-      collapsed: collapsedChats,
-      expandedBranches,
+      expandedBranches: expandedChats,
     };
     const shown = visibleChatRows(roots, {
       ...listOpts,
@@ -1273,7 +1263,7 @@ function Tree(props: PluginThreadListProps) {
             <Icon name={expanded[group] ? "ChevronUp" : "ChevronDown"} />
             {expanded[group]
               ? t("Свернуть список")
-              : `${t("Показать все")} (${sorted.length}${hasMorePages ? "+" : ""})`}
+              : `${t("Показать все")} (${roots.length}${hasMorePages ? "+" : ""})`}
           </button>
         )}
       </div>

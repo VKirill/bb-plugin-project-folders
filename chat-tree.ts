@@ -192,7 +192,12 @@ export type ChatRow<T extends TreeChat> = {
   summary: ReturnType<typeof branchSummary> | null;
 };
 
-/** Limit actual rows; keep important chats with their ancestor path. Manual folds win. */
+/**
+ * Limit top-level (root) chats; subthreads stay collapsed by default unless
+ * their parent is in `expandedBranches`, and never consume the section limit.
+ * Important chats (pinned, unread, busy, active) keep their root visible past
+ * the limit and idle cutoff.
+ */
 export function visibleChatRows<T extends TreeChat>(
   roots: readonly ChatNode<T>[],
   params: VisibleParams,
@@ -202,58 +207,65 @@ export function visibleChatRows<T extends TreeChat>(
     depth: number;
     parent: number;
     blocked: boolean;
-    forced: boolean;
   }[] = [];
   const stack = [...roots].reverse().map((node) => ({
     node,
     depth: 0,
     parent: -1,
     blocked: false,
-    forced: false,
   }));
   while (stack.length) {
     const item = stack.pop()!;
     const index = flat.push(item) - 1;
+    const branchOpen =
+      !item.blocked &&
+      !!params.expandedBranches?.has(item.node.thread.id) &&
+      !params.collapsed?.has(item.node.thread.id);
     for (let i = item.node.children.length - 1; i >= 0; i--) {
       stack.push({
         node: item.node.children[i]!,
         depth: item.depth + 1,
         parent: index,
-        blocked: item.blocked || !!params.collapsed?.has(item.node.thread.id),
-        forced:
-          item.forced || !!params.expandedBranches?.has(item.node.thread.id),
+        blocked: !branchOpen,
       });
     }
   }
   const eligible = flat.map(
-    ({ node, forced }) =>
-      params.expanded || forced || isChatKeptVisible(node.thread, params),
+    ({ node }) => params.expanded || isChatKeptVisible(node.thread, params),
   );
-  for (let i = flat.length - 1; i >= 0; i--)
-    if (eligible[i] && flat[i]!.parent >= 0) eligible[flat[i]!.parent] = true;
-  let used = 0;
-  const selected = flat.map(({ node, blocked, forced }, i) => {
-    if (blocked || !eligible[i]) return false;
-    // A branch unfolded by hand adds its rows on top: it never pushes other chats out.
-    if (forced) return true;
+  const important = flat.map(({ node }) => {
     const t = node.thread;
-    const withinLimit = used++ < params.limit;
     return (
-      params.expanded ||
-      forced ||
-      withinLimit ||
       !!t.isPinned ||
       !!t.isUnread ||
       isThreadBusy(t) ||
       t.id === params.activeThreadId
     );
   });
-  // Reverse order adds the whole context path once, without walking deep chains repeatedly.
+  for (let i = flat.length - 1; i >= 0; i--) {
+    const parent = flat[i]!.parent;
+    if (parent < 0) continue;
+    if (eligible[i]) eligible[parent] = true;
+    if (important[i]) important[parent] = true;
+  }
+  let used = 0;
+  const selected = new Array<boolean>(flat.length).fill(false);
+  for (let i = 0; i < flat.length; i++) {
+    const { depth, parent, blocked } = flat[i]!;
+    if (blocked) continue;
+    if (depth === 0) {
+      if (!eligible[i]) continue;
+      const withinLimit = used++ < params.limit;
+      selected[i] = params.expanded || withinLimit || important[i]!;
+    } else {
+      // Subthreads never consume the section/project thread limit.
+      selected[i] = selected[parent]!;
+    }
+  }
   const below = flat.map(() => 0);
   for (let i = flat.length - 1; i >= 0; i--) {
     const parent = flat[i]!.parent;
     if (parent < 0) continue;
-    if (selected[i]) selected[parent] = true;
     below[parent]! += below[i]! + Number(selected[i]);
   }
   const shown = new Set(
@@ -307,7 +319,7 @@ export function ancestorsInTree<T extends TreeChat>(
   return chain;
 }
 
-export function parseCollapsedChats(raw: string | null): Set<string> {
+export function parseExpandedChats(raw: string | null): Set<string> {
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
     return new Set(
@@ -319,3 +331,5 @@ export function parseCollapsedChats(raw: string | null): Set<string> {
     return new Set();
   }
 }
+
+export const parseCollapsedChats = parseExpandedChats;

@@ -245,6 +245,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   // An unfolded branch parent wears its own status even though its
   // children sit right below it: nothing is hidden, so the summary is
   // empty and no worst-of-children upgrade applies.
+  localStorage.setItem("project-folders:expanded-chats", JSON.stringify(["parent"]));
   view = mount(
     { ...baseThread, id: "parent", isUnread: true },
     { ...baseThread, id: "child", parentThreadId: "parent", isUnread: true },
@@ -263,6 +264,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
 
   // A folded middle chat gets the hidden child's higher-priority status.
   // The expanded root still shows the provider, not the grandchild's status.
+  localStorage.setItem("project-folders:expanded-chats", JSON.stringify(["root", "middle"]));
   view = mount(
     { ...baseThread, id: "root", title: "Root" },
     {
@@ -296,6 +298,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   expect(within(middleLink).getByRole("img", { name: "Hidden nested chats: 1" })).toBeTruthy();
   expectNoPill(view);
   view.lifecycle.unmount();
+  localStorage.clear();
 
   // A BB label can also disagree with the chosen icon for a standalone chat.
   view = mount({

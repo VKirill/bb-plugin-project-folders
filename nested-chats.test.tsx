@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   limit: 10,
   freshLists: false,
   hideId: null as string | null,
+  overrideThreads: null as PluginSidebarThread[] | null,
   display: "classic",
 }));
 // A live host hands out a new array of new thread objects on every update; the
@@ -20,9 +21,10 @@ vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => {
     ...sdk,
     experimental_useSidebarThreads: () => {
       const live = sdk.experimental_useSidebarThreads();
+      const source = state.overrideThreads ?? live.threads;
       const threads = state.hideId
-        ? live.threads.filter((t) => t.id !== state.hideId)
-        : live.threads;
+        ? source.filter((t) => t.id !== state.hideId)
+        : source;
       return state.freshLists
         ? { ...live, threads: threads.map((t) => ({ ...t })) }
         : { ...live, threads };
@@ -46,7 +48,7 @@ vi.mock("./prefs-store", () => ({
     saveItem: vi.fn(),
   }),
 }));
-const KEY = "project-folders:collapsed-chats";
+const KEY = "project-folders:expanded-chats";
 // The first import of app.tsx takes a few seconds on a busy machine; do it
 // here so the first test is not charged for it.
 beforeAll(async () => {
@@ -59,6 +61,7 @@ beforeEach(() => {
   state.limit = 10;
   state.display = "classic";
   state.hideId = null;
+  state.overrideThreads = null;
 });
 afterEach(cleanup);
 
@@ -188,18 +191,33 @@ const family = (extra: Record<string, Partial<PluginSidebarThread>> = {}) =>
     chat("c"),
   ].map((t) => ({ ...t, ...extra[t.id] }));
 
-it("draws children under their parents, each chat once, with a labelled toggle only on branches", async () => {
+it("starts with branches collapsed by default and draws expanded children under their parents", async () => {
   const { view } = await mount(family());
-  await view.findByText("a2x");
+  await view.findByText("a");
+  expect(titles(view)).toEqual(["a", "b", "c"]);
+  const aCollapsed = toggle(view, "a");
+  expect(aCollapsed.tagName).toBe("BUTTON");
+  expect(aCollapsed.getAttribute("type")).toBe("button");
+  expect(aCollapsed.getAttribute("aria-expanded")).toBe("false");
+  expect(aCollapsed.getAttribute("aria-label")).toBe("Expand branch: a");
+  expect(aCollapsed.tabIndex).toBe(0);
+  // The real toggle owns the chevron column; the group must not reserve it twice.
+  expect(aCollapsed.closest(".pf-chats")!.getAttribute("style")).toContain(
+    "margin-inline-start: 0",
+  );
+  // Expanding each branch reveals its children level by level.
+  fireEvent.click(aCollapsed);
+  expect(titles(view)).toEqual(["a", "a1", "a2", "b", "c"]);
+  expect(toggle(view, "a").getAttribute("aria-expanded")).toBe("true");
+  expect(toggle(view, "a").getAttribute("aria-label")).toBe(
+    "Collapse branch: a",
+  );
+  expect(toggle(view, "a1").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle(view, "a1"));
+  fireEvent.click(toggle(view, "a2"));
+  fireEvent.click(toggle(view, "b"));
   expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "a2x", "b", "b1", "c"]);
   const a = toggle(view, "a");
-  expect(a.tagName).toBe("BUTTON");
-  expect(a.getAttribute("type")).toBe("button");
-  expect(a.getAttribute("aria-expanded")).toBe("true");
-  expect(a.getAttribute("aria-label")).toBe("Collapse branch: a");
-  expect(a.tabIndex).toBe(0);
-  // The real toggle owns the chevron column; the group must not reserve it twice.
-  expect(a.closest(".pf-chats")!.getAttribute("style")).toContain("margin-inline-start: 0");
   const branch = a
     .closest('[data-testid="bb-thread-actions-context-menu"]')!
     .nextElementSibling!;
@@ -234,6 +252,7 @@ it("draws children under their parents, each chat once, with a labelled toggle o
 });
 
 it("lines up a nested branch and its leaf sibling: both start with the toggle column", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["p", "p1"]));
   // p (p1 (p1x), p2): at depth 1 a branch sits next to a leaf.
   const { view } = await mount([
     chat("p"),
@@ -262,16 +281,15 @@ it("keeps a flat group exactly as before: no toggle column, no branch container"
   expect(view.baseElement.querySelector(".pf-branch")).toBeNull();
 });
 
-it("collapses a branch with a real click, summarises what it hides, and expands it again", async () => {
+it("summarises folded branches by default, expands with a click, and collapses again", async () => {
   const { view } = await mount(
     family({
       a1: { isUnread: true },
       a1x: { indicator: "runtime", status: "active" } as never,
     }),
   );
-  await view.findByText("a2x");
-  fireEvent.click(toggle(view, "a"));
-  expect(titles(view)).toEqual(["a", "b", "b1", "c"]);
+  await view.findByText("a");
+  expect(titles(view)).toEqual(["a", "b", "c"]);
   const a = toggle(view, "a");
   expect(a.getAttribute("aria-expanded")).toBe("false");
   expect(a.getAttribute("aria-label")).toBe("Expand branch: a");
@@ -300,21 +318,30 @@ it("collapses a branch with a real click, summarises what it hides, and expands 
   expect(row.querySelector("a")!.classList.contains("pf-branch-link")).toBe(
     true,
   );
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["a"]);
-  // An open branch shows no summary, and a quiet one only the count.
-  const b = toggle(view, "b").closest(".pf-thread")!;
-  expect(b.querySelector(".pf-branch-count")).toBeNull();
-  fireEvent.click(toggle(view, "b"));
+  // A quiet folded branch shows only the count.
   const quiet = toggle(view, "b").closest(".pf-thread")!;
   expect(quiet.querySelector(".pf-branch-count")!.textContent).toBe("1");
   expect(quiet.querySelector(".pf-branch-flag")).toBeNull();
+  // Expanding b shows b1 and clears b's summary.
+  fireEvent.click(toggle(view, "b"));
+  expect(titles(view)).toEqual(["a", "b", "b1", "c"]);
+  expect(
+    toggle(view, "b").closest(".pf-thread")!.querySelector(".pf-branch-count"),
+  ).toBeNull();
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b"]);
+  // Expanding a shows its direct children and persists both expansions.
   fireEvent.click(toggle(view, "a"));
-  expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "a2x", "b", "c"]);
+  expect(titles(view)).toEqual(["a", "a1", "a2", "b", "b1", "c"]);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b", "a"]);
+  // Collapsing a folds it back.
+  fireEvent.click(toggle(view, "a"));
+  expect(titles(view)).toEqual(["a", "b", "b1", "c"]);
   expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b"]);
   expect(view.inspection.navigateCalls).toEqual([]);
 });
 
 it("marks only a folded branch's link for the width switch, and only for what it hides", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a", "a1", "a2", "b"]));
   const { view } = await mount(family({ a1: { isUnread: true } }));
   await view.findByText("a2x");
   expect(view.baseElement.querySelector(".pf-branch-link")).toBeNull();
@@ -327,6 +354,7 @@ it("marks only a folded branch's link for the width switch, and only for what it
 });
 
 it("opens exactly the chat whose title is clicked, never the branch parent", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a", "a1"]));
   const { view } = await mount(family());
   await view.findByText("a1x");
   fireEvent.click(view.getByText("a1x"));
@@ -340,7 +368,6 @@ it("opens exactly the chat whose title is clicked, never the branch parent", asy
     ["toThread", "a"],
   ]);
   // A collapsed parent's own title still opens that parent.
-  fireEvent.click(toggle(view, "b"));
   fireEvent.click(view.getByText("b"));
   expect(view.inspection.navigateCalls.at(-1)).toMatchObject({
     method: "toThread",
@@ -348,38 +375,36 @@ it("opens exactly the chat whose title is clicked, never the branch parent", asy
   });
 });
 
-it("restores folded branches from localStorage", async () => {
-  localStorage.setItem(KEY, JSON.stringify(["a1"]));
+it("restores expanded branches from localStorage", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a", "a2", "b"]));
   const { view } = await mount(family());
   await view.findByText("a2x");
   expect(titles(view)).toEqual(["a", "a1", "a2", "a2x", "b", "b1", "c"]);
   expect(toggle(view, "a1").getAttribute("aria-expanded")).toBe("false");
 });
 
-it("survives corrupt saved fold state", async () => {
+it("survives corrupt saved expansion state by starting folded", async () => {
   localStorage.setItem(KEY, "{not json");
   const { view } = await mount(family());
-  await view.findByText("a2x");
-  expect(titles(view)).toHaveLength(8);
+  await view.findByText("a");
+  expect(titles(view)).toEqual(["a", "b", "c"]);
 });
 
 it("unfolds the branches above a chat opened from outside, once, and lets a later manual fold stand", async () => {
-  localStorage.setItem(KEY, JSON.stringify(["a", "a1", "b"]));
   const { view, app, props } = await mount(family(), { active: "a1x" });
   await view.findByText("a1x");
-  expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "a2x", "b", "c"]);
-  // Branches that are not above the open chat keep their fold.
+  expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "b", "c"]);
+  // Branches that are not above the open chat stay folded.
+  expect(toggle(view, "a2").getAttribute("aria-expanded")).toBe("false");
   expect(toggle(view, "b").getAttribute("aria-expanded")).toBe("false");
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b"]);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["a1", "a"]);
   fireEvent.click(toggle(view, "a1"));
   expect(titles(view)).not.toContain("a1x");
   // Re-render with the same open chat: the fold must not be undone.
   const Slot = app.threadLists[0]!.component;
   view.lifecycle.rerender(<Slot {...props} />);
-  fireEvent.click(toggle(view, "a2"));
-  expect(titles(view)).not.toContain("a2x");
   expect(titles(view)).not.toContain("a1x");
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["b", "a1", "a2"]);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["a"]);
 });
 
 it("keeps a fold made by hand when the sidebar list is replaced by a new one, as a live host does on every update", async () => {
@@ -388,14 +413,12 @@ it("keeps a fold made by hand when the sidebar list is replaced by a new one, as
     const { view, app, props } = await mount(family(), { active: "a1x" });
     await view.findByText("a1x");
     fireEvent.click(toggle(view, "a"));
-    expect(titles(view)).toEqual(["a", "b", "b1", "c"]);
+    expect(titles(view)).toEqual(["a", "b", "c"]);
     const Slot = app.threadLists[0]!.component;
-    view.lifecycle.rerender(<Slot {...props} />);
-    fireEvent.click(toggle(view, "b"));
     view.lifecycle.rerender(<Slot {...props} />);
     expect(titles(view)).toEqual(["a", "b", "c"]);
     expect(toggle(view, "a").getAttribute("aria-expanded")).toBe("false");
-    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["a", "b"]);
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["a1"]);
   } finally {
     state.freshLists = false;
   }
@@ -405,7 +428,6 @@ async function reopenAfter(
   away: string | null,
   extra: PluginSidebarThread[] = [],
 ) {
-  localStorage.setItem(KEY, JSON.stringify(["a1"]));
   const { view, app, props } = await mount([...family(), ...extra], {
     active: "a1x",
   });
@@ -465,15 +487,15 @@ it("keeps a hand fold of the parent when that parent is missing from the list fo
 
 it("keeps a hand fold of the grandparent when the middle parent is missing for a moment and the open child is the same", async () => {
   const view = await foldThenHide("a1", "a");
-  expect(titles(view)).toEqual(["a", "b", "b1", "c"]);
+  expect(titles(view)).toEqual(["a", "b", "c"]);
   expect(toggle(view, "a").getAttribute("aria-expanded")).toBe("false");
 });
 
 it("counts the row's own status pill, so a folded branch keeps room for its title", async () => {
   state.display = "provider-status";
+  localStorage.setItem(KEY, JSON.stringify(["b"]));
   const { view } = await mount(family({ a: { isUnread: true } }));
-  await view.findByText("a2x");
-  fireEvent.click(toggle(view, "a"));
+  await view.findByText("b1");
   const link = (name: string) =>
     toggle(view, name).closest(".pf-thread")!.querySelector("a")!;
   expect(link("a").getAttribute("data-extras")).toBe("1");
@@ -482,8 +504,7 @@ it("counts the row's own status pill, so a folded branch keeps room for its titl
 
 it("counts no extras on a classic row", async () => {
   const { view } = await mount(family({ a: { isUnread: true } }));
-  await view.findByText("a2x");
-  fireEvent.click(toggle(view, "a"));
+  await view.findByText("a");
   expect(
     toggle(view, "a")
       .closest(".pf-thread")!
@@ -498,7 +519,6 @@ it("leaves folds outside the opened chat's own group alone: a child filed in ano
     { ...root, id: "s2", name: "Second", path: "/work/second" },
   ];
   const env = (id: string) => ({ environment: { ...base.environment!, id } });
-  localStorage.setItem(KEY, JSON.stringify(["parent"]));
   const { view } = await mount(
     [
       chat("parent", null, env("e-1")),
@@ -513,11 +533,10 @@ it("leaves folds outside the opened chat's own group alone: a child filed in ano
   await view.findByText("away");
   expect(titles(view)).toEqual(["parent", "away"]);
   expect(toggle(view, "parent").getAttribute("aria-expanded")).toBe("false");
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["parent"]);
+  expect(localStorage.getItem(KEY)).toBeNull();
 });
 
 it("leaves the fold of a parent behind an archived middle parent alone, since the child is a root", async () => {
-  localStorage.setItem(KEY, JSON.stringify(["grand"]));
   const { view } = await mount(
     [
       chat("grand"),
@@ -529,13 +548,12 @@ it("leaves the fold of a parent behind an archived middle parent alone, since th
   );
   await view.findByText("kid");
   expect(titles(view)).toEqual(["grand", "kid"]);
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["grand"]);
+  expect(localStorage.getItem(KEY)).toBeNull();
 });
 
 it("still unfolds a real chain of parents when the open chat sits in a nested section", async () => {
   const folders = [{ ...root, id: "s1", name: "First", path: "/work/first" }];
   const env = { environment: { ...base.environment!, id: "e-1" } };
-  localStorage.setItem(KEY, JSON.stringify(["top", "mid", "stay"]));
   const { view } = await mount(
     [
       chat("top", null, env),
@@ -551,19 +569,57 @@ it("still unfolds a real chain of parents when the open chat sits in a nested se
   );
   await view.findByText("leaf");
   expect(titles(view)).toEqual(["stay", "top", "mid", "leaf"]);
-  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["stay"]);
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(["mid", "top"]);
 });
 
-it("limits visible rows even when they belong to one branch", async () => {
-  state.limit = 3;
+it("counts only root chats toward the limit even when a branch is expanded", async () => {
+  state.limit = 2;
   const { view } = await mount(family());
-  await view.findByText("a1x");
-  expect(titles(view)).toEqual(["a", "a1", "a1x"]);
-  fireEvent.click(view.getByRole("button", { name: /Show all/ }));
-  expect(titles(view)).toHaveLength(8);
+  await view.findByText("a");
+  expect(titles(view)).toEqual(["a", "b"]);
+  fireEvent.click(toggle(view, "a"));
+  expect(titles(view)).toEqual(["a", "a1", "a2", "b"]);
+  fireEvent.click(view.getByRole("button", { name: /Show all \(3\)/ }));
+  expect(titles(view)).toEqual(["a", "a1", "a2", "b", "c"]);
 });
 
-it("keeps unread roots and grandchildren with their ancestor path past the limit", async () => {
+it("collapses newly attached subthreads automatically and restores pushed-out roots to the section", async () => {
+  state.limit = 2;
+  const initial = [
+    chat("a1"),
+    chat("a2"),
+    chat("b"),
+    chat("c"),
+  ];
+  state.overrideThreads = initial;
+  const { view, app, props } = await mount(initial, { active: "b" });
+  await view.findByText("a1");
+  // Before attaching as subthreads, a1 and a2 fill the limit and push c out.
+  expect(titles(view)).toEqual(["a1", "a2", "b"]);
+  expect(titles(view)).not.toContain("c");
+
+  // Now a1 and a2 become subthreads of b.
+  state.overrideThreads = [
+    chat("a1", "b"),
+    chat("a2", "b"),
+    chat("b"),
+    chat("c"),
+  ];
+  const Slot = app.threadLists[0]!.component;
+  view.lifecycle.rerender(<Slot {...props} />);
+  // b starts collapsed automatically and c immediately returns to the root list.
+  expect(titles(view)).toEqual(["b", "c"]);
+  expect(toggle(view, "b").getAttribute("aria-expanded")).toBe("false");
+  expect(
+    toggle(view, "b").closest(".pf-thread")!.querySelector(".pf-branch-count")!
+      .textContent,
+  ).toBe("2");
+  // Even after expanding b manually, c stays visible because subthreads don't consume the limit.
+  fireEvent.click(toggle(view, "b"));
+  expect(titles(view)).toEqual(["b", "a1", "a2", "c"]);
+});
+
+it("keeps unread roots and roots with unread grandchildren past the limit", async () => {
   state.limit = 1;
   const threads = [
     chat("a"),
@@ -576,20 +632,26 @@ it("keeps unread roots and grandchildren with their ancestor path past the limit
   ];
   const { view } = await mount(threads);
   await view.findByText("a");
-  expect(titles(view)).toEqual(["a", "b", "c", "c1", "c1x"]);
-  fireEvent.click(view.getByRole("button", { name: /Show all \(7\)/ }));
-  expect(titles(view)).toEqual(["a", "b", "c", "c1", "c1x", "d", "d1"]);
+  expect(titles(view)).toEqual(["a", "b", "c"]);
+  expect(
+    toggle(view, "c")
+      .closest(".pf-thread")!
+      .querySelector(".pf-branch-sign.pf-state-unread"),
+  ).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: /Show all \(4\)/ }));
+  expect(titles(view)).toEqual(["a", "b", "c", "d"]);
 });
 
 it("keeps the open chat's root on screen when the limit would cut it", async () => {
   state.limit = 1;
   const threads = [chat("a"), chat("b"), chat("b1", "b")];
   const { view } = await mount(threads, { active: "b1" });
-  await view.findByText("a");
+  await view.findByText("b1");
   expect(titles(view)).toEqual(["a", "b", "b1"]);
 });
 
 it("shows both chats of a parent cycle once and does not loop", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a"]));
   const { view } = await mount([
     chat("a", "b"),
     chat("b", "a"),
@@ -606,8 +668,10 @@ it("treats an archived parent as gone: its active child is reachable as a root",
     chat("grandkid", "kid"),
   ]);
   await view.findByText("kid");
-  expect(titles(view)).toEqual(["kid", "grandkid"]);
+  expect(titles(view)).toEqual(["kid"]);
   expect(titles(view)).not.toContain("old");
+  fireEvent.click(toggle(view, "kid"));
+  expect(titles(view)).toEqual(["kid", "grandkid"]);
 });
 
 it("builds the tree inside each section: a child filed elsewhere is a root of its own section", async () => {
@@ -633,6 +697,8 @@ it("builds the tree inside each section: a child filed elsewhere is a root of it
     sections
       .find((s) => s.querySelector(".pf-label")?.textContent?.includes(name))!
       .querySelectorAll(".pf-thread-title");
+  expect([...inSection("First")].map((n) => n.textContent)).toEqual(["parent"]);
+  fireEvent.click(toggle(view, "parent"));
   expect([...inSection("First")].map((n) => n.textContent)).toEqual([
     "parent",
     "same",
@@ -646,6 +712,7 @@ it("builds the tree inside each section: a child filed elsewhere is a root of it
 });
 
 it("drags only the chosen chat; the branch is neither moved nor reparented", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a"]));
   const { view } = await mount(family());
   await view.findByText("a1");
   const row = toggle(view, "a1").closest(".pf-thread")!;
@@ -660,6 +727,7 @@ it("drags only the chosen chat; the branch is neither moved nor reparented", asy
 });
 
 it("opens the chat menu from a nested row", async () => {
+  localStorage.setItem(KEY, JSON.stringify(["a"]));
   const { view } = await mount(family());
   await view.findByText("a1");
   const row = toggle(view, "a1").closest(".pf-thread")!;
@@ -668,14 +736,14 @@ it("opens the chat menu from a nested row", async () => {
   expect(view.getAllByRole("menuitem").length).toBeGreaterThan(3);
 });
 
-it("expands only the chosen branch when its children are behind the row limit", async () => {
+it("expands only the chosen branch level without pushing other roots out", async () => {
   state.limit = 1;
   const { view } = await mount(family());
   await view.findByText("a");
   expect(titles(view)).toEqual(["a"]);
   expect(toggle(view, "a").getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle(view, "a"));
-  expect(titles(view)).toEqual(["a", "a1", "a1x", "a2", "a2x"]);
+  expect(titles(view)).toEqual(["a", "a1", "a2"]);
   fireEvent.click(toggle(view, "a"));
   expect(titles(view)).toEqual(["a"]);
 });
@@ -691,8 +759,7 @@ it.each([
         a1: { indicator: indicator as PluginSidebarThread["indicator"] },
       }),
     );
-    await view.findByText("a1");
-    fireEvent.click(toggle(view, "a"));
+    await view.findByText("a");
     const row = toggle(view, "a").closest(".pf-thread")!;
     expect(
       row.querySelector(`.pf-branch-sign.pf-state-${status}`)!.textContent,
@@ -701,13 +768,19 @@ it.each([
   },
 );
 
-it("mounts only ten rows of a twenty-thousand-chat chain without recursive rendering", async () => {
+it("mounts only the collapsed root of a twenty-thousand-chat chain and expands one level at a time", async () => {
   const threads = Array.from({ length: 20_000 }, (_, i) =>
     chat(`chain${i}`, i ? `chain${i - 1}` : null),
   );
   const { view } = await mount(threads);
-  await view.findByText("chain9");
-  expect(titles(view)).toHaveLength(10);
-  expect(view.queryByText("chain10")).toBeNull();
-  expect(view.getByRole("button", { name: /Show all \(20000\)/ })).toBeTruthy();
+  await view.findByText("chain0");
+  expect(titles(view)).toEqual(["chain0"]);
+  expect(
+    toggle(view, "chain0")
+      .closest(".pf-thread")!
+      .querySelector(".pf-branch-count")!.textContent,
+  ).toBe("19999");
+  fireEvent.click(toggle(view, "chain0"));
+  expect(titles(view)).toEqual(["chain0", "chain1"]);
+  expect(view.queryByText("chain2")).toBeNull();
 });
