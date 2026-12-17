@@ -3467,6 +3467,51 @@ describe("windows device paths on a POSIX hub", () => {
     }
   });
 
+  it("allows section_path_set inside a child project nested under an umbrella project, but rejects escaping into the umbrella", async () => {
+    const umbrellaRoot = "C:\\Users\\me\\Documents";
+    const { h } = await windowsDeviceSetup([
+      {
+        id: "umbrella",
+        name: "Umbrella",
+        sources: [
+          {
+            type: "local_path",
+            hostId: "h2",
+            path: umbrellaRoot,
+            isDefault: true,
+          },
+        ],
+      },
+    ]);
+    try {
+      const section = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Growth",
+        relativePath: "growth",
+      })) as { id: string };
+      // p1's h2 root is `winRoot` (C:\Users\me\Documents\bb_workspace), strictly inside umbrellaRoot
+      const ok = (await h.harness.behavior.callRpc("section_path_set", {
+        folderId: section.id,
+        hostId: "h2",
+        path: `${winRoot}\\growth\\seo`,
+      })) as { ok: boolean; path: string };
+      expect(ok.ok).toBe(true);
+      expect(ok.path).toBe(`${winRoot}\\growth\\seo`);
+
+      // Escaping p1's root into the outer umbrella must still be rejected
+      await expect(
+        h.harness.behavior.callRpc("section_path_set", {
+          folderId: section.id,
+          hostId: "h2",
+          path: `${umbrellaRoot}\\Sibling`,
+        }),
+      ).rejects.toThrow(/already connected as the project/);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("rejects a drive root and reserved .bb segments in Windows paths", async () => {
     const { h } = await windowsDeviceSetup();
     try {

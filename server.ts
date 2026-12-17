@@ -1928,6 +1928,11 @@ export default async function plugin(bb: BbPluginApi) {
     )
       throw userError("srv_path_disk_root");
     const projects = await bb.sdk.projects.list();
+    const ownRoots = projects
+      .filter((project) => project.id === projectId)
+      .flatMap((project) => project.sources)
+      .filter((s) => s.type === "local_path" && s.hostId === hostId)
+      .map((s) => s.path);
     for (const project of projects)
       for (const s of project.sources) {
         if (s.type !== "local_path" || s.hostId !== hostId) continue;
@@ -1935,6 +1940,10 @@ export default async function plugin(bb: BbPluginApi) {
           if (p === s.path || within(p, s.path)) continue;
           if (within(s.path, p))
             throw userError("srv_path_overlaps_project", { project: project.name, path: p });
+          continue;
+        }
+        // Allow paths inside our own project root when another project is strictly an outer umbrella containing our root
+        if (ownRoots.some((own) => within(p, own) && within(own, s.path) && own !== s.path)) {
           continue;
         }
         if (within(p, s.path) || within(s.path, p))

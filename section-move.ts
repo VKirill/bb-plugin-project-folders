@@ -159,6 +159,11 @@ export function makeSectionMoves(
           });
       }
       const projects = await bb.sdk.projects.list();
+      const ownRoots = projects
+        .filter((p) => p.id === folder.projectId)
+        .flatMap((p) => p.sources)
+        .filter((s) => s.type === "local_path" && s.hostId === folder.hostId)
+        .map((s) => s.path);
       const free = (await deps.detached?.(folder)) ?? false;
       for (const p of projects)
         for (const s of p.sources) {
@@ -173,6 +178,12 @@ export function makeSectionMoves(
                 section: folder.name,
                 path: destination,
               });
+          } else if (
+            ownRoots.some(
+              (own) => within(destination, own) && within(own, s.path) && own !== s.path,
+            )
+          ) {
+            continue;
           } else if (
             within(destination, s.path) ||
             within(s.path, destination)
