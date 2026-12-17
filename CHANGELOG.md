@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1
+
+- Fix the sidebar search row, status chips, and New project button rendering unstyled on desktop. A merge left the mobile New chat style block unclosed, so these rules only applied on narrow screens inside the composer. A new test keeps every `style.css` block closed.
+
 ## 0.18.0
 
 - Search projects, groups, sections, and chat titles as you type in Tree, Machines, and Chats. Search temporarily reveals matching branches without changing saved folds.

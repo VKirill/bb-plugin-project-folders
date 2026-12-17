@@ -3346,6 +3346,9 @@ body.pf-place-dragging * {
 @media (max-width: 640px) {
   .pf-native-compose {
     padding: 12px 12px;
+  }
+}
+
 /* Match bb's own "New thread" sidebar row so the two read as one list. */
 .pf-tree .pf-new-project {
   height: var(--bb-sidebar-row-height, 32px);
