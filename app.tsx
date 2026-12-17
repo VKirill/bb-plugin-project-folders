@@ -145,6 +145,11 @@ import {
   WindowedRows,
 } from "./src/modules/sidebar-window";
 import {
+  filterVisibleRecentThreads,
+  matchesStatus,
+  SidebarStatusFilter,
+  SidebarTitleSearch,
+  type StatusFilter,
   partitionVisibleSections,
   RecentChatsView,
   resolveSidebarViewMode,
@@ -620,7 +625,7 @@ function Tree(props: PluginThreadListProps) {
     Record<string, boolean>
   >({});
   const {
-    threads,
+    threads: allThreads,
     projects,
     status,
     hasMorePages,
@@ -629,7 +634,7 @@ function Tree(props: PluginThreadListProps) {
     fetchNextPage,
     fetchAllPages,
   } = useThreadPages();
-  const { rpc, data, error, refresh } = useTreeWithThreads(threads);
+  const { rpc, data, error, refresh } = useTreeWithThreads(allThreads);
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
@@ -665,6 +670,53 @@ function Tree(props: PluginThreadListProps) {
       });
   };
   const showHidden = prefs.view.showHidden;
+  const [filter, setFilter] = useState<StatusFilter>({
+    working: false,
+    unread: false,
+  });
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const filtering = filter.working || filter.unread || query.length > 0;
+  // Reveal matches without changing the saved expansion of the unfiltered tree.
+  const [foldedResults, setFoldedResults] = useState(() => new Set<string>());
+  const toggleResult = (id: string) => {
+    setFoldedResults((old) => {
+      const next = new Set(old);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  useEffect(() => {
+    if (filtering && hasMorePages && !isFetchingNextPage && !isFetchNextPageError)
+      void fetchNextPage("sidebar-filter");
+  }, [
+    filtering,
+    hasMorePages,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    allThreads.length,
+  ]);
+  const threads = useMemo(() => {
+    if (!filtering) return allThreads;
+    return filterVisibleRecentThreads(
+      allThreads.filter((thread) => {
+        if (!matchesStatus(thread, filter)) return false;
+        if (!query) return true;
+        const title = thread.displayTitle || thread.title || thread.titleFallback || "";
+        return title.toLowerCase().includes(query);
+      }),
+      {
+        folders: data.folders,
+        bindings: data.bindings,
+        places: data.places,
+        items,
+        showHidden,
+        projectGroupMembers: data.projectGroupMembers,
+      },
+    );
+  }, [allThreads, data, filter, filtering, items, query, showHidden]);
   const hiddenKey = (f: Folder, root: boolean) =>
     root ? projectKey(f.projectId) : folderKey(f.id);
   const isHidden = (f: Folder, root: boolean) =>
@@ -976,6 +1028,7 @@ function Tree(props: PluginThreadListProps) {
     }
   };
   const toggleChatBranch = (id: string, open: boolean) => {
+    if (filtering) return toggleResult("chat:" + id);
     setExpandedChats((old) => {
       const next = new Set(old);
       if (open) next.delete(id);
@@ -1036,11 +1089,13 @@ function Tree(props: PluginThreadListProps) {
     });
 
   const isProjectClosed = (pId: string) => {
+    if (filtering) return foldedResults.has(pId);
     const record = collapseRecords[pId];
     return !!record?.collapsed;
   };
 
-  const toggle = (id: string, currentlyClosed: boolean) =>
+  const toggle = (id: string, currentlyClosed: boolean) => {
+    if (filtering) return toggleResult(id);
     setCollapseRecords((old) => {
       const next = {
         ...old,
@@ -1049,6 +1104,7 @@ function Tree(props: PluginThreadListProps) {
       localStorage.setItem("project-folders:collapsed", JSON.stringify(next));
       return next;
     });
+  };
   const open = (f: Folder, root: boolean, hostScope?: string) => {
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
       actions.openNewThread({
@@ -1064,8 +1120,10 @@ function Tree(props: PluginThreadListProps) {
     });
     props.onNavigate();
   };
+  const matchingProjects = filtering ? new Set(threads.map((t) => displayProject(t) || null)) : null;
   const allVisibleRoots = data.roots.filter(
-    (r) => showHidden || !isHidden(r, true),
+    (r) => (!matchingProjects || matchingProjects.has(r.projectId)) &&
+      (showHidden || !isHidden(r, true)),
   );
   /** One entry per project; per-device copies are opened from the card or composer machine control. */
   const visibleRoots = allVisibleRoots.filter(
@@ -1107,24 +1165,30 @@ function Tree(props: PluginThreadListProps) {
       sort,
       opts?.priorityMode ?? "pinned-first",
     );
-    if (props.activeThreadId)
+    if (!filtering && props.activeThreadId)
       openChain.current =
         ancestorsInTree(roots, props.activeThreadId) ?? openChain.current;
     const listOpts = {
       limit,
       hideIdleMs: opts?.hideIdleMs ?? listSettings.hideIdleHours * 60 * 60 * 1000,
       activeThreadId: props.activeThreadId,
-      expandedBranches: expandedChats,
+      expandedBranches: filtering
+        ? new Set(
+            sorted
+              .filter((t) => !foldedResults.has("chat:" + t.id))
+              .map((t) => t.id),
+          )
+        : expandedChats,
     };
     const shown = visibleChatRows(roots, {
       ...listOpts,
-      expanded: !!expanded[group],
+      expanded: filtering || !!expanded[group],
     });
     groupRowsRef.current.set(
       domGroupKey,
       shown.rows.map((item) => item.node.thread.id),
     );
-    const hasHidden = !!expanded[group] || shown.hasHidden;
+    const hasHidden = !filtering && (!!expanded[group] || shown.hasHidden);
     const nested = roots.some((root) => root.children.length > 0);
     const bulkHasFiled = Boolean(
       bulkTargets?.some((item) => data.filed[item.id] !== undefined),
@@ -1327,6 +1391,17 @@ function Tree(props: PluginThreadListProps) {
   ): React.ReactNode => {
     const scopedFolders = scope?.folders ?? data.folders;
     const scopedThreads = scope?.threads ?? threads;
+    if (
+      filtering && !root &&
+      !collectFolderThreads(
+        f.id,
+        f.projectId,
+        scopedFolders,
+        data.bindings,
+        scopedThreads,
+        data.places,
+      ).length
+    ) return null;
     const nodeKey = root && hostScope ? `${f.id}@${hostScope}` : f.id;
     const chatGroupKey = hostScope && !root ? `${f.id}@${hostScope}` : nodeKey;
     const level = root ? 0 : sectionLevel(data.folders, f);
@@ -1353,13 +1428,9 @@ function Tree(props: PluginThreadListProps) {
         displayProject(t) === f.projectId &&
         (root ? !place(t) : place(t) === f.id),
     );
-    const folderClosed = isClosed(
-      f,
-      root,
-      nodeKey,
-      scopedFolders,
-      scopedThreads,
-    );
+    const folderClosed = filtering
+      ? foldedResults.has(nodeKey)
+      : isClosed(f, root, nodeKey, scopedFolders, scopedThreads);
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
@@ -1547,8 +1618,8 @@ function Tree(props: PluginThreadListProps) {
                 threads: scopedThreads,
                 activeThreadId: props.activeThreadId,
                 expanded: !!expandedSections[nodeKey],
-                sectionLimit: listSettings.sectionLimit,
-                hideInactiveDays: listSettings.hideInactiveSectionDays,
+                sectionLimit: filtering ? 0 : listSettings.sectionLimit,
+                hideInactiveDays: filtering ? 0 : listSettings.hideInactiveSectionDays,
                 minVisibleSections: listSettings.minVisibleSections,
               });
               return (
@@ -1628,6 +1699,21 @@ function Tree(props: PluginThreadListProps) {
           onChange={handleViewModeChange}
         />
       )}
+      <SidebarStatusFilter
+        filter={filter}
+        compact={compact}
+        onChange={(next) => {
+          setFoldedResults(new Set());
+          setFilter(next);
+        }}
+      />
+      <SidebarTitleSearch
+        value={search}
+        onChange={(value) => {
+          setFoldedResults(new Set());
+          setSearch(value);
+        }}
+      />
       <SidebarNotice />
       {error && (
         <p role="alert" className="text-destructive">
@@ -1635,7 +1721,11 @@ function Tree(props: PluginThreadListProps) {
         </p>
       )}
       {status === "loading" && <p>{t("Загрузка…")}</p>}
-      {activeViewMode === "chats" ? (
+      {filtering && threads.length === 0 ? (
+        status === "ready" && !hasMorePages && !error && (
+          <p role="status" className="pf-recent-empty">{t("Нет подходящих чатов")}</p>
+        )
+      ) : activeViewMode === "chats" ? (
         <RecentChatsView
           threads={threads}
           folders={data.folders}
@@ -1656,6 +1746,7 @@ function Tree(props: PluginThreadListProps) {
           {prefs.view.groupByMachine ? (
             <MachineSidebar
               roots={allVisibleRoots}
+              hideEmpty={filtering}
               machines={data.machines}
               folders={data.folders}
               threads={threads}
@@ -1684,6 +1775,7 @@ function Tree(props: PluginThreadListProps) {
               return (
                 <>
                   {grouped.map(({ group, roots: groupRoots }) => {
+                    if (filtering && groupRoots.length === 0) return null;
                     const groupHidden = isProjectGroupHidden(group.id, items);
                     if (groupHidden && !showHidden) return null;
                     const groupKey = `pg:${group.id}`;
@@ -1761,6 +1853,11 @@ function Tree(props: PluginThreadListProps) {
           {projects
             .filter((p) => !data.roots.some((r) => r.projectId === p.id))
             .map((p) => {
+              if (
+                matchingProjects &&
+                !matchingProjects.has(p.id) &&
+                !(p.isPersonal && matchingProjects.has(null))
+              ) return null;
               const projectClosed = isProjectClosed(p.id);
               const projectUnread = threads.some(
                 (t) =>
@@ -1855,9 +1952,8 @@ function Tree(props: PluginThreadListProps) {
                             threads,
                             activeThreadId: props.activeThreadId,
                             expanded: !!expandedSections[p.id],
-                            sectionLimit: listSettings.sectionLimit,
-                            hideInactiveDays:
-                              listSettings.hideInactiveSectionDays,
+                            sectionLimit: filtering ? 0 : listSettings.sectionLimit,
+                            hideInactiveDays: filtering ? 0 : listSettings.hideInactiveSectionDays,
                             minVisibleSections: listSettings.minVisibleSections,
                           },
                         );

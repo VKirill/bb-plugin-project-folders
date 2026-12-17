@@ -3019,6 +3019,55 @@ body.pf-place-dragging * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pf-status-filter {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+}
+.pf-tree .pf-status-filter .pf-view-switcher-btn[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.pf-title-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 9px 3px;
+  margin-bottom: 8px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: var(--pk-radius-control, 8px);
+  background: color-mix(in srgb, var(--muted-foreground) 6%, transparent);
+  color: var(--pk-muted, var(--muted-foreground));
+}
+.pf-title-search:focus-within {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: -1px;
+}
+.pf-title-search svg,
+.pf-title-search [data-icon-root] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.pf-title-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--pk-text, var(--foreground));
+  font: inherit;
+}
+.pf-title-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.pf-title-search button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
 .pf-recent-chats {
   min-width: 0;
 }

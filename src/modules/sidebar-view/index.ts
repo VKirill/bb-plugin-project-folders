@@ -14,6 +14,9 @@ export {
   type RecentChatsViewProps,
 } from "./ui/recent-chats";
 export {
+  SidebarStatusFilter,
+  SidebarTitleSearch,
   SidebarViewSwitcher,
   type SidebarViewSwitcherProps,
 } from "./ui/view-switcher";
+export { matchesStatus, type StatusFilter } from "./models/status-filter";

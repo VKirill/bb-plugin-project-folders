@@ -22,6 +22,7 @@ type Scope = MachineProjectScope<Folder, PluginSidebarThread>;
 
 export function MachineSidebar(props: {
   roots: Folder[];
+  hideEmpty?: boolean;
   machines: MachineInfo[];
   folders: Folder[];
   threads: readonly PluginSidebarThread[];
@@ -66,8 +67,10 @@ export function MachineSidebar(props: {
         const closed = props.isClosed(key);
         const roots = machine.roots.flatMap((root) => {
           const scope = projects.get(root.projectId)?.get(machine.id);
-          return scope ? [{ root, scope }] : [];
+          if (!scope || (props.hideEmpty && !scope.threads.length)) return [];
+          return [{ root, scope }];
         });
+        if (props.hideEmpty && roots.length === 0) return null;
         const unread =
           prefs.chatList.boldUnread &&
           roots.some(({ scope }) =>

@@ -312,3 +312,153 @@ describe("sidebar view switcher and inactive section folding", () => {
     view.lifecycle.unmount();
   });
 });
+
+describe("sidebar status filters", () => {
+  it.each(["tree", "machines", "chats"])("combines independent toggles in %s", async (mode) => {
+    localStorage.setItem("project-folders:language", "ru");
+    state.prefs = {
+      ...structuredClone(defaultPrefs),
+      view: {
+        ...defaultPrefs.view,
+        showViewSwitcher: true,
+        groupByMachine: mode === "machines",
+        sidebarMode: mode === "chats" ? "chats" : "tree",
+      },
+    };
+    const view = mountTree([
+      makeThread("active", null, { status: "active" }),
+      makeThread("unread", null, { isUnread: true }),
+      makeThread("both", null, { indicator: "runtime", isUnread: true }),
+      makeThread("waiting", null, { status: "active", hasPendingInteraction: true }),
+      makeThread("idle", null, { isPinned: true }),
+    ], [], {});
+    await view.findByText("Chat idle");
+    const working = view.getByRole("button", { name: "В процессе" });
+    const unread = view.getByRole("button", { name: "Непрочитанные" });
+    expect(working.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(working);
+    expect(view.getByText("Chat active")).toBeTruthy();
+    expect(view.getByText("Chat both")).toBeTruthy();
+    expect(view.queryByText("Chat unread")).toBeNull();
+    expect(view.queryByText("Chat waiting")).toBeNull();
+    expect(view.queryByText("Chat idle")).toBeNull();
+    fireEvent.click(unread);
+    expect(working.getAttribute("aria-pressed")).toBe("true");
+    expect(unread.getAttribute("aria-pressed")).toBe("true");
+    expect(view.getByText("Chat active")).toBeTruthy();
+    expect(view.getByText("Chat unread")).toBeTruthy();
+    expect(view.getAllByText("Chat both")).toHaveLength(1);
+    expect(view.queryByText("Chat idle")).toBeNull();
+    fireEvent.click(working);
+    expect(view.queryByText("Chat active")).toBeNull();
+    expect(view.getByText("Chat unread")).toBeTruthy();
+    fireEvent.click(unread);
+    expect(view.getByText("Chat idle")).toBeTruthy();
+    expect(state.savePrefs).not.toHaveBeenCalled();
+    view.lifecycle.unmount();
+  });
+
+  it("reveals matching descendants temporarily and excludes hidden or archived chats", async () => {
+    localStorage.setItem("project-folders:language", "ru");
+    const collapsed = JSON.stringify({ parent: { collapsed: true, at: Date.now() } });
+    localStorage.setItem("project-folders:collapsed", collapsed);
+    state.items = { "f:hidden": { hidden: true } };
+    const view = mountTree([
+      makeThread("parent", "e1", { indicator: "background-command" }),
+      makeThread("child", "e1", { parentThreadId: "parent", indicator: "workflow" }),
+      makeThread("hidden", "e2", { isUnread: true }),
+      makeThread("archived", null, { isUnread: true, isArchived: true }),
+    ], [
+      { ...root, id: "parent", name: "Parent" },
+      { ...root, id: "sub", parentId: "parent", name: "Sub" },
+      { ...root, id: "empty", name: "Empty" },
+      { ...root, id: "hidden", name: "Hidden" },
+    ], { e1: "sub", e2: "hidden" });
+    await view.findByText("Parent");
+    expect(view.queryByText("Sub")).toBeNull();
+    const working = view.getByRole("button", { name: "В процессе" });
+    fireEvent.click(working);
+    expect(view.getByText("Chat child")).toBeTruthy();
+    expect(view.queryByText("Empty")).toBeNull();
+    fireEvent.click(working);
+    expect(view.queryByText("Sub")).toBeNull();
+    expect(view.getByText("Empty")).toBeTruthy();
+    expect(localStorage.getItem("project-folders:collapsed")).toBe(collapsed);
+    fireEvent.click(view.getByRole("button", { name: "Непрочитанные" }));
+    expect(view.getByText("Нет подходящих чатов")).toBeTruthy();
+    expect(view.queryByText("Project")).toBeNull();
+    view.lifecycle.unmount();
+  });
+});
+
+describe("sidebar title search", () => {
+  it.each(["tree", "machines", "chats"])(
+    "searches titles within the selected statuses in %s",
+    async (mode) => {
+      localStorage.setItem("project-folders:language", "ru");
+      state.prefs = {
+        ...structuredClone(defaultPrefs),
+        view: {
+          ...defaultPrefs.view,
+          showViewSwitcher: true,
+          groupByMachine: mode === "machines",
+          sidebarMode: mode === "chats" ? "chats" : "tree",
+        },
+      };
+      const view = mountTree([
+        makeThread("Заказы", null, { status: "active" }),
+        makeThread("Проверка заказа", null, { isUnread: true }),
+        makeThread("Архив заказов", null),
+        makeThread("Оплата", null, { isUnread: true }),
+      ], [], {});
+      await view.findByText("Chat Оплата");
+      const input = view.getByRole("searchbox", { name: "Поиск по названию" });
+      const search = (value: string) => fireEvent.change(input, { target: { value } });
+      search("  зАкАз  ");
+      expect(view.getByText("Chat Заказы")).toBeTruthy();
+      expect(view.getByText("Chat Архив заказов")).toBeTruthy();
+      expect(view.queryByText("Chat Оплата")).toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Непрочитанные" }));
+      expect(view.queryByText("Chat Заказы")).toBeNull();
+      expect(view.getByText("Chat Проверка заказа")).toBeTruthy();
+      fireEvent.click(view.getByRole("button", { name: "В процессе" }));
+      expect(view.getByText("Chat Заказы")).toBeTruthy();
+      expect(view.getByText("Chat Проверка заказа")).toBeTruthy();
+      expect(view.queryByText("Chat Архив заказов")).toBeNull();
+      expect(view.queryByText("Chat Оплата")).toBeNull();
+      search("нет такого чата");
+      expect(view.getByText("Нет подходящих чатов")).toBeTruthy();
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(view.getByText("Chat Оплата")).toBeTruthy();
+      expect(view.queryByText("Chat Архив заказов")).toBeNull();
+      search("Оплата");
+      fireEvent.click(view.getByRole("button", { name: "Очистить поиск" }));
+      expect(document.activeElement).toBe(input);
+      expect(view.getByText("Chat Заказы")).toBeTruthy();
+      expect(view.queryByText("Chat Архив заказов")).toBeNull();
+      view.lifecycle.unmount();
+    },
+  );
+
+  it("finds a nested chat without its parent and ignores hidden sections", async () => {
+    localStorage.setItem("project-folders:language", "ru");
+    state.items = { "f:hidden": { hidden: true } };
+    const view = mountTree([
+      makeThread("parent", "e1"),
+      makeThread("child", "e1", { parentThreadId: "parent" }),
+      makeThread("hidden-child", "e2"),
+    ], [
+      { ...root, id: "sub", name: "Sub" },
+      { ...root, id: "hidden", name: "Hidden" },
+    ], { e1: "sub", e2: "hidden" });
+    await view.findByText("Chat parent");
+    const input = view.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "child" } });
+    expect(view.getByText("Chat child")).toBeTruthy();
+    expect(view.queryByText("Chat parent")).toBeNull();
+    expect(view.queryByText("Chat hidden-child")).toBeNull();
+    fireEvent.change(input, { target: { value: "  " } });
+    expect(view.getByText("Chat parent")).toBeTruthy();
+    view.lifecycle.unmount();
+  });
+});

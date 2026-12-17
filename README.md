@@ -60,6 +60,8 @@ Then:
 ### Sidebar tree, view switcher & Needs attention tray
 
 - **Top-level project groups, real folders & logical groups:** Organize projects inside top-level groups (Work, Clients, Personal) with their own icons, colors, hide toggles, and cascading notifications, nest real folder sections to any depth on disk, or group sections across paths and machines without moving files.
+- **Search by title** — Type part of a chat title in any view. Search ignores case and respects the selected status filters. Use the clear button or Esc to reset only the search.
+- **Status filters** — Toggle **In progress** or **Unread** above the chat list in any view. Turn on both to see chats matching either status. Turn both off to restore the previous list.
 - **Opt-in View Switcher (`Tree`, `Machines`, `Chats`):** Keep the classic folder tree untouched by default, or enable **Show view switcher in sidebar** under **Chat list** settings to switch instantly between folder view, machine-grouped view, and a flat list of the 30 newest active chats (with nested sub-chats and **Show all**).
 - **Smart folding & auto-collapse:** Idle sections collapse automatically (2 hours by default), and inactive sections fold behind **Show sections (N)** based on inactivity days and/or per-level section limits — while always keeping sections with open, unread, pinned, waiting, or running threads visible.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's sidebar footer opens an upward dropdown over your current chat showing failed, waiting, and finished unread threads with each chat's **Project / Section** path, relative timestamp, and **Mark all as read**.
