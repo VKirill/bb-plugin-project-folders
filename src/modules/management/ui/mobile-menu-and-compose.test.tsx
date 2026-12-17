@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { installTestMatchMedia } from "../../../../test-match-media";
 
@@ -14,6 +14,7 @@ beforeAll(async () => {
 afterEach(() => {
   installTestMatchMedia();
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 const root = {
@@ -43,6 +44,30 @@ const group = {
   path: "@group/g1",
   kind: "group" as const,
 };
+
+function renderSectionComposer() {
+  return renderSlot(
+    app.navPanels[0]!,
+    { subPath: "chat/p1/g1" },
+    {
+      rpc: {
+        list: () => ({
+          folders: [section, group],
+          roots: [root],
+          bindings: {},
+          places: {},
+          sectionIds: {},
+          errors: [],
+          machines: [{ id: "h1", name: "Mac mini", connected: true }],
+        }),
+        execution_launch_read: () => ({
+          effective: {},
+          place: { hostId: "h1", path: "/work/bb/project-folders" },
+        }),
+      },
+    },
+  );
+}
 
 describe("mobile folder drawer & new-chat target clarity", () => {
   it("collapses submenus into drill-down steps with Back and puts New chat at the bottom on mobile", async () => {
@@ -117,27 +142,7 @@ describe("mobile folder drawer & new-chat target clarity", () => {
   });
 
   it("uses native BB controls without a duplicate top box and seeds the section environment for a nested group", async () => {
-    const view = renderSlot(
-      app.navPanels[0]!,
-      { subPath: "chat/p1/g1" },
-      {
-        rpc: {
-          list: () => ({
-            folders: [section, group],
-            roots: [root],
-            bindings: {},
-            places: {},
-            sectionIds: {},
-            errors: [],
-            machines: [{ id: "h1", name: "Mac mini", connected: true }],
-          }),
-          execution_launch_read: () => ({
-            effective: {},
-            place: { hostId: "h1", path: "/work/bb/project-folders" },
-          }),
-        },
-      },
-    );
+    const view = renderSectionComposer();
 
     const composer = await waitFor(() =>
       view.getByTestId("bb-new-thread-composer"),
@@ -183,6 +188,56 @@ describe("mobile folder drawer & new-chat target clarity", () => {
       expect(prItem?.textContent).toContain("✓");
       expect(rootItem?.textContent).not.toContain("✓");
     });
+
+    view.lifecycle.unmount();
+  });
+
+  it("allows panel scrolling when BB's editor minimum pushes the footer past the pane", async () => {
+    let notifyResize: (() => void) | undefined;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) {
+        notifyResize = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+
+    const view = renderSectionComposer();
+    const composer = await view.findByTestId("bb-new-thread-composer");
+    const pane = composer.closest<HTMLElement>(".pf-native-compose")!;
+    const shell = document.createElement("div");
+    const editor = document.createElement("div");
+    shell.setAttribute("data-promptbox-shell", "");
+    editor.setAttribute("data-promptbox-editor-scroll", "");
+    Object.defineProperty(pane, "clientHeight", { value: 200 });
+    pane.style.padding = "12px";
+
+    let editorMinimum = 80; // BB 0.51 retains this minimum despite the cap.
+    const editorHeight = () =>
+      Math.max(
+        editorMinimum,
+        parseFloat(
+          pane.style.getPropertyValue("--composer-editor-available-height"),
+        ) || 160,
+      );
+    Object.defineProperty(editor, "offsetHeight", { get: editorHeight });
+    // 145px of non-editor content: banner, actions and footer controls.
+    Object.defineProperty(shell, "offsetHeight", {
+      get: () => 145 + editorHeight(),
+    });
+    shell.appendChild(editor);
+    composer.appendChild(shell);
+
+    await waitFor(() =>
+      expect(pane.getAttribute("data-pf-overflow")).toBe("true"),
+    );
+    expect(composer.getAttribute("data-layout")).toBe("document");
+
+    // BB 0.52 can honor the cap. A fitting shell should not clip inline popups.
+    editorMinimum = 28;
+    act(() => notifyResize?.());
+    expect(pane.hasAttribute("data-pf-overflow")).toBe(false);
 
     view.lifecycle.unmount();
   });

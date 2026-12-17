@@ -231,10 +231,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       if (owner.style.getPropertyValue(varName) !== next) {
         owner.style.setProperty(varName, next);
       }
-      // Enable container scrolling only when the clamped composer still exceeds
-      // the pane; otherwise keep overflow visible so inline popovers are never
-      // clipped by .pf-native-compose.
-      const needsScroll = chromeH + extraH + 28 > innerH + 1;
+      // BB's editor can stay taller than the cap (for example on BB 0.51).
+      // Measure the shell after applying it, without counting inline popovers.
+      const needsScroll = shell.offsetHeight + extraH > innerH + 1;
       if (needsScroll) owner.setAttribute(overflowAttr, "true");
       else owner.removeAttribute(overflowAttr);
     };

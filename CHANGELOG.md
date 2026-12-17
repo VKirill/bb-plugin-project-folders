@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.13
+
+- Keep the New chat composer and its bottom controls reachable in short panes, including with a banner open on BB 0.51. Leave room for mention suggestions and let the footer wrap on narrow screens. Thanks to @metallalhemist ([#37](https://github.com/VKirill/bb-plugin-project-folders/pull/37)).
+
 ## 0.17.12
 
 - **Root-only chat limits & auto-collapsed subthreads**:

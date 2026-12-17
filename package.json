@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.17.12",
+  "version": "0.17.13",
   "type": "module",
   "engines": {
     "bb": ">=0.51.0",
@@ -72,6 +72,7 @@
   },
   "description": "Essential workspace organization for BB: folder-backed project sections, per-section AGENTS.md rules, pinned models, multi-device trees, attention tray, restorable archives, and 11 locales.",
   "keywords": [
+    "bb",
     "bb-plugin",
     "folders",
     "sections",
