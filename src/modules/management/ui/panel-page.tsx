@@ -137,6 +137,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   const workingFoldersAvailable = useWorkingFoldersAvailable();
   const [submitError, setSubmitError] = useState("");
   const composeRef = useRef<HTMLDivElement>(null);
+  const [containedCompose, setContainedCompose] = useState(false);
   const [projectSlot, setProjectSlot] = useState<{
     node: HTMLElement;
     className: string;
@@ -180,6 +181,10 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       setProjectSlot,
     );
     const varName = "--composer-editor-available-height";
+    const overflowAttr = "data-pf-overflow";
+    // Below this height, keep layout="document" so BB places inline mention
+    // suggestions below the editor instead of clipping them above a short pane.
+    const minContainedHeight = 320;
     let observedShell: HTMLElement | null = null;
     let observedEditor: HTMLElement | null = null;
     const syncComposerHeight = () => {
@@ -196,7 +201,16 @@ export function Panel({ subPath }: PluginNavPanelProps) {
         observedShell = shell;
         observedEditor = editor;
       }
-      if (!shell || !editor || owner.clientHeight <= 0) {
+      if (owner.clientHeight <= 0) {
+        setContainedCompose(false);
+        owner.removeAttribute(overflowAttr);
+        if (owner.style.getPropertyValue(varName))
+          owner.style.removeProperty(varName);
+        return;
+      }
+      setContainedCompose(owner.clientHeight >= minContainedHeight);
+      if (!shell || !editor) {
+        owner.removeAttribute(overflowAttr);
         if (owner.style.getPropertyValue(varName))
           owner.style.removeProperty(varName);
         return;
@@ -204,6 +218,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       const cs = getComputedStyle(owner);
       const padY =
         (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const innerH = owner.clientHeight - padY;
       const chromeH = shell.offsetHeight - editor.offsetHeight;
       let extraH = 0;
       for (const child of Array.from(owner.children)) {
@@ -211,14 +226,17 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           extraH += child.offsetHeight;
         }
       }
-      const avail = Math.max(
-        28,
-        Math.floor(owner.clientHeight - padY - chromeH - extraH),
-      );
+      const avail = Math.max(28, Math.floor(innerH - chromeH - extraH));
       const next = `${avail}px`;
       if (owner.style.getPropertyValue(varName) !== next) {
         owner.style.setProperty(varName, next);
       }
+      // Enable container scrolling only when the clamped composer still exceeds
+      // the pane; otherwise keep overflow visible so inline popovers are never
+      // clipped by .pf-native-compose.
+      const needsScroll = chromeH + extraH + 28 > innerH + 1;
+      if (needsScroll) owner.setAttribute(overflowAttr, "true");
+      else owner.removeAttribute(overflowAttr);
     };
     const ro =
       typeof ResizeObserver === "function"
@@ -235,6 +253,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     return () => {
       observer.disconnect();
       ro?.disconnect();
+      owner.removeAttribute(overflowAttr);
       owner.style.removeProperty(varName);
       takeover.release();
     };
@@ -2137,8 +2156,12 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   })
             }
             draftKey={`project-folders:${f.id}`}
-            layout="contained"
-            className="w-full flex-1 min-h-0 pf-native-compose-inner"
+            layout={containedCompose ? "contained" : "document"}
+            className={
+              containedCompose
+                ? "w-full flex-1 min-h-0 pf-native-compose-contained"
+                : "w-full"
+            }
             onSubmit={async (request) => {
               setSubmitError("");
               try {

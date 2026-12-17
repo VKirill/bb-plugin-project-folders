@@ -977,31 +977,52 @@
   margin: 0 auto;
   padding: 24px 24px;
   box-sizing: border-box;
+  overflow: visible;
+}
+.pf-native-compose[data-pf-overflow="true"] {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
-.pf-native-compose-inner {
+.pf-native-compose-contained {
   justify-content: flex-start !important;
 }
-.pf-native-compose [data-promptbox-shell] {
+.pf-native-compose-contained [data-promptbox-shell] {
   margin-top: auto;
 }
 [data-new-thread-footer] .pf-native-project-slot {
   display: contents;
 }
+[data-new-thread-footer] [data-promptbox-project-control] {
+  flex-shrink: 1 !important;
+  overflow: hidden;
+}
 @media (max-width: 767px) {
   .pf-native-compose [data-new-thread-footer] {
-    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
   }
   .pf-native-compose [data-new-thread-footer] > :first-child {
-    overflow: hidden;
+    flex: 1 1 10.5rem;
+    min-inline-size: min(100%, 10.5rem);
+  }
+  .pf-native-compose [data-new-thread-footer] > :last-child {
+    flex-shrink: 0;
+    margin-inline-start: 0 !important;
+  }
+  .pf-native-compose [data-new-thread-footer] button {
+    min-block-size: 2.25rem !important;
   }
   .pf-native-compose [data-new-thread-footer] > :first-child button {
+    flex-shrink: 0;
     min-inline-size: 2rem !important;
     padding-inline: 4px;
   }
   .pf-native-compose [data-new-thread-footer] > :first-child [data-promptbox-project-control] {
-    min-inline-size: 4.25rem !important;
+    flex: 0 1 auto !important;
+    flex-shrink: 1 !important;
+    min-inline-size: 3.5rem !important;
+    max-inline-size: 100% !important;
   }
 }
 
