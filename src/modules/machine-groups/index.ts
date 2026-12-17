@@ -3,6 +3,7 @@ export {
   orderMachines,
   projectMachineScopes,
   rootHostForThread,
+  type MachineInfo,
   type MachineProjectScope,
 } from "./models/tree";
 export { MachineSidebar } from "./ui/sidebar";

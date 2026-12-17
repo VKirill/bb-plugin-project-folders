@@ -33,7 +33,7 @@ export function FolderDialog({
 }: {
   modal: Modal | null;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (created?: Folder) => void;
 }) {
   const rpc = useRpc<typeof rpcContract>();
   const [hostId, setHostId] = useState("");
@@ -201,6 +201,7 @@ export function FolderDialog({
     setBusy(true);
     setError("");
     try {
+      let created: Folder | undefined;
       if (modal.action === "create") {
         if (!allowFresh) {
           const found = await rpc.call("archive_matches", {
@@ -214,7 +215,7 @@ export function FolderDialog({
             return;
           }
         }
-        await rpc.call("create", {
+        created = await rpc.call("create", {
           ...modal.target,
           hostId,
           name,
@@ -222,7 +223,7 @@ export function FolderDialog({
           allowFresh,
         });
       } else if (modal.action === "group")
-        await rpc.call("group_create", {
+        created = await rpc.call("group_create", {
           ...modal.target,
           ...(modal.target.folderId === null
             ? { hostId: modal.folder.hostId }
@@ -275,7 +276,7 @@ export function FolderDialog({
             startup: dialogRules.startup,
           });
       }
-      onCreated();
+      onCreated(created);
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -288,8 +289,8 @@ export function FolderDialog({
     setBusy(true);
     setError("");
     try {
-      await rpc.call("restore", { id });
-      onCreated();
+      const restored = await rpc.call("restore", { id });
+      onCreated(restored);
       onClose();
     } catch (e) {
       setError(errorText(e));

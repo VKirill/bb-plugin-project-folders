@@ -1,13 +1,12 @@
 ## Why install Projects & Sections
 
-A flat chat list works for a few threads. Once you manage multiple repositories, client folders, and devices in BB, threads blur together and new chats land in the project root.
-
-Projects & Sections is the foundational workspace upgrade for BB. Group projects at the top level (Work, Clients, Personal), map every section to a real folder on disk, and inherit rules, models, permissions, and notifications down your tree.
+Group BB projects, map sections to real folders, and inherit rules, models, permissions, and notifications down the tree. Find the right chat without switching projects or devices.
 
 ## Sidebar tree, view switcher & attention tray
 
 - **Project groups & folders:** Organize projects in top-level groups, nest real folders to any depth, or group sections across paths and machines without moving files.
 - **View switcher (`Tree`, `Machines`, `Chats`):** Keep the classic tree by default, or enable the sidebar switcher for device-grouped and flat active-chat views.
+- **Find chats and fold branches:** Search project, group, section, and chat names as you type. Filter whole chat branches by **Unread** or **Working**, and collapse or restore the sidebar in one click.
 - **Zero clutter at scale:** Idle sections auto-collapse, inactive sections fold behind **Show sections (N)** while keeping open, unread, pinned, waiting, and active threads visible, and large lists window cleanly.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's footer opens a dropdown of failed, waiting, and unread finished chats with project/section paths and **Mark all as read**.
 - **Multi-select & drag-and-drop:** Select chats (`Shift + click` / `Shift + Cmd/Ctrl + click`), drag 1 or N chats into sections or out to splits/composer, and use BB's native menu with **Bulk Reply**, **Copy `@thread:ID`**, and **Insert into current chat**.

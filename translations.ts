@@ -889,4 +889,13 @@ export const english = {
   "Управление папками недоступно в этой версии BB. Пути показаны только для чтения.": "Folder management is not available in this BB version; paths are read-only.",
   "Значения по умолчанию недоступны в этой версии BB.": "Thread defaults are not available in this BB version.",
   "Переменные окружения недоступны в этой версии BB.": "Environment variables are not available in this BB version.",
+  "Свернуть всё": "Collapse all",
+  "Развернуть всё": "Expand all",
+  "Развернуть как было": "Restore previous state",
+  "Поиск разделов и чатов…": "Search sections and chats…",
+  "Очистить поиск": "Clear search",
+  "Фильтры чатов": "Chat filters",
+  "Непрочитанные": "Unread",
+  "В работе": "Working",
+  "Ничего не нашлось": "Nothing found",
 } as const;

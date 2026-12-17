@@ -36,6 +36,7 @@ export interface MoveChatsFailure {
 
 export interface MoveChatsResult {
   readonly moved: number;
+  readonly movedChats: readonly PluginSidebarThread[];
   readonly total: number;
   readonly refusedCount: number;
   readonly refusalReason: string | null;
@@ -57,6 +58,7 @@ export async function moveChats(args: {
   if (evaluation.accepted.length === 0) {
     return {
       moved: 0,
+      movedChats: [],
       total: chats.length,
       refusedCount: evaluation.refused.length,
       refusalReason,
@@ -65,7 +67,7 @@ export async function moveChats(args: {
     };
   }
 
-  let moved = 0;
+  const movedChats: PluginSidebarThread[] = [];
   const askedPaths: string[] = [];
   const failures: MoveChatsFailure[] = [];
 
@@ -88,7 +90,7 @@ export async function moveChats(args: {
           folderId: item.folderId,
         });
       }
-      moved += 1;
+      movedChats.push(item.chat);
     } catch (error) {
       const message = errorText(error);
       pfDebug("dnd", "move-failed", {
@@ -104,7 +106,8 @@ export async function moveChats(args: {
   }
 
   return {
-    moved,
+    moved: movedChats.length,
+    movedChats,
     total: chats.length,
     refusedCount: evaluation.refused.length,
     refusalReason,

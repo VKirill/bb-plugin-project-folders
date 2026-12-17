@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- Search projects, groups, sections, and chat titles as you type in Tree, Machines, and Chats. Search temporarily reveals matching branches without changing saved folds.
+- Filter by **Unread** or **Working** while keeping the matching chat's branch in view. Collapse or restore the sidebar in one click, or fold a single branch from its menu.
+- Keep BB's default-folded subthreads, per-device groups, mobile menus, and the New chat layout from [#37](https://github.com/VKirill/bb-plugin-project-folders/pull/37). Thanks to @a-slvn for [#35](https://github.com/VKirill/bb-plugin-project-folders/pull/35).
+
 ## 0.17.13
 
 - Keep the New chat composer and its bottom controls reachable in short panes, including with a banner open on BB 0.51. Leave room for mention suggestions and let the footer wrap on narrow screens. Thanks to @metallalhemist ([#37](https://github.com/VKirill/bb-plugin-project-folders/pull/37)).

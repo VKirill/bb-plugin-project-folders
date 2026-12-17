@@ -43,6 +43,12 @@ In **Provider, status, and context**, the provider logo stays beside the title. 
 
 Both styles use theme tokens for Pokecut and Default, and labels fall back to the locale dictionaries.
 
+## Search, status filters and bulk folding
+
+Search reveals matching projects, project groups, sections, and chat titles in Tree, Machines, and Chats, including matches beyond the usual sidebar limits. Unread and Working show the whole branch around a match. Clear search with Escape or the clear button.
+
+Collapse all folds the current view and saves only what it changed. Restore previous state undoes those changes without undoing later actions in another view. If there is no saved state, Expand all opens all branches in the current view. Project and section menus also offer per-branch actions. A shared group can be folded independently on each machine.
+
 ## Browser state and navigation
 
 Explicitly expanded branches are stored as chat IDs in `project-folders:expanded-chats`. Missing or malformed state starts with all branches folded; blocked storage keeps changes for the current page only.

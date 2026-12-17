@@ -108,6 +108,27 @@ it("navigates project rows to the plugin's own settings page", async () => {
   view.lifecycle.unmount();
 });
 
+it("opens project settings from a search result without clearing the sidebar search", async () => {
+  const view = mountTree();
+  await view.findByText("Backend");
+  const search = view.getByRole("textbox") as HTMLInputElement;
+  fireEvent.change(search, { target: { value: "Backend" } });
+
+  fireEvent.pointerDown(
+    view.getByRole("button", { name: "Действия чата: Main App" }),
+    { button: 0, ctrlKey: false },
+  );
+  fireEvent.click(await view.findByRole("menuitem", { name: "Настройки проекта" }));
+
+  expect(view.inspection.navigateCalls).toEqual(
+    expect.arrayContaining([expect.objectContaining({ method: "toPluginPanel" })]),
+  );
+  expect(JSON.stringify(view.inspection.navigateCalls)).toContain("project-settings/p1");
+  expect(search.value).toBe("Backend");
+  expect(view.getByText("Backend")).toBeTruthy();
+  view.lifecycle.unmount();
+});
+
 it("keeps the project settings item out of section rows' menus", async () => {
   const view = mountTree();
   await waitFor(() => expect(view.getByText("Backend")).toBeTruthy());

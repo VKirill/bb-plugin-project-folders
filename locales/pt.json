@@ -709,5 +709,14 @@
   "Скопировано: {text}": "Copiado: {text}",
   "Разделы BB недоступны в этой версии": "As seções do BB não estão disponíveis nesta versão",
   "Перетащите в поле ввода чата": "Arraste para o campo de entrada do chat",
-  "Вставить в чат": "Inserir no chat"
+  "Вставить в чат": "Inserir no chat",
+  "Свернуть всё": "Recolher tudo",
+  "Развернуть всё": "Expandir tudo",
+  "Развернуть как было": "Restaurar visualização anterior",
+  "Поиск разделов и чатов…": "Pesquisar seções e chats…",
+  "Очистить поиск": "Limpar pesquisa",
+  "Фильтры чатов": "Filtros de chats",
+  "Непрочитанные": "Não lidos",
+  "В работе": "Em andamento",
+  "Ничего не нашлось": "Nada encontrado"
 }

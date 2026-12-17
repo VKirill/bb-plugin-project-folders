@@ -3346,5 +3346,243 @@ body.pf-place-dragging * {
 @media (max-width: 640px) {
   .pf-native-compose {
     padding: 12px 12px;
+/* Match bb's own "New thread" sidebar row so the two read as one list. */
+.pf-tree .pf-new-project {
+  height: var(--bb-sidebar-row-height, 32px);
+  margin: -8px 0 8px -4px; /* cancel .pf-tree padding: bb rows sit at 8px inset */
+  width: calc(100% + 4px);
+  padding: 0 8px;
+  gap: 8px;
+  font-size: var(--text-sm, 0.8125rem);
+  font-weight: 400;
+}
+
+/* Sidebar live search, bulk collapse/restore toggle, and smart status chips. */
+.pf-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pf-search-row .pf-search-wrap {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.pf-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.pf-search-icon,
+.pf-search-icon svg,
+.pf-search-icon [data-icon-root] {
+  width: 14px;
+  height: 14px;
+}
+.pf-search-icon {
+  position: absolute;
+  inset-inline-start: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.pf-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding-inline: 28px 26px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: var(--pk-radius-control, 8px);
+  background: var(--pk-surface, var(--background));
+  color: var(--pk-text, var(--foreground));
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.12s;
+}
+.pf-search-input::placeholder {
+  color: var(--muted-foreground);
+}
+.pf-search-input:focus {
+  border-color: var(--primary);
+}
+.pf-search-input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+.pf-tree .pf-search-clear {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-foreground);
+}
+.pf-tree .pf-search-clear svg,
+.pf-tree .pf-search-clear [data-icon-root] {
+  width: 13px;
+  height: 13px;
+}
+.pf-tree .pf-search-clear:focus-visible,
+.pf-tree .pf-bulk-toggle:focus-visible,
+.pf-tree .pf-empty-search button:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 1px;
+}
+.pf-view-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pf-view-row .pf-view-switcher {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.pf-bulk-toggle {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: var(--pk-radius-control, 8px);
+  color: var(--muted-foreground);
+}
+.pf-search-row .pf-bulk-toggle {
+  width: 30px;
+  height: 30px;
+}
+.pf-bulk-toggle svg,
+.pf-bulk-toggle [data-icon-root] {
+  width: 16px;
+  height: 16px;
+}
+.pf-tree .pf-bulk-toggle:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.pf-tree .pf-bulk-toggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pf-tree .pf-bulk-toggle:disabled:hover {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.pf-filter-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pf-tree .pf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--pk-border, var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.pf-tree .pf-chip:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.pf-tree .pf-chip:focus {
+  outline: none;
+}
+.pf-tree .pf-chip:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 1px;
+}
+.pf-tree .pf-chip-unread[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pk-success, var(--success, #22c55e)) 15%, transparent);
+  border-color: color-mix(in srgb, var(--pk-success, var(--success, #22c55e)) 45%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.pf-tree .pf-chip-unread[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--pk-success, var(--success, #22c55e)) 22%, transparent);
+}
+.pf-tree .pf-chip-working[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pk-info, var(--timeline-accent, #3b82f6)) 16%, transparent);
+  border-color: color-mix(in srgb, var(--pk-info, var(--timeline-accent, #3b82f6)) 48%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.pf-tree .pf-chip-working[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--pk-info, var(--timeline-accent, #3b82f6)) 24%, transparent);
+}
+.pf-chip-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pf-chip-dot.pf-state-unread {
+  color: var(--pk-success, var(--success, #22c55e));
+}
+.pf-chip-dot.pf-state-working {
+  color: var(--pk-info, var(--timeline-accent, #3b82f6));
+}
+.pf-chip-count {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pf-empty-search {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.pf-tree .pf-empty-search button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--foreground);
+}
+@media (pointer: coarse) {
+  .pf-search-input {
+    height: 36px;
+    font-size: 16px;
+    padding-inline-end: 36px;
+  }
+  .pf-tree .pf-search-clear {
+    width: 30px;
+    height: 30px;
+  }
+  .pf-bulk-toggle,
+  .pf-search-row .pf-bulk-toggle {
+    width: 36px;
+    height: 36px;
+  }
+  .pf-tree .pf-chip {
+    height: 34px;
+    padding: 0 11px;
+  }
+  .pf-tree .pf-empty-search button {
+    height: 34px;
+    padding: 0 14px;
   }
 }
