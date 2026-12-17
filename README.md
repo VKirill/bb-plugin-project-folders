@@ -59,6 +59,7 @@ Then:
 
 ### Sidebar tree, view switcher & Needs attention tray
 
+- **Sidebar shortcuts** — Right-click **New project** or a project to create a top-level project group. On the destination project or group, choose **Copy sections from…**, select the source and check the branches to copy. Each branch becomes a tree of folderless groups. Existing names under the same parent are reused. Files, chats and settings stay in place.
 - **Top-level project groups, real folders & logical groups:** Organize projects inside top-level groups (Work, Clients, Personal) with their own icons, colors, hide toggles, and cascading notifications, nest real folder sections to any depth on disk, or group sections across paths and machines without moving files.
 - **Opt-in View Switcher (`Tree`, `Machines`, `Chats`):** Keep the classic folder tree untouched by default, or enable **Show view switcher in sidebar** under **Chat list** settings to switch instantly between folder view, machine-grouped view, and a flat list of the 30 newest active chats (with nested sub-chats and **Show all**).
 - **Smart folding & auto-collapse:** Idle sections collapse automatically (2 hours by default), and inactive sections fold behind **Show sections (N)** based on inactivity days and/or per-level section limits — while always keeping sections with open, unread, pinned, waiting, or running threads visible.

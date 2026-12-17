@@ -817,6 +817,12 @@ export const english = {
   "Здесь появятся чаты с вопросом агента, ошибкой или новым ответом.":
     "Chats waiting for your reply, failed runs, or new unread answers will appear here.",
   "Группа проектов": "Project group",
+  "Скопировать разделы из…": "Copy sections from…",
+  "Скопировать разделы в «{name}»": "Copy sections to “{name}”",
+  "Копируется только структура в виде групп без папок. Чаты, файлы и настройки останутся на месте. Совпадающие группы объединятся.": "Copy the structure as folderless groups. Chats, files and settings stay in place. Groups with matching names are merged.",
+  "Нет разделов для копирования": "No sections to copy",
+  "Скопировать": "Copy",
+  "Все выбранные разделы уже есть": "All selected sections already exist",
   "Новая группа проектов": "New project group",
   "Переименовать группу проектов": "Rename project group",
   "Группы объединяют проекты на верхнем уровне дерева и не создают папок на диске.":

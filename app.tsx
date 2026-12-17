@@ -79,6 +79,13 @@ import {
   DropdownMenuRadioItem,
 } from "./components/ui/dropdown-menu";
 import { Button } from "./components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "./components/ui/context-menu";
+import type { CopyTarget } from "./src/modules/project-groups/models/copy-sections";
 import { Icon } from "./components/ui/icon";
 import { useIsCompactViewport } from "./components/ui/hooks/use-compact-viewport";
 import { RepoLink } from "./src/modules/repo-hosting/ui/repo-link";
@@ -179,6 +186,9 @@ const LazyProjectDialog = lazyComponent(
 );
 const LazyFolderDialog = lazyComponent(
   () => import("./src/modules/management/ui/dialogs/folder-dialog"),
+);
+const LazyCopySectionsDialog = lazyComponent(
+  () => import("./src/modules/project-groups/ui/copy-sections-dialog"),
 );
 const LazyProjectGroupFormDialog = lazyComponent(() =>
   import("./src/modules/project-groups/ui/project-group-dialogs").then((m) => ({
@@ -285,6 +295,8 @@ function FolderHeading({
   onNewChat,
   dropKey,
   onNewProject,
+  onNewProjectGroup,
+  onCopySections,
   onAssignProjectGroup,
   onCreate,
   onConfigure,
@@ -327,6 +339,8 @@ function FolderHeading({
   onNewChat: () => void;
   dropKey: string;
   onNewProject: () => void;
+  onNewProjectGroup: () => void;
+  onCopySections: () => void;
   onAssignProjectGroup?: () => void;
   onCreate?: () => void;
   onConfigure?: () => void;
@@ -525,6 +539,18 @@ function FolderHeading({
                 </DropdownMenuItem>
               )}
             </>
+          )}
+          {root && (
+            <DropdownMenuItem onSelect={onNewProjectGroup}>
+              <Icon name="Layers" />
+              {t("Новая группа проектов")}
+            </DropdownMenuItem>
+          )}
+          {(root || group) && (
+            <DropdownMenuItem onSelect={onCopySections}>
+              <Icon name="Copy" />
+              {t("Скопировать разделы из…")}
+            </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
           {compact && onMarkAllRead && (
@@ -732,6 +758,7 @@ function Tree(props: PluginThreadListProps) {
   });
   const [modal, setModal] = useState<Modal | null>(null);
   const [newProject, setNewProject] = useState(false);
+  const [copyTarget, setCopyTarget] = useState<CopyTarget | null>(null);
   const [projectGroupForm, setProjectGroupForm] =
     useState<ProjectGroupFormTarget | null>(null);
   const [assigningProject, setAssigningProject] = useState<{
@@ -1496,6 +1523,8 @@ function Tree(props: PluginThreadListProps) {
           onNewChat={() => open(f, root, hostScope)}
           dropKey={nodeKey}
           onNewProject={() => setNewProject(true)}
+          onNewProjectGroup={() => setProjectGroupForm({ mode: "create" })}
+          onCopySections={() => setCopyTarget({ folder: f, root })}
           onAssignProjectGroup={() =>
             setAssigningProject({ id: f.projectId, name: f.name })
           }
@@ -1612,15 +1641,29 @@ function Tree(props: PluginThreadListProps) {
       dir={direction()}
     >
       {/* First child button of .pf-tree: themes anchor on it (Pokecut). */}
-      <Button
-        variant="ghost"
-        className="mb-2 w-full justify-start"
-        aria-label={compact ? t("Новый проект") : undefined}
-        onClick={() => setNewProject(true)}
-      >
-        <Icon name="FolderPlus" />
-        {!compact && t("Новый проект")}
-      </Button>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            className="mb-2 w-full justify-start"
+            aria-label={compact ? t("Новый проект") : undefined}
+            onClick={() => setNewProject(true)}
+          >
+            <Icon name="FolderPlus" />
+            {!compact && t("Новый проект")}
+          </Button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={() => setNewProject(true)}>
+            <Icon name="FolderPlus" />
+            {t("Новый проект")}
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => setProjectGroupForm({ mode: "create" })}>
+            <Icon name="Layers" />
+            {t("Новая группа проектов")}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {prefs.view.showViewSwitcher && (
         <SidebarViewSwitcher
           mode={activeViewMode}
@@ -2167,6 +2210,28 @@ function Tree(props: PluginThreadListProps) {
             open={newProject}
             onClose={() => setNewProject(false)}
             onCreated={refresh}
+          />
+        )}
+        {copyTarget && (
+          <LazyCopySectionsDialog
+            target={copyTarget}
+            roots={data.roots}
+            folders={data.folders}
+            onClose={() => setCopyTarget(null)}
+            refresh={refresh}
+            onCopied={(count) => {
+              const { folder, root } = copyTarget;
+              const key = root && prefs.view.groupByMachine
+                ? `${folder.id}@${folder.hostId}`
+                : folder.id;
+              setExpandedSections((old) => ({ ...old, [key]: true }));
+              if (isProjectClosed(key)) toggle(key, true);
+              showSidebarNotice(
+                count
+                  ? t("Скопировано: {n}").replace("{n}", String(count))
+                  : t("Все выбранные разделы уже есть"),
+              );
+            }}
           />
         )}
         {modal && (

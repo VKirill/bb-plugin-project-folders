@@ -136,7 +136,7 @@ it("opens the project menu on right-click with the same actions as the ellipsis"
   expect(
     await view.findByRole("menuitem", { name: /New section/ }),
   ).toBeTruthy();
-  expect(view.getByRole("menuitem", { name: /New project/ })).toBeTruthy();
+  expect(view.getByRole("menuitem", { name: /^New project$/ })).toBeTruthy();
   expect(view.getByRole("menuitem", { name: /^Move$/ })).toBeTruthy();
   expect(view.getByRole("menuitem", { name: /^Delete$/ })).toBeTruthy();
   expect(view.queryByRole("menuitem", { name: /^Archive$/ })).toBeNull();
@@ -169,7 +169,7 @@ it("opens the section menu on right-click with delete, not new project", async (
     await view.findByRole("menuitem", { name: /New section/ }),
   ).toBeTruthy();
   expect(view.getByRole("menuitem", { name: /^Delete$/ })).toBeTruthy();
-  expect(view.queryByRole("menuitem", { name: /New project/ })).toBeNull();
+  expect(view.queryByRole("menuitem", { name: /^New project$/ })).toBeNull();
   expect(view.queryByRole("menuitem", { name: "Mark all as read" })).toBeNull();
   expect(view.queryByRole("menuitem", { name: "Appearance" })).toBeNull();
   expect(view.queryByRole("menuitem", { name: "Working rules" })).toBeNull();
@@ -1046,4 +1046,53 @@ it("displays bb harness chats (projectId: null) inside their bound section in bo
     expect(await view.findByText("Harness chat")).toBeTruthy();
     view.lifecycle.unmount();
   }
+});
+
+it.each(["Project", "New project"])(
+  "opens the top-level group form by right-clicking %s",
+  async (label) => {
+    const view = mount();
+    fireEvent.contextMenu(await view.findByRole("button", { name: label }));
+    fireEvent.click(await view.findByRole("menuitem", { name: "New project group" }));
+    expect(await view.findByRole("dialog", { name: "New project group" })).toBeTruthy();
+    expect(view.inspection.rpcCalls.some(({ method }) => method === "group_create")).toBe(false);
+    view.lifecycle.unmount();
+  },
+);
+
+it("copies selected branches into the clicked project without copying files or chats", async () => {
+  const source = { ...root, name: "Source", projectId: "p2", id: "p2", hostId: "h2" };
+  const sections = [
+    { ...source, id: "a", name: "Design", kind: "group" },
+    { ...source, id: "b", name: "Specs", parentId: "a" },
+    { ...source, id: "c", name: "Review", kind: "group" },
+  ];
+  let id = 0;
+  const view = renderSlot(
+    app.threadLists[0]!,
+    { activeThreadId: null, onNavigate() {} },
+    {
+      sidebarThreads: { threads: [], projects: [] },
+      rpc: {
+        list: () => ({ folders: sections, roots: [root, source], bindings: {}, errors: [] }),
+        group_create: (input) => ({ ...root, ...input, id: "new" + ++id }),
+      },
+    },
+  );
+  fireEvent.contextMenu(await view.findByText("Project"));
+  fireEvent.click(await view.findByRole("menuitem", { name: "Copy sections from…" }));
+  const dialog = await view.findByRole("dialog");
+  expect(dialog.textContent).toContain("Project");
+  expect((view.getByRole("combobox") as HTMLSelectElement).value).toBe("p2");
+  fireEvent.click(view.getByRole("checkbox", { name: "Review" }));
+  fireEvent.click(view.getByRole("button", { name: "Copy" }));
+  expect(await view.findByText("Copied: 2")).toBeTruthy();
+  expect(view.inspection.rpcCalls.filter(({ method }) => method === "group_create").map(({ input }) => input)).toEqual([
+    { projectId: "p1", folderId: null, hostId: "h1", name: "Design" },
+    { projectId: "p1", folderId: "new1", name: "Specs" },
+  ]);
+  expect(view.inspection.rpcCalls.some(({ method }) =>
+    ["create", "thread_move", "thread_place", "section_reparent"].includes(method)
+  )).toBe(false);
+  view.lifecycle.unmount();
 });
