@@ -130,6 +130,7 @@ import {
   resolveProjectGroupNotification,
   type ResolvedFolderNotification,
 } from "./src/modules/notifications/models/cascade";
+import { SidebarNewProjectButton } from "./src/modules/project-groups";
 import type { ProjectGroup } from "./src/modules/project-groups/contract";
 import {
   isProjectGroupHidden,
@@ -302,6 +303,7 @@ function FolderHeading({
   onNewChat,
   dropKey,
   onNewProject,
+  onNewProjectGroup,
   onAssignProjectGroup,
   onCreate,
   onConfigure,
@@ -346,6 +348,7 @@ function FolderHeading({
   onNewChat: () => void;
   dropKey: string;
   onNewProject: () => void;
+  onNewProjectGroup?: () => void;
   onAssignProjectGroup?: () => void;
   onCreate?: () => void;
   onConfigure?: () => void;
@@ -546,6 +549,12 @@ function FolderHeading({
                 </DropdownMenuItem>
               )}
             </>
+          )}
+          {onNewProjectGroup && (
+            <DropdownMenuItem onSelect={onNewProjectGroup}>
+              <Icon name="Layers" aria-hidden="true" />
+              {t("Новая группа проектов")}
+            </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
           {compact && onMarkAllRead && (
@@ -787,6 +796,7 @@ function Tree(props: PluginThreadListProps) {
   const [newProject, setNewProject] = useState(false);
   const [projectGroupForm, setProjectGroupForm] =
     useState<ProjectGroupFormTarget | null>(null);
+  const openNewProjectGroup = () => setProjectGroupForm({ mode: "create" });
   const [assigningProject, setAssigningProject] = useState<{
     id: string;
     name: string;
@@ -1708,6 +1718,7 @@ function Tree(props: PluginThreadListProps) {
           onNewChat={() => open(f, root, hostScope)}
           dropKey={nodeKey}
           onNewProject={() => setNewProject(true)}
+          onNewProjectGroup={root ? openNewProjectGroup : undefined}
           onAssignProjectGroup={() =>
             setAssigningProject({ id: f.projectId, name: f.name })
           }
@@ -1838,17 +1849,11 @@ function Tree(props: PluginThreadListProps) {
       dir={direction()}
     >
       {/* First child button of .pf-tree: themes anchor on it (Pokecut). */}
-      <Button
-        variant="ghost"
-        className={
-          "mb-2 w-full justify-start" + (compact ? "" : " pf-new-project")
-        }
-        aria-label={compact ? t("Новый проект") : undefined}
-        onClick={() => setNewProject(true)}
-      >
-        <Icon name="FolderPlus" />
-        {!compact && t("Новый проект")}
-      </Button>
+      <SidebarNewProjectButton
+        compact={compact}
+        onNewProject={() => setNewProject(true)}
+        onNewProjectGroup={openNewProjectGroup}
+      />
       {prefs.view.showViewSwitcher ? (
         <>
           {searchBox}
@@ -2242,9 +2247,7 @@ function Tree(props: PluginThreadListProps) {
                     look={resolveProjectGroupStyle(group.id, items)}
                     notifications={groupNotifications}
                     onToggle={() => !filtering && toggle(groupKey, groupClosed)}
-                    onCreateGroup={() =>
-                      setProjectGroupForm({ mode: "create" })
-                    }
+                    onCreateGroup={openNewProjectGroup}
                     onRename={() =>
                       setProjectGroupForm({ mode: "rename", group })
                     }

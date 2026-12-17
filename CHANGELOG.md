@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0
+
+- Create an empty top-level project group from the **New project** button's right-click menu or from a project's right-click or ellipsis menu. The regular **New project** click is unchanged. Thanks to @lee-to for [#39](https://github.com/VKirill/bb-plugin-project-folders/pull/39).
+
 ## 0.19.0
 
 - Turn on **Working** and **Unread** together in Tree, Machines, and Chats to show both sets of chat branches without duplicates. Sidebar search still finds projects, groups, sections, and chats. Thanks to @lee-to for [#38](https://github.com/VKirill/bb-plugin-project-folders/pull/38).

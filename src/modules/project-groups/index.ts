@@ -16,6 +16,7 @@ export {
   ProjectGroupHeading,
   type ProjectGroupHeadingProps,
 } from "./ui/project-group-heading";
+export { SidebarNewProjectButton } from "./ui/sidebar-new-project-button";
 export {
   AssignProjectGroupDialog,
   ProjectGroupAppearanceDialog,

@@ -105,6 +105,7 @@ function mount(failMove = false, scrollElement?: HTMLElement) {
           bindings: {},
           errors: [],
         }),
+        project_group_create: ({ name }) => ({ id: "pg-new", name, sort: 0 }),
         thread_place: () => {
           if (failMove) throw new Error("Section not found.");
           return { ok: true };
@@ -136,7 +137,7 @@ it("opens the project menu on right-click with the same actions as the ellipsis"
   expect(
     await view.findByRole("menuitem", { name: /New section/ }),
   ).toBeTruthy();
-  expect(view.getByRole("menuitem", { name: /New project/ })).toBeTruthy();
+  expect(view.getByRole("menuitem", { name: "New project" })).toBeTruthy();
   expect(view.getByRole("menuitem", { name: /^Move$/ })).toBeTruthy();
   expect(view.getByRole("menuitem", { name: /^Delete$/ })).toBeTruthy();
   expect(view.queryByRole("menuitem", { name: /^Archive$/ })).toBeNull();
@@ -145,6 +146,51 @@ it("opens the project menu on right-click with the same actions as the ellipsis"
   expect(view.queryByRole("menuitem", { name: "Working rules" })).toBeNull();
   view.lifecycle.unmount();
 });
+it.each(["new project", "project row", "ellipsis", "compact ellipsis"])(
+  "creates an unassigned top-level project group from %s",
+  async (entry) => {
+    if (entry === "compact ellipsis") setCompactViewport(true);
+    const view = mount();
+    if (entry === "new project") {
+      const button = await view.findByRole("button", { name: "New project" });
+      expect(button.closest(".pf-tree")?.firstElementChild).toBe(button);
+      fireEvent.contextMenu(button);
+    } else if (entry === "project row") {
+      fireEvent.contextMenu(await view.findByRole("button", { name: "Project" }));
+    } else {
+      const button = await view.findByRole("button", { name: "Chat actions: Project" });
+      if (entry === "compact ellipsis") fireEvent.click(button);
+      else fireEvent.pointerDown(button, { button: 0, ctrlKey: false });
+    }
+
+    fireEvent.click(await view.findByRole("menuitem", { name: "New project group" }));
+    await view.findByRole("dialog", { name: "New project group" });
+    expect(view.inspection.rpcCalls.some((call) => call.method === "project_group_create")).toBe(false);
+
+    const name = view.getByRole("textbox", { name: "Group name" });
+    fireEvent.change(name, { target: { value: "Clients" } });
+    fireEvent.submit(name.closest("form")!);
+    await waitFor(() => {
+      expect(view.queryByRole("dialog", { name: "New project group" })).toBeNull();
+    });
+    expect(view.inspection.rpcCalls.filter(({ method }) =>
+      ["project_group_create", "project_group_assign", "project_move", "group_create"].includes(method)
+    ).map(({ method, input }) => ({ method, input }))).toEqual([
+      { method: "project_group_create", input: { name: "Clients" } },
+    ]);
+    view.lifecycle.unmount();
+  },
+);
+
+it("keeps the normal New project click opening the project form", async () => {
+  const view = mount();
+  fireEvent.click(await view.findByRole("button", { name: "New project" }));
+  expect(await view.findByRole("dialog", { name: "New project" })).toBeTruthy();
+  expect(view.queryByRole("menu")).toBeNull();
+  expect(view.queryByRole("dialog", { name: "New project group" })).toBeNull();
+  view.lifecycle.unmount();
+});
+
 it("sends new chats on a project to the plugin composer with the section tree", async () => {
   const view = mount();
   fireEvent.click(
