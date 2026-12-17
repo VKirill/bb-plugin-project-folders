@@ -967,7 +967,8 @@
   margin: 8px 0 16px;
 }
 .pf-native-compose {
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   height: 100%;
@@ -975,6 +976,33 @@
   max-width: 960px;
   margin: 0 auto;
   padding: 24px 24px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pf-native-compose-inner {
+  justify-content: flex-start !important;
+}
+.pf-native-compose [data-promptbox-shell] {
+  margin-top: auto;
+}
+[data-new-thread-footer] .pf-native-project-slot {
+  display: contents;
+}
+@media (max-width: 767px) {
+  .pf-native-compose [data-new-thread-footer] {
+    gap: 8px;
+  }
+  .pf-native-compose [data-new-thread-footer] > :first-child {
+    overflow: hidden;
+  }
+  .pf-native-compose [data-new-thread-footer] > :first-child button {
+    min-inline-size: 2rem !important;
+    padding-inline: 4px;
+  }
+  .pf-native-compose [data-new-thread-footer] > :first-child [data-promptbox-project-control] {
+    min-inline-size: 4.25rem !important;
+  }
 }
 
 /* Preserve file path readability in every interface language. */

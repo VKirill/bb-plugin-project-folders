@@ -179,11 +179,63 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       () => takeableProjectControl(owner),
       setProjectSlot,
     );
-    takeover.sync();
-    const observer = new MutationObserver(() => takeover.sync());
+    const varName = "--composer-editor-available-height";
+    let observedShell: HTMLElement | null = null;
+    let observedEditor: HTMLElement | null = null;
+    const syncComposerHeight = () => {
+      const shell = owner.querySelector<HTMLElement>("[data-promptbox-shell]");
+      const editor = owner.querySelector<HTMLElement>(
+        "[data-promptbox-editor-scroll]",
+      );
+      if (ro) {
+        if (observedShell && observedShell !== shell) ro.unobserve(observedShell);
+        if (observedEditor && observedEditor !== editor)
+          ro.unobserve(observedEditor);
+        if (shell && observedShell !== shell) ro.observe(shell);
+        if (editor && observedEditor !== editor) ro.observe(editor);
+        observedShell = shell;
+        observedEditor = editor;
+      }
+      if (!shell || !editor || owner.clientHeight <= 0) {
+        if (owner.style.getPropertyValue(varName))
+          owner.style.removeProperty(varName);
+        return;
+      }
+      const cs = getComputedStyle(owner);
+      const padY =
+        (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const chromeH = shell.offsetHeight - editor.offsetHeight;
+      let extraH = 0;
+      for (const child of Array.from(owner.children)) {
+        if (child instanceof HTMLElement && !child.contains(shell)) {
+          extraH += child.offsetHeight;
+        }
+      }
+      const avail = Math.max(
+        28,
+        Math.floor(owner.clientHeight - padY - chromeH - extraH),
+      );
+      const next = `${avail}px`;
+      if (owner.style.getPropertyValue(varName) !== next) {
+        owner.style.setProperty(varName, next);
+      }
+    };
+    const ro =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => syncComposerHeight())
+        : null;
+    ro?.observe(owner);
+    const syncAll = () => {
+      takeover.sync();
+      syncComposerHeight();
+    };
+    syncAll();
+    const observer = new MutationObserver(syncAll);
     observer.observe(owner, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
+      ro?.disconnect();
+      owner.style.removeProperty(varName);
       takeover.release();
     };
   }, [subPath, data.folders.length, data.roots.length]);
@@ -2085,8 +2137,8 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   })
             }
             draftKey={`project-folders:${f.id}`}
-            layout="document"
-            className="w-full"
+            layout="contained"
+            className="w-full flex-1 min-h-0 pf-native-compose-inner"
             onSubmit={async (request) => {
               setSubmitError("");
               try {
