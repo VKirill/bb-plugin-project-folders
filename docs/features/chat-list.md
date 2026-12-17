@@ -45,7 +45,7 @@ Both styles use theme tokens for Pokecut and Default, and labels fall back to th
 
 ## Search, status filters and bulk folding
 
-Search reveals matching projects, project groups, sections, and chat titles in Tree, Machines, and Chats, including matches beyond the usual sidebar limits. Unread and Working show the whole branch around a match. Clear search with Escape or the clear button.
+Search reveals matching projects, project groups, sections, and chat titles in Tree, Machines, and Chats, including matches beyond the usual sidebar limits. Unread and Working show the whole branch around a match. Enable both to see branches matching either status without duplicates. Clear search with Escape or the clear button.
 
 Collapse all folds the current view and saves only what it changed. Restore previous state undoes those changes without undoing later actions in another view. If there is no saved state, Expand all opens all branches in the current view. Project and section menus also offer per-branch actions. A shared group can be folded independently on each machine.
 

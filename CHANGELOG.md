@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+
+- Turn on **Working** and **Unread** together in Tree, Machines, and Chats to show both sets of chat branches without duplicates. Sidebar search still finds projects, groups, sections, and chats. Thanks to @lee-to for [#38](https://github.com/VKirill/bb-plugin-project-folders/pull/38).
+
 ## 0.18.1
 
 - Fix the sidebar search row, status chips, and New project button rendering unstyled on desktop. A merge left the mobile New chat style block unclosed, so these rules only applied on narrow screens inside the composer. A new test keeps every `style.css` block closed.

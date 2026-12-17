@@ -1083,11 +1083,11 @@ function Tree(props: PluginThreadListProps) {
     if (unreadFilter && !unreadTotal) setUnreadFilter(false);
     if (busyFilter && !busyTotal) setBusyFilter(false);
   }, [unreadFilter, unreadTotal, busyFilter, busyTotal]);
-  const unreadOnly = unreadFilter && unreadTotal > 0;
-  const busyOnly = busyFilter && busyTotal > 0;
+  const unreadSelected = unreadFilter && unreadTotal > 0;
+  const workingSelected = busyFilter && busyTotal > 0;
   const needle = searchQuery.trim().toLowerCase();
   const searching = needle.length > 0;
-  const statusFilter = unreadOnly || busyOnly;
+  const statusFilter = unreadSelected || workingSelected;
   const filtering = statusFilter || searching;
   const chatsView = activeViewMode === "chats";
   const machinesView = activeViewMode === "machines";
@@ -1130,8 +1130,8 @@ function Tree(props: PluginThreadListProps) {
   const shownThreads = computeShownThreads({
     allThreads: threads,
     viewListed,
-    unreadOnly,
-    busyOnly,
+    unreadSelected,
+    workingSelected,
     searching,
     activeThreadId: props.activeThreadId,
     sameTreeGroup,
@@ -1870,16 +1870,10 @@ function Tree(props: PluginThreadListProps) {
       <SidebarStatusChips
         unreadTotal={unreadTotal}
         busyTotal={busyTotal}
-        unreadOnly={unreadOnly}
-        busyOnly={busyOnly}
-        onToggleUnread={() => {
-          setUnreadFilter(!unreadOnly);
-          if (!unreadOnly) setBusyFilter(false);
-        }}
-        onToggleBusy={() => {
-          setBusyFilter(!busyOnly);
-          if (!busyOnly) setUnreadFilter(false);
-        }}
+        unreadSelected={unreadSelected}
+        workingSelected={workingSelected}
+        onToggleUnread={() => setUnreadFilter((selected) => !selected)}
+        onToggleBusy={() => setBusyFilter((selected) => !selected)}
       />
       <SidebarNotice />
       {error && (

@@ -82,15 +82,15 @@ export function SidebarBulkCollapseButton({
 export function SidebarStatusChips({
   unreadTotal,
   busyTotal,
-  unreadOnly,
-  busyOnly,
+  unreadSelected,
+  workingSelected,
   onToggleUnread,
   onToggleBusy,
 }: {
   unreadTotal: number;
   busyTotal: number;
-  unreadOnly: boolean;
-  busyOnly: boolean;
+  unreadSelected: boolean;
+  workingSelected: boolean;
   onToggleUnread: () => void;
   onToggleBusy: () => void;
 }) {
@@ -105,7 +105,7 @@ export function SidebarStatusChips({
         <button
           type="button"
           className="pf-chip pf-chip-unread"
-          aria-pressed={unreadOnly}
+          aria-pressed={unreadSelected}
           onClick={onToggleUnread}
         >
           <span className="pf-chip-dot pf-state-unread" aria-hidden="true" />
@@ -117,7 +117,7 @@ export function SidebarStatusChips({
         <button
           type="button"
           className="pf-chip pf-chip-working"
-          aria-pressed={busyOnly}
+          aria-pressed={workingSelected}
           onClick={onToggleBusy}
         >
           <span className="pf-chip-dot pf-state-working" aria-hidden="true" />

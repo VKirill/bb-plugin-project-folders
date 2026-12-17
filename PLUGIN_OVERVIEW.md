@@ -6,7 +6,7 @@ Group BB projects, map sections to real folders, and inherit rules, models, perm
 
 - **Project groups & folders:** Organize projects in top-level groups, nest real folders to any depth, or group sections across paths and machines without moving files.
 - **View switcher (`Tree`, `Machines`, `Chats`):** Keep the classic tree by default, or enable the sidebar switcher for device-grouped and flat active-chat views.
-- **Find chats and fold branches:** Search project, group, section, and chat names as you type. Filter whole chat branches by **Unread** or **Working**, and collapse or restore the sidebar in one click.
+- **Find chats and fold branches:** Search project, group, section, and chat names as you type. Use **Unread** and **Working** on their own or together to find whole chat branches without duplicates. Collapse or restore the sidebar in one click.
 - **Zero clutter at scale:** Idle sections auto-collapse, inactive sections fold behind **Show sections (N)** while keeping open, unread, pinned, waiting, and active threads visible, and large lists window cleanly.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's footer opens a dropdown of failed, waiting, and unread finished chats with project/section paths and **Mark all as read**.
 - **Multi-select & drag-and-drop:** Select chats (`Shift + click` / `Shift + Cmd/Ctrl + click`), drag 1 or N chats into sections or out to splits/composer, and use BB's native menu with **Bulk Reply**, **Copy `@thread:ID`**, and **Insert into current chat**.

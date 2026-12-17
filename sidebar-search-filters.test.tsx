@@ -127,7 +127,90 @@ describe("sidebar search and smart filter chips", () => {
     view.lifecycle.unmount();
   });
 
-  it("separates Working and Unread strictly, supports whole-branch filtering, and searches ancestor folders in Chats mode", async () => {
+  it.each(["Tree", "Machines", "Threads"])(
+    "combines and clears status filters independently in %s",
+    async (mode) => {
+      const view = renderSlot(
+        app.threadLists[0]!,
+        { activeThreadId: null, onNavigate() {} },
+        {
+          sidebarThreads: {
+            threads: [
+              chat("w", "p1", "e1", { title: "Working alone", indicator: "runtime" }),
+              chat("u", "p1", "e1", { title: "Unread alone", isUnread: true }),
+              chat("parent", "p1", "e1", { title: "Working parent", indicator: "runtime" }),
+              chat("child", "p1", "e1", {
+                title: "Unread child",
+                parentThreadId: "parent",
+                isUnread: true,
+              }),
+              chat("idle", "p1", "e1", { title: "Other idle" }),
+            ],
+            projects: [{ id: "p1", name: "Work" }],
+          },
+          rpc: {
+            list: () => ({
+              folders,
+              roots: [roots[0]!],
+              machines: [{ id: "h1", name: "Mini", connected: true }],
+              bindings: { e1: "f1" },
+              errors: [],
+            }),
+            prefs_get: () => ({ prefs: switcherPrefs, items: {}, stored: true }),
+            prefs_save: () => ({ ok: true }),
+          },
+        },
+      );
+      await view.findByText("Other idle");
+      const modeButton = view.getByRole("button", { name: mode });
+      if (modeButton.getAttribute("aria-pressed") !== "true") fireEvent.click(modeButton);
+      await view.findByRole("button", { name: mode, pressed: true });
+
+      const working = view.getByRole("button", { name: /^Working\s*2$/, pressed: false });
+      const unread = view.getByRole("button", { name: /^Unread\s*2$/, pressed: false });
+      // Exercise both activation orders in the same view.
+      for (const [first, second, firstMatch, secondMatch] of [
+        [working, unread, "Working alone", "Unread alone"],
+        [unread, working, "Unread alone", "Working alone"],
+      ] as const) {
+        fireEvent.click(first);
+        expect(view.getByText(firstMatch)).toBeTruthy();
+        expect(view.queryByText(secondMatch)).toBeNull();
+
+        fireEvent.click(second);
+        expect(first.getAttribute("aria-pressed")).toBe("true");
+        expect(second.getAttribute("aria-pressed")).toBe("true");
+        expect(view.getByText(firstMatch)).toBeTruthy();
+        expect(view.getByText(secondMatch)).toBeTruthy();
+        expect(view.getAllByText("Working parent")).toHaveLength(1);
+        expect(view.getAllByText("Unread child")).toHaveLength(1);
+        expect(view.queryByText("Other idle")).toBeNull();
+
+        const search = view.getByPlaceholderText("Search sections and chats…");
+        fireEvent.change(search, { target: { value: "Backend API" } });
+        expect(view.getAllByText("Unread child")).toHaveLength(1);
+        fireEvent.change(search, { target: { value: "Working parent" } });
+        expect(view.getByText("Unread child")).toBeTruthy();
+        expect(view.queryByText(firstMatch)).toBeNull();
+        expect(view.queryByText(secondMatch)).toBeNull();
+        fireEvent.keyDown(search, { key: "Escape" });
+        expect(view.getByText(firstMatch)).toBeTruthy();
+        expect(view.getByText(secondMatch)).toBeTruthy();
+        expect(first.getAttribute("aria-pressed")).toBe("true");
+        expect(second.getAttribute("aria-pressed")).toBe("true");
+
+        fireEvent.click(first);
+        expect(second.getAttribute("aria-pressed")).toBe("true");
+        expect(view.queryByText(firstMatch)).toBeNull();
+        expect(view.getByText(secondMatch)).toBeTruthy();
+        fireEvent.click(second);
+        expect(view.getByText("Other idle")).toBeTruthy();
+      }
+      view.lifecycle.unmount();
+    },
+  );
+
+  it("keeps the existing individual filter behavior and searches ancestor folders in Chats mode", async () => {
     const nestedFolders = [
       { id: "g1", projectId: "p1", hostId: "h1", parentId: null, path: "/work/platform", name: "Platform" },
       { id: "f1", projectId: "p1", hostId: "h1", parentId: "g1", path: "/work/platform/api", name: "Backend API" },
@@ -180,7 +263,9 @@ describe("sidebar search and smart filter chips", () => {
     expect(view.queryByText("Deploy failed")).toBeNull();
     expect(view.queryByText("Open read child")).toBeNull();
 
-    // Unread keeps Deploy failed, Need input, Deploy branch + Subtask unread, and Open read child (without Read parent).
+    // Unread alone keeps Deploy failed, Need input, Deploy branch + Subtask unread,
+    // and Open read child (without Read parent).
+    fireEvent.click(workingChip);
     fireEvent.click(unreadChip);
     expect(view.getByText("Deploy failed")).toBeTruthy();
     expect(view.getByText("Need input")).toBeTruthy();

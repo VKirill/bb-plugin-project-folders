@@ -109,8 +109,8 @@ export function filterViewScopedThreads(
 export function computeShownThreads(params: {
   allThreads: readonly PluginSidebarThread[];
   viewListed: readonly PluginSidebarThread[];
-  unreadOnly: boolean;
-  busyOnly: boolean;
+  unreadSelected: boolean;
+  workingSelected: boolean;
   searching: boolean;
   activeThreadId: string | null;
   sameTreeGroup?: (a: PluginSidebarThread, b: PluginSidebarThread) => boolean;
@@ -118,37 +118,34 @@ export function computeShownThreads(params: {
   const {
     allThreads,
     viewListed,
-    unreadOnly,
-    busyOnly,
+    unreadSelected,
+    workingSelected,
     searching,
     activeThreadId,
     sameTreeGroup,
   } = params;
 
-  if (unreadOnly) {
-    const matched = includeMatchedBranches(
-      viewListed,
-      isUnreadChat,
-      sameTreeGroup,
+  if (!unreadSelected && !workingSelected) return [...allThreads];
+
+  const matched = includeMatchedBranches(
+    viewListed,
+    (thread) =>
+      (unreadSelected && isUnreadChat(thread)) ||
+      (workingSelected && isWorkingChat(thread)),
+    sameTreeGroup,
+  );
+  if (
+    unreadSelected &&
+    !searching &&
+    activeThreadId &&
+    !matched.some((c) => c.id === activeThreadId)
+  ) {
+    const active = viewListed.find(
+      (c) => !c.isArchived && c.id === activeThreadId,
     );
-    if (
-      !searching &&
-      activeThreadId &&
-      !matched.some((c) => c.id === activeThreadId)
-    ) {
-      const active = viewListed.find(
-        (c) => !c.isArchived && c.id === activeThreadId,
-      );
-      if (active) return [...matched, active];
-    }
-    return matched;
+    if (active) return [...matched, active];
   }
-
-  if (busyOnly) {
-    return includeMatchedBranches(viewListed, isWorkingChat, sameTreeGroup);
-  }
-
-  return [...allThreads];
+  return matched;
 }
 
 export function folderChainMatches(
