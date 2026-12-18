@@ -120,10 +120,14 @@ import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import {
   branchParentIds,
   includeMatchedBranches,
+  isThreadFlagged,
   isUnreadChat,
   isWorkingChat,
+  registerThreadFlagIcon,
+  registerThreadFlagAction,
   SplitMiniMap,
   ThreadRow,
+  useThreadFlags,
 } from "./src/modules/chat-list";
 import {
   resolveFolderNotification,
@@ -668,6 +672,7 @@ function Tree(props: PluginThreadListProps) {
     fetchAllPages,
   } = useThreadPages();
   const { rpc, data, error, refresh } = useTreeWithThreads(threads);
+  const { flags: threadFlags } = useThreadFlags();
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
@@ -1290,6 +1295,7 @@ function Tree(props: PluginThreadListProps) {
       const row = (
         <ThreadRow
           thread={thread}
+          flagged={isThreadFlagged(threadFlags, thread.id)}
           threadDisplay={listSettings.threadDisplay}
           showRowMetadata={listSettings.showRowMetadata}
           provider={providersById.get(thread.providerId)}
@@ -2568,6 +2574,8 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  registerThreadFlagIcon(app);
+  registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
   app.slots.experimental_threadHeaderRow({
     id: "section-label",

@@ -718,5 +718,8 @@
   "Фильтры чатов": "Filtros de chats",
   "Непрочитанные": "No leídos",
   "В работе": "En curso",
-  "Ничего не нашлось": "No se encontró nada"
+  "Ничего не нашлось": "No se encontró nada",
+  "Флажок: вернуться к этому": "Marcado para volver",
+  "Поставить флажок": "Marcar",
+  "Снять флажок": "Quitar marca"
 }

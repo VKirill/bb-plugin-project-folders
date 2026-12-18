@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, within } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { defaultPrefs } from "./preferences";
 import { installTestMatchMedia } from "./test-match-media";
+import { THREAD_FLAG_ICON } from "./src/modules/chat-list";
 const state = vi.hoisted(() => ({ display: "classic", limit: 10 }));
 vi.mock("./prefs-store", () => ({
   usePrefs: () => ({
@@ -24,13 +25,14 @@ vi.mock("./prefs-store", () => ({
   }),
 }));
 afterEach(cleanup);
-it("keeps classic rows by default and shows provider/status when enabled in EN and RU", async () => {
-  installTestMatchMedia();
-  const app = await loadPluginApp(() => import("./app"));
-  const thread: PluginSidebarThread = {
+
+function makeSidebarThread(
+  overrides: Partial<PluginSidebarThread> = {},
+): PluginSidebarThread {
+  return {
     id: "t1",
     projectId: "p1",
-    title: "Unread chat",
+    title: "Chat",
     titleFallback: null,
     parentThreadId: null,
     sectionId: null,
@@ -47,7 +49,7 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
     },
     indicator: "none",
     indicatorLabel: null,
-    isUnread: true,
+    isUnread: false,
     isPinned: false,
     isArchived: false,
     environment: {
@@ -62,7 +64,16 @@ it("keeps classic rows by default and shows provider/status when enabled in EN a
     updatedAt: Date.now(),
     lastReadAt: Date.now(),
     latestAttentionAt: Date.now(),
+    ...overrides,
   };
+}
+it("keeps classic rows by default and shows provider/status when enabled in EN and RU", async () => {
+  installTestMatchMedia();
+  const app = await loadPluginApp(() => import("./app"));
+  const thread = makeSidebarThread({
+    title: "Unread chat",
+    isUnread: true,
+  });
 
   const root = {
     id: "p1",
@@ -122,42 +133,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   installTestMatchMedia();
   state.display = "provider-status-icon";
   const app = await loadPluginApp(() => import("./app"));
-  const baseThread: PluginSidebarThread = {
-    id: "t1",
-    projectId: "p1",
-    title: "Chat",
-    titleFallback: null,
-    parentThreadId: null,
-    sectionId: null,
-    originKind: null,
-    originPluginId: null,
-    providerId: "codex",
-    hasPendingInteraction: false,
-    activity: {
-      workflows: 0,
-      backgroundAgents: 0,
-      backgroundCommands: 0,
-      planMode: 0,
-      goals: 0,
-    },
-    indicator: "none",
-    indicatorLabel: null,
-    isUnread: false,
-    isPinned: false,
-    isArchived: false,
-    environment: {
-      id: "e1",
-      name: null,
-      branchName: null,
-      providerId: null,
-      workspaceDisplayKind: null,
-    },
-    host: { id: "h1", name: "Mini" },
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    lastReadAt: Date.now(),
-    latestAttentionAt: Date.now(),
-  };
+  const baseThread = makeSidebarThread();
 
   const root = {
     id: "p1",
@@ -429,42 +405,7 @@ it("renders an animated spinner for running sessions in classic mode and honors 
   installTestMatchMedia();
   state.display = "classic";
   const app = await loadPluginApp(() => import("./app"));
-  const baseThread: PluginSidebarThread = {
-    id: "t1",
-    projectId: "p1",
-    title: "Chat",
-    titleFallback: null,
-    parentThreadId: null,
-    sectionId: null,
-    originKind: null,
-    originPluginId: null,
-    providerId: "codex",
-    hasPendingInteraction: false,
-    activity: {
-      workflows: 0,
-      backgroundAgents: 0,
-      backgroundCommands: 0,
-      planMode: 0,
-      goals: 0,
-    },
-    indicator: "none",
-    indicatorLabel: null,
-    isUnread: false,
-    isPinned: false,
-    isArchived: false,
-    environment: {
-      id: "e1",
-      name: null,
-      branchName: null,
-      providerId: null,
-      workspaceDisplayKind: null,
-    },
-    host: { id: "h1", name: "Mini" },
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    lastReadAt: Date.now(),
-    latestAttentionAt: Date.now(),
-  };
+  const baseThread = makeSidebarThread();
   const root = {
     id: "p1",
     projectId: "p1",
@@ -554,5 +495,99 @@ it("renders an animated spinner for running sessions in classic mode and honors 
   );
   expect(css).toMatch(
     /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.pf-status\s+\.pf-status-spinner[^}]*animation:\s*none/,
+  );
+});
+
+it("marks flagged chats with a flag marker on idle and active rows", async () => {
+  installTestMatchMedia();
+  state.display = "classic";
+  document.documentElement.lang = "en";
+  const app = await loadPluginApp(() => import("./app"));
+  expect(
+    app.icons.some((icon) => icon.name === THREAD_FLAG_ICON),
+  ).toBe(true);
+  const threads = [
+    makeSidebarThread({ id: "flagged", title: "Flagged chat" }),
+    makeSidebarThread({ id: "plain", title: "Plain chat" }),
+  ];
+  const root = {
+    id: "p1",
+    projectId: "p1",
+    hostId: "h1",
+    parentId: null,
+    path: "/work",
+    name: "Project",
+  };
+  const mount = (activeThreadId: string | null) =>
+    renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads,
+          projects: [],
+        },
+        rpc: {
+          thread_flags_get: () => ({ flagged: Date.now() }),
+          list: () => ({
+            roots: [root],
+            folders: [],
+            bindings: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+          }),
+        },
+      },
+    );
+  const flaggedRow = (view: ReturnType<typeof mount>) =>
+    view.getByText("Flagged chat").closest(".pf-thread")!;
+  const findFlaggedRow = async (view: ReturnType<typeof mount>) => {
+    await view.findByText("Flagged chat");
+    await waitFor(() =>
+      expect(flaggedRow(view).classList.contains("pf-flagged")).toBe(true),
+    );
+    return flaggedRow(view);
+  };
+
+  let view = mount(null);
+  const idleRow = await findFlaggedRow(view);
+  const plainRow = view.getByText("Plain chat").closest(".pf-thread")!;
+  expect(idleRow.classList.contains("pf-active")).toBe(false);
+  expect(plainRow.classList.contains("pf-flagged")).toBe(false);
+  const marker = idleRow.querySelector(".pf-flag-mark");
+  expect(marker).toBeTruthy();
+  expect(marker!.getAttribute("aria-label")).toBe("Flagged to come back to");
+  expect(
+    marker!.querySelector(
+      `[data-icon="${THREAD_FLAG_ICON}"].pf-flag-icon`,
+    ),
+  ).toBeTruthy();
+  expect(plainRow.querySelector(".pf-flag-mark")).toBeNull();
+  view.lifecycle.unmount();
+
+  view = mount("flagged");
+  const activeRow = await findFlaggedRow(view);
+  expect(activeRow.classList.contains("pf-active")).toBe(true);
+  expect(activeRow.querySelector(".pf-flag-mark")).toBeTruthy();
+  view.lifecycle.unmount();
+});
+
+it("tints flagged rows with a warning wash, including active and selected rows", () => {
+  const css = readFileSync("style.css", "utf8");
+  expect(css).not.toMatch(/\.pf-thread\.pf-flagged:not\(/);
+  expect(css).toMatch(
+    /\.pf-thread\.pf-flagged\s*\{[^}]*in oklab[^}]*var\(--warning/,
+  );
+  expect(css).not.toMatch(
+    /\.pf-thread\.pf-flagged\s*\{[^}]*in oklch/,
+  );
+  expect(css).toMatch(
+    /\.pf-thread\.pf-flagged\.pf-active\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--accent\)/,
+  );
+  expect(css).toMatch(
+    /\.pf-thread\.pf-flagged\.pf-selected\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--state-hover\)/,
+  );
+  expect(css).toMatch(
+    /\.pf-flag-mark\s*\{[^}]*color:\s*var\(--warning-text,\s*var\(--warning/,
   );
 });
