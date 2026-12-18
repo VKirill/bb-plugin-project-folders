@@ -498,7 +498,7 @@ it("renders an animated spinner for running sessions in classic mode and honors 
   );
 });
 
-it("marks flagged chats with an hourglass marker on idle and active rows", async () => {
+it("marks flagged chats with a flag marker on idle and active rows", async () => {
   installTestMatchMedia();
   state.display = "classic";
   document.documentElement.lang = "en";
@@ -572,15 +572,22 @@ it("marks flagged chats with an hourglass marker on idle and active rows", async
   view.lifecycle.unmount();
 });
 
-it("styles flagged rows with a warning wash while leaving active and selected rows to their highlight", () => {
+it("tints flagged rows with a warning wash, including active and selected rows", () => {
   const css = readFileSync("style.css", "utf8");
+  expect(css).not.toMatch(/\.pf-thread\.pf-flagged:not\(/);
   expect(css).toMatch(
-    /\.pf-thread\.pf-flagged:not\(\.pf-active\):not\(\.pf-selected\)\s*\{[^}]*in oklab[^}]*var\(--warning/,
+    /\.pf-thread\.pf-flagged\s*\{[^}]*in oklab[^}]*var\(--warning/,
   );
   expect(css).not.toMatch(
-    /\.pf-thread\.pf-flagged:not\(\.pf-active\):not\(\.pf-selected\)\s*\{[^}]*in oklch/,
+    /\.pf-thread\.pf-flagged\s*\{[^}]*in oklch/,
   );
   expect(css).toMatch(
-    /\.pf-flag-mark,[^}]*\.pf-draft-dot[^}]*color:\s*var\(--muted-foreground\)/,
+    /\.pf-thread\.pf-flagged\.pf-active\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--accent\)/,
+  );
+  expect(css).toMatch(
+    /\.pf-thread\.pf-flagged\.pf-selected\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--state-hover\)/,
+  );
+  expect(css).toMatch(
+    /\.pf-flag-mark\s*\{[^}]*color:\s*var\(--warning-text,\s*var\(--warning/,
   );
 });

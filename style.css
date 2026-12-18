@@ -177,6 +177,9 @@
   width: 12px;
   height: 12px;
 }
+.pf-flag-mark {
+  color: var(--warning-text, var(--warning, oklch(0.62 0.14 50)));
+}
 .pf-plugin-row-status.pf-tone-error {
   color: var(--destructive);
 }
@@ -255,15 +258,30 @@
 .pf-active {
   background: var(--accent);
 }
-/* Flagged chats are "come back to this" markers independent of read state.
-   Use oklab so near-neutral sidebar themes keep the warning hue instead of
-   interpolating through pink/purple as oklch does with blue-tinted neutrals.
-   Active/selected rows keep their own highlight and only show the glyph. */
-.pf-thread.pf-flagged:not(.pf-active):not(.pf-selected) {
+/* Flagged chats are "come back when there is time for review" markers
+   independent of read state. Use oklab so near-neutral sidebar themes keep
+   the warning hue instead of interpolating through pink/purple as oklch does
+   with blue-tinted neutrals. Active and selected rows keep their own highlight
+   by blending the same warning wash into it instead of dropping the color. */
+.pf-thread.pf-flagged {
   background: color-mix(
     in oklab,
-    var(--warning, oklch(0.7 0.16 50)) 28%,
+    var(--warning, oklch(0.7 0.16 50)) 32%,
     var(--sidebar, var(--background))
+  );
+}
+.pf-thread.pf-flagged.pf-active {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 26%,
+    var(--accent)
+  );
+}
+.pf-thread.pf-flagged.pf-selected {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 32%,
+    var(--state-hover)
   );
 }
 .pf-manage {

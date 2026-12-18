@@ -238,7 +238,7 @@ describe("flag-thread action", () => {
     );
   });
 
-  it("registers the hourglass icon and toggles a single chat", async () => {
+  it("registers the flag icon and toggles a single chat", async () => {
     localStorage.setItem("project-folders:language", "ru");
     document.documentElement.lang = "ru";
     const rpc = {
