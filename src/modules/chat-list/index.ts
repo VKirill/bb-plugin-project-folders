@@ -1,8 +1,12 @@
 export { ThreadStatusIcon } from "./ui/thread-status-icon";
 export { ThreadRow, type ThreadRowProps } from "./ui/thread-row";
-export { registerThreadFlagIcon } from "./ui/thread-flag-icon";
-export { useThreadFlags } from "./ui/use-thread-flags";
-export { isThreadFlagged } from "./models/thread-flags";
+export {
+  registerThreadFlagIcon,
+  THREAD_FLAG_ICON,
+} from "./ui/thread-flag-icon";
+export { useThreadFlags, type ThreadFlagsState } from "./ui/use-thread-flags";
+export { isThreadFlagged, type ThreadFlags } from "./models/thread-flags";
+export { THREAD_FLAG_WRITE_LIMIT } from "./thread-flags-contract";
 export { SplitMiniMap, type SplitMiniMapProps } from "./ui/split-mini-map";
 export {
   branchParentIds,

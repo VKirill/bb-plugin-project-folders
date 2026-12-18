@@ -3,6 +3,8 @@ import { z } from "zod";
 
 export const threadFlagsTag = "thread-flags";
 
+export const THREAD_FLAG_WRITE_LIMIT = 1000;
+
 export const threadFlagsRpc = defineRpcContract({
   thread_flags_get: {
     input: z.null(),
@@ -11,7 +13,10 @@ export const threadFlagsRpc = defineRpcContract({
   },
   thread_flag_set: {
     input: z.object({
-      threadIds: z.array(z.string().min(1)).min(1).max(1000),
+      threadIds: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(THREAD_FLAG_WRITE_LIMIT),
       flagged: z.boolean(),
     }),
     output: z.object({ ok: z.literal(true) }),

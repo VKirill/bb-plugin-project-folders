@@ -67,17 +67,11 @@ import { makeArchives, archiveSchema } from "./archive";
 import { makeSessionPolicies } from "./session-policy-server";
 import {
   createThreadContextUsageModule,
+  createThreadFlagsModule,
   threadContextUsageRpc,
-} from "./src/modules/chat-list/server";
-import {
   threadFlagsRpc,
   threadFlagsTag,
-} from "./src/modules/chat-list/thread-flags-contract";
-import {
-  listThreadFlags,
-  removeThreadFlag,
-  setThreadFlags,
-} from "./src/modules/chat-list/server/thread-flags";
+} from "./src/modules/chat-list/server";
 import { createFolderNotificationsSync } from "./src/modules/notifications";
 import { projectGroupsRpc } from "./src/modules/project-groups/contract";
 import { createProjectGroupsRepo } from "./src/modules/project-groups/server";
@@ -2829,6 +2823,7 @@ export default async function plugin(bb: BbPluginApi) {
     place: executionPlace,
   });
   const threadContextUsage = createThreadContextUsageModule(bb);
+  const threadFlags = createThreadFlagsModule(db, flagsChanged);
   const isVitest = Boolean(process.env.VITEST);
   const listCache = createTreeListCache({
     remoteTtlMs: isVitest ? 0 : 15_000,
@@ -3143,6 +3138,7 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     ...threadContextUsage.handlers,
+    ...threadFlags.handlers,
     project_move: (input) => {
       if (threadMoves.any())
         throw userError("srv_finish_chat_moves");
@@ -3424,11 +3420,6 @@ export default async function plugin(bb: BbPluginApi) {
       return archives.restore(id);
     },
     list: () => listCache.getList(),
-    thread_flags_get: () => listThreadFlags(db),
-    thread_flag_set: ({ threadIds, flagged }) => {
-      if (setThreadFlags(db, { threadIds, flagged }) > 0) flagsChanged();
-      return { ok: true as const };
-    },
     i18n_bundle: (input) => getI18nBundle(input),
     machines: async () => ({
       machines: (await bb.sdk.hosts.list()).map((h) => ({
@@ -4732,6 +4723,7 @@ export default async function plugin(bb: BbPluginApi) {
         : defaultGitignoreConfig;
       changed();
       prefsChanged();
+      flagsChanged();
       void folderNotifications.syncAllConfigured().catch(() => {});
       return Object.keys(parsed.settings).length > 0
         ? { ...counts, settingsNotRestored: true }
@@ -5070,7 +5062,7 @@ export default async function plugin(bb: BbPluginApi) {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
-    if (removeThreadFlag(db, thread.id)) flagsChanged();
+    threadFlags.removeForThread(thread.id);
   });
   bb.events.on("experimental_environment.removed", () => {
     listCache.markRemoteDirty();

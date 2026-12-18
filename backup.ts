@@ -38,12 +38,21 @@ export const TRANSIENT_TABLES = [
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const rowSchema = z.record(z.string(), cellSchema);
 const tableRowsSchema = z.array(rowSchema);
+const threadFlagsRowsSchema = z.array(
+  z.object({
+    threadId: z
+      .string()
+      .min(1)
+      .refine((id) => id.trim().length > 0, "Thread ID must not be blank"),
+    flaggedAt: z.number().int().nonnegative(),
+  }),
+);
 
 export const backupTablesSchema = z.object({
   folders: tableRowsSchema,
   folder_paths: tableRowsSchema,
   thread_places: tableRowsSchema,
-  thread_flags: tableRowsSchema.default([]),
+  thread_flags: threadFlagsRowsSchema.default([]),
   folder_rules: tableRowsSchema,
   project_rules: tableRowsSchema,
   project_order: tableRowsSchema,

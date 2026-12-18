@@ -6,7 +6,7 @@ import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { defaultPrefs } from "./preferences";
 import { installTestMatchMedia } from "./test-match-media";
-import { THREAD_FLAG_ICON } from "./src/modules/chat-list/ui/thread-flag-icon";
+import { THREAD_FLAG_ICON } from "./src/modules/chat-list";
 const state = vi.hoisted(() => ({ display: "classic", limit: 10 }));
 vi.mock("./prefs-store", () => ({
   usePrefs: () => ({

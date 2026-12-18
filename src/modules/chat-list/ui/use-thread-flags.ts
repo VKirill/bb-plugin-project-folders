@@ -8,8 +8,14 @@ import {
   type ThreadFlags,
 } from "../models/thread-flags";
 
+export interface ThreadFlagsState {
+  flags: ThreadFlags;
+  /** True only after the first successful read; unknown state is not empty. */
+  ready: boolean;
+}
+
 /** Thread id -> when the user flagged the chat, stored by the plugin itself. */
-export function useThreadFlags(): ThreadFlags {
+export function useThreadFlags(): ThreadFlagsState {
   const query = experimental_useRpcQuery({
     contract: threadFlagsRpc,
     method: "thread_flags_get",
@@ -22,5 +28,11 @@ export function useThreadFlags(): ThreadFlags {
       });
     }
   }, [query.error]);
-  return useMemo(() => query.data ?? EMPTY_THREAD_FLAGS, [query.data]);
+  return useMemo(
+    () => ({
+      flags: query.data ?? EMPTY_THREAD_FLAGS,
+      ready: query.data !== undefined,
+    }),
+    [query.data],
+  );
 }

@@ -671,7 +671,7 @@ function Tree(props: PluginThreadListProps) {
     fetchAllPages,
   } = useThreadPages();
   const { rpc, data, error, refresh } = useTreeWithThreads(threads);
-  const threadFlags = useThreadFlags();
+  const { flags: threadFlags } = useThreadFlags();
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
