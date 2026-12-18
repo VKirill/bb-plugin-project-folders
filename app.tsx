@@ -124,6 +124,7 @@ import {
   isUnreadChat,
   isWorkingChat,
   registerThreadFlagIcon,
+  registerThreadFlagAction,
   SplitMiniMap,
   ThreadRow,
   useThreadFlags,
@@ -2574,6 +2575,7 @@ function Tree(props: PluginThreadListProps) {
 
 export default definePluginApp((app) => {
   registerThreadFlagIcon(app);
+  registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
   app.slots.experimental_threadHeaderRow({
     id: "section-label",

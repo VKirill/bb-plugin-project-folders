@@ -4,10 +4,8 @@ import {
   experimental_copyToClipboard,
   experimental_useActiveComposer,
   experimental_useSidebarThreads,
-  useRpc,
   type PluginAppBuilder,
   type PluginComposerApi,
-  type PluginRpcClient,
   type PluginSidebarThread,
   type PluginThreadActionTarget,
 } from "@get-bb/plugin-sdk/app";
@@ -22,13 +20,6 @@ import {
   type ThreadRefTarget,
 } from "../models/thread-refs";
 import { showSidebarNotice } from "./notice-store";
-import {
-  isThreadFlagged,
-  THREAD_FLAG_ICON,
-  THREAD_FLAG_WRITE_LIMIT,
-  useThreadFlags,
-  type ThreadFlags,
-} from "../../chat-list";
 
 interface InsertActionData {
   byId: ReadonlyMap<string, PluginSidebarThread>;
@@ -36,13 +27,6 @@ interface InsertActionData {
   lang: string;
 }
 
-interface FlagActionData {
-  flags: ThreadFlags;
-  ready: boolean;
-  rpc: PluginRpcClient<typeof rpcContract>;
-  /** Changing the language refreshes the localized menu labels. */
-  lang: string;
-}
 
 function pickTargetComposer(
   contextComposer: PluginComposerApi | null | undefined,
@@ -98,27 +82,6 @@ function insertPlainFallback(
   }
 }
 
-async function writeThreadFlags(
-  rpc: PluginRpcClient<typeof rpcContract>,
-  threadIds: readonly string[],
-  flagged: boolean,
-): Promise<void> {
-  const ids = [...new Set(threadIds)];
-  if (ids.length === 0) return;
-  pfDebug("thread-flag", flagged ? "set" : "clear", {
-    count: ids.length,
-  });
-  try {
-    for (let offset = 0; offset < ids.length; offset += THREAD_FLAG_WRITE_LIMIT) {
-      await rpc.call("thread_flag_set", {
-        threadIds: ids.slice(offset, offset + THREAD_FLAG_WRITE_LIMIT),
-        flagged,
-      });
-    }
-  } catch (error) {
-    showPluginError(error);
-  }
-}
 
 function insertThreadRefs(
   targets: readonly PluginThreadActionTarget[],
@@ -236,47 +199,6 @@ export function registerSidebarThreadActions(app: PluginAppBuilder): void {
         label: t("Вставить в текущий чат"),
         icon: "MessageSquarePlus",
         run: () => insertThreadRefs(threads, composer, data),
-      };
-    },
-  });
-
-  app.slots.experimental_threadAction<FlagActionData>({
-    id: "flag-thread",
-    title: t("Поставить флажок"),
-    icon: THREAD_FLAG_ICON,
-    group: experimental_THREAD_ACTION_GROUPS.state,
-    order: 45,
-    useData() {
-      const lang = useLanguage();
-      const { flags, ready } = useThreadFlags();
-      const rpc = useRpc<typeof rpcContract>();
-      return { flags, ready, rpc, lang };
-    },
-    item({ thread, data }) {
-      if (!data.ready) return null;
-      const flagged = isThreadFlagged(data.flags, thread.id);
-      return {
-        label: t(flagged ? "Снять флажок" : "Поставить флажок"),
-        icon: THREAD_FLAG_ICON,
-        run: () => writeThreadFlags(data.rpc, [thread.id], !flagged),
-      };
-    },
-    experimental_bulkItem({ threads, data }) {
-      if (!data.ready) return null;
-      const allFlagged =
-        threads.length > 0 &&
-        threads.every((thread) => isThreadFlagged(data.flags, thread.id));
-      const targetFlagged = !allFlagged;
-      const affectedIds = threads
-        .filter(
-          (thread) =>
-            isThreadFlagged(data.flags, thread.id) !== targetFlagged,
-        )
-        .map((thread) => thread.id);
-      return {
-        label: t(targetFlagged ? "Поставить флажок" : "Снять флажок"),
-        icon: THREAD_FLAG_ICON,
-        run: () => writeThreadFlags(data.rpc, affectedIds, targetFlagged),
       };
     },
   });

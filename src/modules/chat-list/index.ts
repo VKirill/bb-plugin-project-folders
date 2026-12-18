@@ -4,6 +4,7 @@ export {
   registerThreadFlagIcon,
   THREAD_FLAG_ICON,
 } from "./ui/thread-flag-icon";
+export { registerThreadFlagAction } from "./ui/register-thread-flag-action";
 export { useThreadFlags, type ThreadFlagsState } from "./ui/use-thread-flags";
 export { isThreadFlagged, type ThreadFlags } from "./models/thread-flags";
 export { THREAD_FLAG_WRITE_LIMIT } from "./thread-flags-contract";
