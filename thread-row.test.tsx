@@ -556,3 +556,117 @@ it("renders an animated spinner for running sessions in classic mode and honors 
     /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.pf-status\s+\.pf-status-spinner[^}]*animation:\s*none/,
   );
 });
+
+it("marks flagged chats with an hourly marker on both idle and active rows", async () => {
+  installTestMatchMedia();
+  state.display = "classic";
+  document.documentElement.lang = "en";
+  const app = await loadPluginApp(() => import("./app"));
+  const baseThread: PluginSidebarThread = {
+    id: "t1",
+    projectId: "p1",
+    title: "Chat",
+    titleFallback: null,
+    parentThreadId: null,
+    sectionId: null,
+    originKind: null,
+    originPluginId: null,
+    providerId: "codex",
+    hasPendingInteraction: false,
+    activity: {
+      workflows: 0,
+      backgroundAgents: 0,
+      backgroundCommands: 0,
+      planMode: 0,
+      goals: 0,
+    },
+    indicator: "none",
+    indicatorLabel: null,
+    isUnread: false,
+    isPinned: false,
+    isArchived: false,
+    environment: {
+      id: "e1",
+      name: null,
+      branchName: null,
+      providerId: null,
+      workspaceDisplayKind: null,
+    },
+    host: { id: "h1", name: "Mini" },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    lastReadAt: Date.now(),
+    latestAttentionAt: Date.now(),
+  };
+  const flaggedThread: PluginSidebarThread = Object.assign(
+    { ...baseThread, id: "flagged", title: "Flagged chat" },
+    { flaggedAt: Date.now() },
+  );
+  const plainThread: PluginSidebarThread = {
+    ...baseThread,
+    id: "plain",
+    title: "Plain chat",
+  };
+  const root = {
+    id: "p1",
+    projectId: "p1",
+    hostId: "h1",
+    parentId: null,
+    path: "/work",
+    name: "Project",
+  };
+  const mount = (activeThreadId: string | null) =>
+    renderSlot(
+      app.threadLists[0]!,
+      { activeThreadId, onNavigate() {} },
+      {
+        sidebarThreads: {
+          threads: [flaggedThread, plainThread],
+          projects: [],
+        },
+        rpc: {
+          list: () => ({
+            roots: [root],
+            folders: [],
+            bindings: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mini", connected: true }],
+          }),
+        },
+      },
+    );
+
+  let view = mount(null);
+  await view.findByText("Flagged chat");
+  const flaggedRow = view.getByText("Flagged chat").closest(".pf-thread")!;
+  const plainRow = view.getByText("Plain chat").closest(".pf-thread")!;
+  expect(flaggedRow.classList.contains("pf-flagged")).toBe(true);
+  expect(plainRow.classList.contains("pf-flagged")).toBe(false);
+  const marker = flaggedRow.querySelector(".pf-flag-mark");
+  expect(marker).toBeTruthy();
+  expect(marker!.getAttribute("aria-label")).toBe("Flagged to come back to");
+  expect(
+    marker!.querySelector('[data-icon="Hourglass"].pf-flag-icon'),
+  ).toBeTruthy();
+  expect(plainRow.querySelector(".pf-flag-mark")).toBeNull();
+  view.lifecycle.unmount();
+
+  view = mount("flagged");
+  await view.findByText("Flagged chat");
+  const activeRow = view.getByText("Flagged chat").closest(".pf-thread")!;
+  expect(activeRow.classList.contains("pf-active")).toBe(true);
+  expect(activeRow.classList.contains("pf-flagged")).toBe(true);
+  expect(activeRow.querySelector(".pf-flag-mark")).toBeTruthy();
+  view.lifecycle.unmount();
+
+  const css = readFileSync("style.css", "utf8");
+  expect(css).toMatch(
+    /\.pf-thread\.pf-flagged:not\(\.pf-active\):not\(\.pf-selected\)\s*\{[^}]*in oklab[^}]*var\(--warning/,
+  );
+  expect(css).not.toMatch(
+    /\.pf-thread\.pf-flagged:not\(\.pf-active\):not\(\.pf-selected\)\s*\{[^}]*in oklch/,
+  );
+  expect(css).toMatch(
+    /\.pf-flag-mark,[^}]*\.pf-draft-dot[^}]*color:\s*var\(--muted-foreground\)/,
+  );
+});

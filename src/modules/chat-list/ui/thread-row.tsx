@@ -34,6 +34,12 @@ import {
 } from "./thread-action-menu";
 import { ThreadStatusIcon } from "./thread-status-icon";
 
+type FlaggedThread = PluginSidebarThread & { flaggedAt?: number | null };
+
+function isFlagged(thread: PluginSidebarThread): boolean {
+  return (thread as FlaggedThread).flaggedAt != null;
+}
+
 export interface ThreadRowProps {
   thread: PluginSidebarThread;
   active: string | null;
@@ -249,6 +255,7 @@ export function ThreadRow({
   };
 
   const status = threadStatus(thread);
+  const flagged = isFlagged(thread);
   const statusIconMode = threadDisplay === "provider-status-icon";
   const classicStatus =
     threadDisplay !== "classic"
@@ -296,7 +303,8 @@ export function ThreadRow({
         className={
           "pf-thread" +
           (active === thread.id ? " pf-active" : "") +
-          (selected ? " pf-selected" : "")
+          (selected ? " pf-selected" : "") +
+          (flagged ? " pf-flagged" : "")
         }
         data-pf-selected={selected ? "true" : undefined}
         aria-selected={selected ? true : undefined}
@@ -521,6 +529,20 @@ export function ThreadRow({
               {worksIn && (
                 <span className="pf-host-badge" title={worksIn.path}>
                   {worksIn.label}
+                </span>
+              )}
+              {flagged && (
+                <span
+                  className="pf-flag-mark"
+                  role="img"
+                  aria-label={t("Флажок: вернуться к этому")}
+                  title={t("Флажок: вернуться к этому")}
+                >
+                  <Icon
+                    name="Hourglass"
+                    className="pf-flag-icon"
+                    aria-hidden="true"
+                  />
                 </span>
               )}
               {pluginRowStatus ? (

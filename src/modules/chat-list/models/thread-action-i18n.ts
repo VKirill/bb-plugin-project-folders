@@ -30,6 +30,10 @@ const ACTION_LABELS: Readonly<
     Pin: "Закрепить",
     Unpin: "Открепить",
   },
+  "bb--core/flag": {
+    Flag: "Поставить флажок",
+    Unflag: "Снять флажок",
+  },
   "bb--core/read": {
     "Mark read": "Отметить прочитанным",
     "Mark as read": "Отметить прочитанным",
@@ -114,6 +118,8 @@ const HOST_EXACT_LABELS: Readonly<Record<string, LabelKey>> = {
   "Copy link": "Скопировать ссылку",
   Pin: "Закрепить",
   Unpin: "Открепить",
+  Flag: "Поставить флажок",
+  Unflag: "Снять флажок",
   "Mark read": "Отметить прочитанным",
   "Mark as read": "Отметить прочитанным",
   "Mark unread": "Отметить непрочитанным",

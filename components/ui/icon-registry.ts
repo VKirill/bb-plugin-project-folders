@@ -131,6 +131,7 @@ export const EXTENDED_ICON_NAMES = [
   "GitPullRequestDraft",
   "Globe",
   "GridView",
+  "Hourglass",
   "Keyboard",
   "Laptop",
   "Layers",

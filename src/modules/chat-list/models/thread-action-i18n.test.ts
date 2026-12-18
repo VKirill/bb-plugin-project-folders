@@ -38,6 +38,12 @@ describe("threadActionLabel & localizeThreadActionEntry", () => {
     );
     expect(threadActionLabel("bb--core/pin", "Pin")).toBe("Закрепить");
     expect(threadActionLabel("bb--core/pin", "Unpin")).toBe("Открепить");
+    expect(threadActionLabel("bb--core/flag", "Flag")).toBe(
+      "Поставить флажок",
+    );
+    expect(threadActionLabel("bb--core/flag", "Unflag")).toBe(
+      "Снять флажок",
+    );
     expect(threadActionLabel("bb--core/read", "Mark read")).toBe(
       "Отметить прочитанным",
     );

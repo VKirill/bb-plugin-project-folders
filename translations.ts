@@ -898,4 +898,7 @@ export const english = {
   "Непрочитанные": "Unread",
   "В работе": "Working",
   "Ничего не нашлось": "Nothing found",
+  "Флажок: вернуться к этому": "Flagged to come back to",
+  "Поставить флажок": "Flag",
+  "Снять флажок": "Unflag",
 } as const;

@@ -162,6 +162,7 @@
 .pf-thread-meta:empty {
   display: none;
 }
+.pf-flag-mark,
 .pf-draft-dot,
 .pf-plugin-row-status {
   display: inline-flex;
@@ -170,6 +171,7 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+.pf-flag-icon,
 .pf-draft-icon,
 .pf-plugin-row-status-icon {
   width: 12px;
@@ -252,6 +254,17 @@
 }
 .pf-active {
   background: var(--accent);
+}
+/* Flagged chats are "come back to this" markers independent of read state.
+   Use oklab so near-neutral sidebar themes keep the warning hue instead of
+   interpolating through pink/purple as oklch does with blue-tinted neutrals.
+   Active/selected rows keep their own highlight and only show the glyph. */
+.pf-thread.pf-flagged:not(.pf-active):not(.pf-selected) {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 28%,
+    var(--sidebar, var(--background))
+  );
 }
 .pf-manage {
   color: var(--muted-foreground);
