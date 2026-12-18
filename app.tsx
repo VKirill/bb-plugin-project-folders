@@ -119,12 +119,12 @@ import { lazyComponent } from "./src/shared/ui/lazy";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import {
   branchParentIds,
-  FlagHourglassIcon,
   includeMatchedBranches,
+  isThreadFlagged,
   isUnreadChat,
   isWorkingChat,
+  registerThreadFlagIcon,
   SplitMiniMap,
-  THREAD_FLAG_ICON,
   ThreadRow,
   useThreadFlags,
 } from "./src/modules/chat-list";
@@ -1294,7 +1294,7 @@ function Tree(props: PluginThreadListProps) {
       const row = (
         <ThreadRow
           thread={thread}
-          flagged={threadFlags[thread.id] !== undefined}
+          flagged={isThreadFlagged(threadFlags, thread.id)}
           threadDisplay={listSettings.threadDisplay}
           showRowMetadata={listSettings.showRowMetadata}
           provider={providersById.get(thread.providerId)}
@@ -2573,12 +2573,7 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
-  if (typeof app.experimental_icons?.register === "function") {
-    app.experimental_icons.register({
-      name: THREAD_FLAG_ICON,
-      component: FlagHourglassIcon,
-    });
-  }
+  registerThreadFlagIcon(app);
   registerSidebarThreadActions(app);
   app.slots.experimental_threadHeaderRow({
     id: "section-label",

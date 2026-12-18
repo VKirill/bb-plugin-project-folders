@@ -75,6 +75,7 @@ import {
 } from "./src/modules/chat-list/thread-flags-contract";
 import {
   listThreadFlags,
+  removeThreadFlag,
   setThreadFlags,
 } from "./src/modules/chat-list/server/thread-flags";
 import { createFolderNotificationsSync } from "./src/modules/notifications";
@@ -3425,8 +3426,7 @@ export default async function plugin(bb: BbPluginApi) {
     list: () => listCache.getList(),
     thread_flags_get: () => listThreadFlags(db),
     thread_flag_set: ({ threadIds, flagged }) => {
-      setThreadFlags(db, { threadIds, flagged });
-      flagsChanged();
+      if (setThreadFlags(db, { threadIds, flagged }) > 0) flagsChanged();
       return { ok: true as const };
     },
     i18n_bundle: (input) => getI18nBundle(input),
@@ -5070,12 +5070,7 @@ export default async function plugin(bb: BbPluginApi) {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
-    if (
-      db.prepare("DELETE FROM thread_flags WHERE threadId=?").run(thread.id)
-        .changes > 0
-    ) {
-      flagsChanged();
-    }
+    if (removeThreadFlag(db, thread.id)) flagsChanged();
   });
   bb.events.on("experimental_environment.removed", () => {
     listCache.markRemoteDirty();

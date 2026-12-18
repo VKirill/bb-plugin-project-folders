@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
+import { errorText } from "../../../../error-text";
+import { pfDebug } from "../../../shared/ui/debug-log";
 import { threadFlagsRpc } from "../thread-flags-contract";
-
-export type ThreadFlags = Readonly<Record<string, number>>;
-
-const EMPTY_FLAGS: ThreadFlags = {};
+import {
+  EMPTY_THREAD_FLAGS,
+  type ThreadFlags,
+} from "../models/thread-flags";
 
 /** Thread id -> when the user flagged the chat, stored by the plugin itself. */
 export function useThreadFlags(): ThreadFlags {
@@ -13,5 +15,12 @@ export function useThreadFlags(): ThreadFlags {
     method: "thread_flags_get",
     input: null,
   });
-  return useMemo(() => query.data ?? EMPTY_FLAGS, [query.data]);
+  useEffect(() => {
+    if (query.error) {
+      pfDebug("thread-flags", "query error", {
+        error: errorText(query.error),
+      });
+    }
+  }, [query.error]);
+  return useMemo(() => query.data ?? EMPTY_THREAD_FLAGS, [query.data]);
 }

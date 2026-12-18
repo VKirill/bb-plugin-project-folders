@@ -24,9 +24,10 @@ import {
 import { showSidebarNotice } from "./notice-store";
 import { THREAD_FLAG_ICON } from "../../chat-list/ui/thread-flag-icon";
 import {
-  useThreadFlags,
+  isThreadFlagged,
   type ThreadFlags,
-} from "../../chat-list/ui/use-thread-flags";
+} from "../../chat-list/models/thread-flags";
+import { useThreadFlags } from "../../chat-list/ui/use-thread-flags";
 
 interface InsertActionData {
   byId: ReadonlyMap<string, PluginSidebarThread>;
@@ -37,6 +38,7 @@ interface InsertActionData {
 interface FlagActionData {
   flagged: ThreadFlags;
   rpc: PluginRpcClient<typeof rpcContract>;
+  /** Changing the language refreshes the localized menu labels. */
   lang: string;
 }
 
@@ -94,7 +96,7 @@ function insertPlainFallback(
   }
 }
 
-async function setThreadFlags(
+async function writeThreadFlags(
   rpc: PluginRpcClient<typeof rpcContract>,
   threadIds: readonly string[],
   flagged: boolean,
@@ -108,13 +110,6 @@ async function setThreadFlags(
   } catch (error) {
     showPluginError(error);
   }
-}
-
-export function isThreadFlagged(
-  flags: ThreadFlags,
-  threadId: string,
-): boolean {
-  return flags[threadId] !== undefined;
 }
 
 function insertThreadRefs(
@@ -254,22 +249,24 @@ export function registerSidebarThreadActions(app: PluginAppBuilder): void {
       return {
         label: t(flagged ? "Снять флажок" : "Поставить флажок"),
         icon: THREAD_FLAG_ICON,
-        run: () => setThreadFlags(data.rpc, [thread.id], !flagged),
+        run: () => writeThreadFlags(data.rpc, [thread.id], !flagged),
       };
     },
     experimental_bulkItem({ threads, data }) {
       const allFlagged =
         threads.length > 0 &&
         threads.every((thread) => isThreadFlagged(data.flagged, thread.id));
+      const targetFlagged = !allFlagged;
+      const affectedIds = threads
+        .filter(
+          (thread) =>
+            isThreadFlagged(data.flagged, thread.id) !== targetFlagged,
+        )
+        .map((thread) => thread.id);
       return {
-        label: t(allFlagged ? "Снять флажок" : "Поставить флажок"),
+        label: t(targetFlagged ? "Поставить флажок" : "Снять флажок"),
         icon: THREAD_FLAG_ICON,
-        run: () =>
-          setThreadFlags(
-            data.rpc,
-            threads.map((thread) => thread.id),
-            !allFlagged,
-          ),
+        run: () => writeThreadFlags(data.rpc, affectedIds, targetFlagged),
       };
     },
   });

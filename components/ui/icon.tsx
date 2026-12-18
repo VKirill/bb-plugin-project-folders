@@ -63,6 +63,8 @@ export function Icon({
 }: IconProps) {
   const aliased = LEGACY_ICON_ALIASES[name] ?? name;
   const isMachineIcon = aliased.startsWith("machine:");
+  // Plugin-scoped names ("plugin-id/Icon") resolve through the host's icon
+  // registry, not the built-in icon table, so they are not fallbacks.
   if (
     !isMachineIcon &&
     !aliased.includes("/") &&

@@ -3350,42 +3350,89 @@ describe("sections for other plugins", () => {
 });
 
 describe("thread flags", () => {
-  it("stores flags in the plugin database, survives a reload, and cleans up deleted chats", async () => {
+  type FlagsHost = Awaited<ReturnType<typeof setup>>;
+
+  async function withFlagsHost(
+    run: (h: FlagsHost) => Promise<void>,
+  ): Promise<void> {
     const h = await setup();
     try {
-      let call = h.harness.behavior.callRpc;
-      await expect(call("thread_flags_get", null)).resolves.toEqual({});
-      await call("thread_flag_set", {
-        threadIds: ["t1", "t2", "t1"],
-        flagged: true,
-      });
-      const flags = (await call("thread_flags_get", null)) as Record<
-        string,
-        number
-      >;
-      expect(Object.keys(flags).sort()).toEqual(["t1", "t2"]);
-      expect(flags.t1).toBeGreaterThan(0);
-      expect(flags.t2).toBeGreaterThan(0);
-
-      Object.assign(h, await h.harness.lifecycle.reload(plugin));
-      call = h.harness.behavior.callRpc;
-      await expect(call("thread_flags_get", null)).resolves.toEqual(flags);
-
-      await call("thread_flag_set", { threadIds: ["t1"], flagged: false });
-      expect(await call("thread_flags_get", null)).toEqual({ t2: flags.t2 });
-
-      await h.harness.behavior.emitThreadEvent("thread.deleted", {
-        thread: makeThreadResponse({
-          id: "t2",
-          projectId: "p1",
-          environmentId: "e1",
-        }),
-      });
-      await expect(call("thread_flags_get", null)).resolves.toEqual({});
+      await run(h);
     } finally {
       await h.harness.lifecycle.dispose();
     }
-  });
+  }
+
+  async function getFlags(h: FlagsHost): Promise<Record<string, number>> {
+    return (await h.harness.behavior.callRpc(
+      "thread_flags_get",
+      null,
+    )) as Record<string, number>;
+  }
+
+  async function setFlags(
+    h: FlagsHost,
+    threadIds: readonly string[],
+    flagged: boolean,
+  ): Promise<void> {
+    await h.harness.behavior.callRpc("thread_flag_set", {
+      threadIds,
+      flagged,
+    });
+  }
+
+  it("flags chats idempotently and ignores duplicate ids in one call", () =>
+    withFlagsHost(async (h) => {
+      await expect(getFlags(h)).resolves.toEqual({});
+      const before = Date.now();
+      await setFlags(h, ["t1", "t2", "t1"], true);
+      const after = Date.now();
+      const flags = await getFlags(h);
+      expect(Object.keys(flags).sort()).toEqual(["t1", "t2"]);
+      expect(flags.t1).toBeGreaterThanOrEqual(before);
+      expect(flags.t1).toBeLessThanOrEqual(after);
+      expect(flags.t2).toBe(flags.t1);
+
+      // Flagging an already flagged chat preserves its original timestamp.
+      await setFlags(h, ["t1"], true);
+      await expect(getFlags(h)).resolves.toEqual(flags);
+    }));
+
+  it("unflags only the requested chats", () =>
+    withFlagsHost(async (h) => {
+      await setFlags(h, ["t1", "t2"], true);
+      const { t2 } = await getFlags(h);
+      await setFlags(h, ["t1"], false);
+      await expect(getFlags(h)).resolves.toEqual({ t2 });
+      await setFlags(h, ["t2"], false);
+      await expect(getFlags(h)).resolves.toEqual({});
+    }));
+
+  it("persists flags across a plugin reload", () =>
+    withFlagsHost(async (h) => {
+      await setFlags(h, ["t1"], true);
+      const flags = await getFlags(h);
+      Object.assign(h, await h.harness.lifecycle.reload(plugin));
+      await expect(getFlags(h)).resolves.toEqual(flags);
+    }));
+
+  it("removes only the deleted chat's flag", () =>
+    withFlagsHost(async (h) => {
+      await setFlags(h, ["t1", "t2"], true);
+      const { t2 } = await getFlags(h);
+      const { errors } = await h.harness.behavior.emitThreadEvent(
+        "thread.deleted",
+        {
+          thread: makeThreadResponse({
+            id: "t1",
+            projectId: "p1",
+            environmentId: "e1",
+          }),
+        },
+      );
+      expect(errors).toEqual([]);
+      await expect(getFlags(h)).resolves.toEqual({ t2 });
+    }));
 });
 
 describe("windows device paths on a POSIX hub", () => {

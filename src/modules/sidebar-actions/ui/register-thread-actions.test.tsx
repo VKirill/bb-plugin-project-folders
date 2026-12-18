@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type {
   PluginAppBuilder,
@@ -8,6 +8,7 @@ import type {
   PluginThreadActionRegistration,
 } from "@get-bb/plugin-sdk/app";
 import { registerSidebarThreadActions } from "./register-thread-actions";
+import { THREAD_FLAG_ICON } from "../../chat-list/ui/thread-flag-icon";
 import {
   clearSidebarNotice,
   useSidebarNotice,
@@ -173,65 +174,127 @@ describe("flag-thread action", () => {
     return flagReg!;
   }
 
-  it("toggles single and bulk flags through the plugin RPC and localizes labels", async () => {
+  function singleItem(
+    reg: PluginThreadActionRegistration<unknown>,
+    data: { flagged: Record<string, number>; rpc: unknown; lang: string },
+    threadId = "t1",
+  ) {
+    return reg.item({
+      thread: { id: threadId, projectId: "p1" },
+      data,
+    } as never);
+  }
+
+  function bulkItem(
+    reg: PluginThreadActionRegistration<unknown>,
+    data: { flagged: Record<string, number>; rpc: unknown; lang: string },
+    threadIds: string[],
+  ) {
+    return reg.experimental_bulkItem!({
+      threads: threadIds.map((id) => ({ id, projectId: "p1" })),
+      data,
+    } as never);
+  }
+
+  it("loads flag state through useData for menu labels", async () => {
+    let flagReg: PluginThreadActionRegistration<unknown> | null = null;
+    const app = {
+      slots: {
+        experimental_threadAction(reg: PluginThreadActionRegistration<unknown>) {
+          if (reg.id === "flag-thread") flagReg = reg;
+        },
+      },
+    } as unknown as PluginAppBuilder;
+    registerSidebarThreadActions(app);
+    expect(flagReg).not.toBeNull();
+
+    let data: unknown;
+    function Harness() {
+      data = flagReg!.useData!({
+        threadIds: ["t1"],
+        experimental_threads: [],
+      } as never);
+      return null;
+    }
+    renderSlot(
+      { component: Harness },
+      {
+        activeThreadId: null,
+        activeProjectId: "p1",
+        isCompactViewport: false,
+        onNavigate: () => {},
+        experimental_scrollElement: document.createElement("div"),
+      },
+      {
+        sidebarThreads: { threads: [], projects: [] },
+        rpc: { thread_flags_get: () => ({ t1: 123 }) },
+      },
+    );
+
+    await waitFor(() =>
+      expect((data as { flagged?: Record<string, number> } | undefined)?.flagged).toEqual(
+        { t1: 123 },
+      ),
+    );
+  });
+
+  it("registers the hourglass icon and toggles a single chat", async () => {
     localStorage.setItem("project-folders:language", "ru");
     document.documentElement.lang = "ru";
     const rpc = {
       call: vi.fn(async () => ({ ok: true as const })),
     };
     const reg = setupFlagAction();
-    expect(reg.icon).toBe("project-folders/Hourglass");
+    expect(reg.title).toBe("Поставить флажок");
+    expect(reg.icon).toBe(THREAD_FLAG_ICON);
     expect(reg.group).toBe("1_state");
 
-    const unflaggedData = { flagged: {}, rpc, lang: "ru" };
-    let action = reg.item({
-      thread: { id: "t1", projectId: "p1" },
-      data: unflaggedData,
-    } as never);
-    expect(action?.label).toBe("Поставить флажок");
-    expect(action?.icon).toBe("project-folders/Hourglass");
-    await action!.run({} as never);
-    expect(rpc.call).toHaveBeenCalledWith("thread_flag_set", {
+    const flag = singleItem(reg, { flagged: {}, rpc, lang: "ru" });
+    expect(flag?.label).toBe("Поставить флажок");
+    expect(flag?.icon).toBe(THREAD_FLAG_ICON);
+    await flag!.run({} as never);
+    expect(rpc.call).toHaveBeenNthCalledWith(1, "thread_flag_set", {
       threadIds: ["t1"],
       flagged: true,
     });
 
-    const flaggedData = { flagged: { t1: 100 }, rpc, lang: "ru" };
-    action = reg.item({
-      thread: { id: "t1", projectId: "p1" },
-      data: flaggedData,
-    } as never);
-    expect(action?.label).toBe("Снять флажок");
-    await action!.run({} as never);
-    expect(rpc.call).toHaveBeenLastCalledWith("thread_flag_set", {
+    const unflag = singleItem(reg, { flagged: { t1: 100 }, rpc, lang: "ru" });
+    expect(unflag?.label).toBe("Снять флажок");
+    await unflag!.run({} as never);
+    expect(rpc.call).toHaveBeenNthCalledWith(2, "thread_flag_set", {
       threadIds: ["t1"],
       flagged: false,
     });
+  });
 
-    const bulk = reg.experimental_bulkItem!({
-      threads: [
-        { id: "t1", projectId: "p1" },
-        { id: "t2", projectId: "p1" },
-      ],
-      data: flaggedData,
-    } as never);
-    expect(bulk?.label).toBe("Поставить флажок");
-    await bulk!.run({} as never);
-    expect(rpc.call).toHaveBeenLastCalledWith("thread_flag_set", {
-      threadIds: ["t1", "t2"],
+  it("flags only unflagged chats in a mixed selection and unflags when all are flagged", async () => {
+    localStorage.setItem("project-folders:language", "ru");
+    document.documentElement.lang = "ru";
+    const rpc = {
+      call: vi.fn(async () => ({ ok: true as const })),
+    };
+    const reg = setupFlagAction();
+
+    const flag = bulkItem(
+      reg,
+      { flagged: { t1: 100 }, rpc, lang: "ru" },
+      ["t1", "t2"],
+    );
+    expect(flag?.label).toBe("Поставить флажок");
+    await flag!.run({} as never);
+    expect(rpc.call).toHaveBeenNthCalledWith(1, "thread_flag_set", {
+      threadIds: ["t2"],
       flagged: true,
     });
 
-    const bulkFlagged = reg.experimental_bulkItem!({
-      threads: [
-        { id: "t1", projectId: "p1" },
-        { id: "t2", projectId: "p1" },
-      ],
-      data: { flagged: { t1: 100, t2: 200 }, rpc, lang: "ru" },
-    } as never);
-    expect(bulkFlagged?.label).toBe("Снять флажок");
-    await bulkFlagged!.run({} as never);
-    expect(rpc.call).toHaveBeenLastCalledWith("thread_flag_set", {
+    const unflag = bulkItem(
+      reg,
+      { flagged: { t1: 100, t2: 200 }, rpc, lang: "ru" },
+      ["t1", "t2"],
+    );
+    expect(unflag?.label).toBe("Снять флажок");
+    await unflag!.run({} as never);
+    expect(rpc.call).toHaveBeenNthCalledWith(2, "thread_flag_set", {
       threadIds: ["t1", "t2"],
       flagged: false,
     });

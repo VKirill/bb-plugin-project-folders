@@ -75,10 +75,7 @@ describe("full backup export and import", () => {
         "p1",
         section.id,
       );
-      db.prepare("INSERT OR REPLACE INTO thread_flags VALUES (?,?)").run(
-        "t1",
-        1_700_000_000_000,
-      );
+      await call("thread_flag_set", { threadIds: ["t1"], flagged: true });
       await call("rules_settings_save", {
         projectId: "p1",
         folderId: section.id,
@@ -148,6 +145,9 @@ describe("full backup export and import", () => {
       expect(exported.settings).toEqual({});
       for (const table of DURABLE_TABLES)
         expect(exported.tables[table].length).toBeGreaterThan(0);
+      expect(exported.tables.thread_flags).toEqual([
+        { threadId: "t1", flaggedAt: expect.any(Number) },
+      ]);
       for (const table of TRANSIENT_TABLES)
         expect(exported.tables).not.toHaveProperty(table);
       const originalId = exported.tables.folders.find(

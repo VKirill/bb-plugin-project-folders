@@ -1,35 +1,58 @@
 import type Database from "better-sqlite3";
 
+interface ThreadFlagRow {
+  threadId: string;
+  flaggedAt: number;
+}
+
 export function listThreadFlags(
   db: Database.Database,
 ): Record<string, number> {
   const flags: Record<string, number> = {};
   for (const row of db
     .prepare("SELECT threadId, flaggedAt FROM thread_flags")
-    .all() as { threadId: string; flaggedAt: number }[]) {
+    .all() as ThreadFlagRow[]) {
     flags[row.threadId] = row.flaggedAt;
   }
   return flags;
 }
 
+/** Returns the number of rows whose flag state actually changed. */
 export function setThreadFlags(
   db: Database.Database,
   args: { threadIds: readonly string[]; flagged: boolean },
-): void {
+): number {
   const ids = [...new Set(args.threadIds)];
-  if (ids.length === 0) return;
+  if (ids.length === 0) return 0;
   if (args.flagged) {
-    const insert = db.prepare(
-      "INSERT OR IGNORE INTO thread_flags (threadId, flaggedAt) VALUES (?, ?)",
-    );
     const now = Date.now();
-    db.transaction(() => {
-      for (const threadId of ids) insert.run(threadId, now);
+    const insert = db.prepare(
+      "INSERT INTO thread_flags (threadId, flaggedAt) VALUES (?, ?) ON CONFLICT(threadId) DO NOTHING",
+    );
+    return db.transaction(() => {
+      let changed = 0;
+      for (const threadId of ids) {
+        changed += insert.run(threadId, now).changes;
+      }
+      return changed;
     })();
-    return;
   }
   const remove = db.prepare("DELETE FROM thread_flags WHERE threadId = ?");
-  db.transaction(() => {
-    for (const threadId of ids) remove.run(threadId);
+  return db.transaction(() => {
+    let changed = 0;
+    for (const threadId of ids) {
+      changed += remove.run(threadId).changes;
+    }
+    return changed;
   })();
+}
+
+export function removeThreadFlag(
+  db: Database.Database,
+  threadId: string,
+): boolean {
+  return (
+    db.prepare("DELETE FROM thread_flags WHERE threadId = ?").run(threadId)
+      .changes > 0
+  );
 }
