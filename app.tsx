@@ -119,11 +119,14 @@ import { lazyComponent } from "./src/shared/ui/lazy";
 import { hasRuntimeMember } from "./src/shared/ui/runtime";
 import {
   branchParentIds,
+  FlagHourglassIcon,
   includeMatchedBranches,
   isUnreadChat,
   isWorkingChat,
   SplitMiniMap,
+  THREAD_FLAG_ICON,
   ThreadRow,
+  useThreadFlags,
 } from "./src/modules/chat-list";
 import {
   resolveFolderNotification,
@@ -668,6 +671,7 @@ function Tree(props: PluginThreadListProps) {
     fetchAllPages,
   } = useThreadPages();
   const { rpc, data, error, refresh } = useTreeWithThreads(threads);
+  const threadFlags = useThreadFlags();
   const { prefs, look } = useFolderLook(data.folders);
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
@@ -1290,6 +1294,7 @@ function Tree(props: PluginThreadListProps) {
       const row = (
         <ThreadRow
           thread={thread}
+          flagged={threadFlags[thread.id] !== undefined}
           threadDisplay={listSettings.threadDisplay}
           showRowMetadata={listSettings.showRowMetadata}
           provider={providersById.get(thread.providerId)}
@@ -2568,6 +2573,12 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  if (typeof app.experimental_icons?.register === "function") {
+    app.experimental_icons.register({
+      name: THREAD_FLAG_ICON,
+      component: FlagHourglassIcon,
+    });
+  }
   registerSidebarThreadActions(app);
   app.slots.experimental_threadHeaderRow({
     id: "section-label",

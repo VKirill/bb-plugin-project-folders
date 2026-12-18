@@ -69,6 +69,14 @@ import {
   createThreadContextUsageModule,
   threadContextUsageRpc,
 } from "./src/modules/chat-list/server";
+import {
+  threadFlagsRpc,
+  threadFlagsTag,
+} from "./src/modules/chat-list/thread-flags-contract";
+import {
+  listThreadFlags,
+  setThreadFlags,
+} from "./src/modules/chat-list/server/thread-flags";
 import { createFolderNotificationsSync } from "./src/modules/notifications";
 import { projectGroupsRpc } from "./src/modules/project-groups/contract";
 import { createProjectGroupsRepo } from "./src/modules/project-groups/server";
@@ -286,6 +294,7 @@ export const rpcContract = defineRpcContract({
     }),
   },
   ...threadContextUsageRpc,
+  ...threadFlagsRpc,
   project_move: {
     input: z.object({
       projectId: z.string(),
@@ -961,6 +970,7 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE managed_thread_notifications (threadId TEXT PRIMARY KEY, level TEXT NOT NULL)`,
     `CREATE TABLE project_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE project_group_members (projectId TEXT PRIMARY KEY, groupId TEXT NOT NULL)`,
+    `CREATE TABLE thread_flags (threadId TEXT PRIMARY KEY, flaggedAt INTEGER NOT NULL)`,
   ]);
   const projectGroupsRepo = createProjectGroupsRepo(db);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
@@ -1968,6 +1978,10 @@ export default async function plugin(bb: BbPluginApi) {
   const prefsChanged = () => {
     bb.realtime.publish("prefs", {});
     invalidate(["prefs"]);
+  };
+  const flagsChanged = () => {
+    bb.realtime.publish("thread-flags", {});
+    invalidate([threadFlagsTag]);
   };
   /** The connected device, or a message naming it (its id when the list lacks it). */
   const connectedHost = async (hostId: string) => {
@@ -3409,6 +3423,12 @@ export default async function plugin(bb: BbPluginApi) {
       return archives.restore(id);
     },
     list: () => listCache.getList(),
+    thread_flags_get: () => listThreadFlags(db),
+    thread_flag_set: ({ threadIds, flagged }) => {
+      setThreadFlags(db, { threadIds, flagged });
+      flagsChanged();
+      return { ok: true as const };
+    },
     i18n_bundle: (input) => getI18nBundle(input),
     machines: async () => ({
       machines: (await bb.sdk.hosts.list()).map((h) => ({
@@ -5050,6 +5070,12 @@ export default async function plugin(bb: BbPluginApi) {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
+    if (
+      db.prepare("DELETE FROM thread_flags WHERE threadId=?").run(thread.id)
+        .changes > 0
+    ) {
+      flagsChanged();
+    }
   });
   bb.events.on("experimental_environment.removed", () => {
     listCache.markRemoteDirty();

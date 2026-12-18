@@ -63,7 +63,11 @@ export function Icon({
 }: IconProps) {
   const aliased = LEGACY_ICON_ALIASES[name] ?? name;
   const isMachineIcon = aliased.startsWith("machine:");
-  if (!isMachineIcon && !isBuiltinIconName(aliased)) {
+  if (
+    !isMachineIcon &&
+    !aliased.includes("/") &&
+    !isBuiltinIconName(aliased)
+  ) {
     pfDebug("icons", "fallback", { name });
   }
   if (!hasBbPluginRuntime()) {

@@ -3349,6 +3349,45 @@ describe("sections for other plugins", () => {
   });
 });
 
+describe("thread flags", () => {
+  it("stores flags in the plugin database, survives a reload, and cleans up deleted chats", async () => {
+    const h = await setup();
+    try {
+      let call = h.harness.behavior.callRpc;
+      await expect(call("thread_flags_get", null)).resolves.toEqual({});
+      await call("thread_flag_set", {
+        threadIds: ["t1", "t2", "t1"],
+        flagged: true,
+      });
+      const flags = (await call("thread_flags_get", null)) as Record<
+        string,
+        number
+      >;
+      expect(Object.keys(flags).sort()).toEqual(["t1", "t2"]);
+      expect(flags.t1).toBeGreaterThan(0);
+      expect(flags.t2).toBeGreaterThan(0);
+
+      Object.assign(h, await h.harness.lifecycle.reload(plugin));
+      call = h.harness.behavior.callRpc;
+      await expect(call("thread_flags_get", null)).resolves.toEqual(flags);
+
+      await call("thread_flag_set", { threadIds: ["t1"], flagged: false });
+      expect(await call("thread_flags_get", null)).toEqual({ t2: flags.t2 });
+
+      await h.harness.behavior.emitThreadEvent("thread.deleted", {
+        thread: makeThreadResponse({
+          id: "t2",
+          projectId: "p1",
+          environmentId: "e1",
+        }),
+      });
+      await expect(call("thread_flags_get", null)).resolves.toEqual({});
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+});
+
 describe("windows device paths on a POSIX hub", () => {
   const winRoot = "C:\\Users\\me\\Documents\\bb_workspace";
 

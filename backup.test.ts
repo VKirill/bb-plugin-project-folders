@@ -75,6 +75,10 @@ describe("full backup export and import", () => {
         "p1",
         section.id,
       );
+      db.prepare("INSERT OR REPLACE INTO thread_flags VALUES (?,?)").run(
+        "t1",
+        1_700_000_000_000,
+      );
       await call("rules_settings_save", {
         projectId: "p1",
         folderId: section.id,
