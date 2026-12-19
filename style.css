@@ -3529,6 +3529,17 @@ body.pf-place-dragging * {
 .pf-tree .pf-chip-working[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--pk-info, var(--timeline-accent, #3b82f6)) 24%, transparent);
 }
+.pf-tree .pf-chip-pinned[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--ring, var(--primary));
+  color: var(--foreground);
+  font-weight: 600;
+}
+.pf-chip-pin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
 .pf-chip-dot {
   flex: none;
   width: 8px;

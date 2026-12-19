@@ -82,19 +82,25 @@ export function SidebarBulkCollapseButton({
 export function SidebarStatusChips({
   unreadTotal,
   busyTotal,
+  pinnedTotal,
   unreadSelected,
   workingSelected,
+  pinnedSelected,
   onToggleUnread,
   onToggleBusy,
+  onTogglePinned,
 }: {
   unreadTotal: number;
   busyTotal: number;
+  pinnedTotal: number;
   unreadSelected: boolean;
   workingSelected: boolean;
+  pinnedSelected: boolean;
   onToggleUnread: () => void;
   onToggleBusy: () => void;
+  onTogglePinned: () => void;
 }) {
-  if (unreadTotal <= 0 && busyTotal <= 0) return null;
+  if (unreadTotal <= 0 && busyTotal <= 0 && pinnedTotal <= 0) return null;
   return (
     <div
       className="pf-filter-chips"
@@ -123,6 +129,18 @@ export function SidebarStatusChips({
           <span className="pf-chip-dot pf-state-working" aria-hidden="true" />
           <span>{t("В работе")}</span>
           <span className="pf-chip-count">{busyTotal}</span>
+        </button>
+      )}
+      {pinnedTotal > 0 && (
+        <button
+          type="button"
+          className="pf-chip pf-chip-pinned"
+          aria-pressed={pinnedSelected}
+          onClick={onTogglePinned}
+        >
+          <Icon name="Pin" className="pf-chip-pin" aria-hidden="true" />
+          <span>{t("Закреплённые")}</span>
+          <span className="pf-chip-count">{pinnedTotal}</span>
         </button>
       )}
     </div>
