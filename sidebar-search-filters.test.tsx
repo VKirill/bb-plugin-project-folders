@@ -28,6 +28,7 @@ const chat = (
   opts: {
     title?: string;
     isUnread?: boolean;
+    isPinned?: boolean;
     indicator?: string;
     parentThreadId?: string | null;
     hostId?: string;
@@ -61,7 +62,7 @@ const chat = (
     indicator: opts.indicator ?? (opts.isUnread ? "unread-success" : "none"),
     indicatorLabel: null,
     isUnread: opts.isUnread ?? false,
-    isPinned: false,
+    isPinned: opts.isPinned ?? false,
     pinnedAt: null,
     pinSortKey: null,
     isArchived: false,
@@ -100,7 +101,7 @@ const folders = [
 ];
 
 describe("sidebar search and smart filter chips", () => {
-  it("hides filter chips completely when there are no unread or working chats", async () => {
+  it("hides filter chips when no chats match a filter", async () => {
     const view = renderSlot(
       app.threadLists[0]!,
       { activeThreadId: null, onNavigate() {} },
@@ -143,7 +144,9 @@ describe("sidebar search and smart filter chips", () => {
                 title: "Unread child",
                 parentThreadId: "parent",
                 isUnread: true,
+                isPinned: true,
               }),
+              chat("pinned", "p1", "e1", { title: "Pinned alone", isPinned: true }),
               chat("idle", "p1", "e1", { title: "Other idle" }),
             ],
             projects: [{ id: "p1", name: "Work" }],
@@ -206,6 +209,30 @@ describe("sidebar search and smart filter chips", () => {
         fireEvent.click(second);
         expect(view.getByText("Other idle")).toBeTruthy();
       }
+
+      const pinned = view.getByRole("button", { name: /^Pinned\s*2$/, pressed: false });
+      fireEvent.click(pinned);
+      expect(pinned.getAttribute("aria-pressed")).toBe("true");
+      expect(view.getByText("Pinned alone")).toBeTruthy();
+      expect(view.getByText("Working parent")).toBeTruthy();
+      expect(view.getByText("Unread child")).toBeTruthy();
+      expect(view.queryByText("Unread alone")).toBeNull();
+      expect(view.queryByText("Working alone")).toBeNull();
+      expect(view.queryByText("Other idle")).toBeNull();
+
+      fireEvent.click(unread);
+      fireEvent.click(working);
+      expect(view.getAllByText("Unread child")).toHaveLength(1);
+      expect(view.getByText("Pinned alone")).toBeTruthy();
+      expect(view.getByText("Unread alone")).toBeTruthy();
+      expect(view.getByText("Working alone")).toBeTruthy();
+      expect(view.queryByText("Other idle")).toBeNull();
+
+      const search = view.getByPlaceholderText("Search sections and chats…");
+      fireEvent.change(search, { target: { value: "missing chat" } });
+      fireEvent.click(view.getByRole("button", { name: "Reset" }));
+      expect(view.getByText("Other idle")).toBeTruthy();
+      expect(pinned.getAttribute("aria-pressed")).toBe("false");
       view.lifecycle.unmount();
     },
   );

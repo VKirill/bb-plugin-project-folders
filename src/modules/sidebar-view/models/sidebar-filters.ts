@@ -106,11 +106,16 @@ export function filterViewScopedThreads(
   });
 }
 
+export function isPinnedChat(thread: Pick<PluginSidebarThread, "isPinned">): boolean {
+  return Boolean(thread.isPinned);
+}
+
 export function computeShownThreads(params: {
   allThreads: readonly PluginSidebarThread[];
   viewListed: readonly PluginSidebarThread[];
   unreadSelected: boolean;
   workingSelected: boolean;
+  pinnedSelected: boolean;
   searching: boolean;
   activeThreadId: string | null;
   sameTreeGroup?: (a: PluginSidebarThread, b: PluginSidebarThread) => boolean;
@@ -120,18 +125,20 @@ export function computeShownThreads(params: {
     viewListed,
     unreadSelected,
     workingSelected,
+    pinnedSelected,
     searching,
     activeThreadId,
     sameTreeGroup,
   } = params;
 
-  if (!unreadSelected && !workingSelected) return [...allThreads];
+  if (!unreadSelected && !workingSelected && !pinnedSelected) return [...allThreads];
 
   const matched = includeMatchedBranches(
     viewListed,
     (thread) =>
       (unreadSelected && isUnreadChat(thread)) ||
-      (workingSelected && isWorkingChat(thread)),
+      (workingSelected && isWorkingChat(thread)) ||
+      (pinnedSelected && isPinnedChat(thread)),
     sameTreeGroup,
   );
   if (

@@ -897,5 +897,6 @@ export const english = {
   "Фильтры чатов": "Chat filters",
   "Непрочитанные": "Unread",
   "В работе": "Working",
+  "Закреплённые": "Pinned",
   "Ничего не нашлось": "Nothing found",
 } as const;

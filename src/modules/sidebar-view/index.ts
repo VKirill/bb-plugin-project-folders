@@ -15,6 +15,7 @@ export {
   computeShownThreads,
   filterViewScopedThreads,
   folderChainMatches,
+  isPinnedChat,
   threadTitleMatches,
 } from "./models/sidebar-filters";
 export {
