@@ -157,7 +157,6 @@ import {
   computeSubtreeCollapseTargets,
   createdFolderParentKeys,
   filterViewScopedThreads,
-  isPinnedChat,
   folderCollapseKey,
   movedFolderKeys,
   partitionVisibleSections,
@@ -169,6 +168,7 @@ import {
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  usePinnedFilter,
   useSidebarCollapse,
   viewPatchForMode,
   type SidebarViewMode,
@@ -702,7 +702,6 @@ function Tree(props: PluginThreadListProps) {
   } = useSidebarCollapse(activeViewMode);
   const [unreadFilter, setUnreadFilter] = useState(false);
   const [busyFilter, setBusyFilter] = useState(false);
-  const [pinnedFilter, setPinnedFilter] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const handleViewModeChange = (mode: SidebarViewMode) => {
@@ -1090,16 +1089,15 @@ function Tree(props: PluginThreadListProps) {
   });
   const unreadTotal = viewListed.filter(isUnreadChat).length;
   const busyTotal = viewListed.filter(isWorkingChat).length;
-  const pinnedTotal = viewListed.filter(isPinnedChat).length;
+  const { pinnedTotal, pinnedSelected, togglePinnedFilter, resetPinnedFilter } =
+    usePinnedFilter(viewListed);
   // Clear empty filters so later changes do not re-enable them.
   useEffect(() => {
     if (unreadFilter && !unreadTotal) setUnreadFilter(false);
     if (busyFilter && !busyTotal) setBusyFilter(false);
-    if (pinnedFilter && !pinnedTotal) setPinnedFilter(false);
-  }, [unreadFilter, unreadTotal, busyFilter, busyTotal, pinnedFilter, pinnedTotal]);
+  }, [unreadFilter, unreadTotal, busyFilter, busyTotal]);
   const unreadSelected = unreadFilter && unreadTotal > 0;
   const workingSelected = busyFilter && busyTotal > 0;
-  const pinnedSelected = pinnedFilter && pinnedTotal > 0;
   const needle = searchQuery.trim().toLowerCase();
   const searching = needle.length > 0;
   const statusFilter = unreadSelected || workingSelected || pinnedSelected;
@@ -1815,7 +1813,7 @@ function Tree(props: PluginThreadListProps) {
     setSearchQuery("");
     setUnreadFilter(false);
     setBusyFilter(false);
-    setPinnedFilter(false);
+    resetPinnedFilter();
   };
   const searchBox = (
     <SidebarSearchInput
@@ -1888,7 +1886,7 @@ function Tree(props: PluginThreadListProps) {
         pinnedSelected={pinnedSelected}
         onToggleUnread={() => setUnreadFilter((selected) => !selected)}
         onToggleBusy={() => setBusyFilter((selected) => !selected)}
-        onTogglePinned={() => setPinnedFilter((selected) => !selected)}
+        onTogglePinned={togglePinnedFilter}
       />
       <SidebarNotice />
       {error && (

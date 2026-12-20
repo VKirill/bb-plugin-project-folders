@@ -15,7 +15,6 @@ export {
   computeShownThreads,
   filterViewScopedThreads,
   folderChainMatches,
-  isPinnedChat,
   threadTitleMatches,
 } from "./models/sidebar-filters";
 export {
@@ -49,3 +48,4 @@ export {
 } from "./ui/sidebar-controls";
 export { createdFolderParentKeys, movedFolderKeys } from "./models/folder-reveal";
 export { useSidebarCollapse } from "./ui/use-sidebar-collapse";
+export { usePinnedFilter } from "./ui/use-pinned-filter";
