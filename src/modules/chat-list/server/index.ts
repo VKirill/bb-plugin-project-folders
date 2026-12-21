@@ -1,24 +1,33 @@
+import type Database from "better-sqlite3";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   threadContextUsageRpc,
   threadContextUsageTag,
 } from "../context-usage-contract";
+import { threadFlagsRpc } from "../thread-flags-contract";
 import { threadContextUsageHandlers } from "./handlers/thread-context-usage";
+import { threadFlagsHandlers } from "./handlers/thread-flags";
 import {
   makeThreadContextReader,
   type ThreadContextLogger,
   type ThreadContextSdk,
 } from "./repositories/thread-context";
+import { makeThreadFlagsRepository } from "./repositories/thread-flags";
 import {
   makeThreadContextUsageService,
   serializeUsage,
   type ThreadContextUsageService,
 } from "./services/thread-context-usage";
+import { makeThreadFlagsService } from "./services/thread-flags";
 
 export {
   threadContextUsageRpc,
   threadContextUsageTag,
 } from "../context-usage-contract";
+export {
+  threadFlagsRpc,
+  threadFlagsTag,
+} from "../thread-flags-contract";
 
 const ACTIVE_POLL_MS = 5000;
 const RUNNING_STATUSES = new Set(["active", "starting", "stopping"]);
@@ -46,6 +55,21 @@ export function makeThreadContextUsageHandlers(
     makeThreadContextReader(threads, log),
   );
   return threadContextUsageHandlers(service);
+}
+
+export function createThreadFlagsModule(
+  db: Database.Database,
+  onChange: () => void,
+) {
+  const service = makeThreadFlagsService(
+    makeThreadFlagsRepository(db),
+    onChange,
+  );
+  return {
+    contract: threadFlagsRpc,
+    handlers: threadFlagsHandlers(service),
+    removeForThread: (threadId: string) => service.removeForThread(threadId),
+  };
 }
 
 export function createThreadContextUsageModule(bb: BbPluginApi) {

@@ -75,6 +75,7 @@ describe("full backup export and import", () => {
         "p1",
         section.id,
       );
+      await call("thread_flag_set", { threadIds: ["t1"], flagged: true });
       await call("rules_settings_save", {
         projectId: "p1",
         folderId: section.id,
@@ -144,6 +145,9 @@ describe("full backup export and import", () => {
       expect(exported.settings).toEqual({});
       for (const table of DURABLE_TABLES)
         expect(exported.tables[table].length).toBeGreaterThan(0);
+      expect(exported.tables.thread_flags).toEqual([
+        { threadId: "t1", flaggedAt: expect.any(Number) },
+      ]);
       for (const table of TRANSIENT_TABLES)
         expect(exported.tables).not.toHaveProperty(table);
       const originalId = exported.tables.folders.find(
@@ -261,6 +265,97 @@ describe("full backup export and import", () => {
         mode: "replace",
       })) as { settingsNotRestored?: boolean };
       expect(result.settingsNotRestored).toBe(true);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("rejects malformed thread_flags rows and accepts backups without the flags table", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const snapshot = parseBackup(await call("backup_export", null));
+      const legacy = {
+        ...snapshot,
+        tables: { ...snapshot.tables },
+      };
+      delete (legacy.tables as Partial<typeof snapshot.tables>).thread_flags;
+      expect(parseBackup(legacy).tables.thread_flags).toEqual([]);
+
+      const invalidRows = [
+        { threadId: "", flaggedAt: 1_700_000_000_000 },
+        { threadId: "   ", flaggedAt: 1_700_000_000_000 },
+        { threadId: "t1", flaggedAt: 1.5 },
+        { threadId: "t1", flaggedAt: -1 },
+        { threadId: "t1", flaggedAt: "1700000000000" },
+        { threadId: "t1" },
+        { flaggedAt: 1_700_000_000_000 },
+      ];
+      for (const row of invalidRows) {
+        const broken = {
+          ...snapshot,
+          tables: { ...snapshot.tables, thread_flags: [row] },
+        };
+        expect(() => parseBackup(broken)).toThrow(/backup/i);
+        await expect(
+          call("backup_import", { backup: broken, mode: "merge" }),
+        ).rejects.toThrow(/backup/i);
+      }
+
+      const valid = {
+        ...snapshot,
+        tables: {
+          ...snapshot.tables,
+          thread_flags: [
+            { threadId: "restored", flaggedAt: 1_700_000_000_000 },
+          ],
+        },
+      };
+      await call("backup_import", { backup: valid, mode: "replace" });
+      await expect(call("thread_flags_get", null)).resolves.toEqual({
+        restored: 1_700_000_000_000,
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("invalidates thread flags after merge and replace restores", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const db = h.bb.storage.database();
+      const snapshot = parseBackup(await call("backup_export", null));
+      const flagsSnapshot = {
+        ...snapshot,
+        tables: {
+          ...snapshot.tables,
+          thread_flags: [{ threadId: "restored", flaggedAt: 1_700_000_000_000 }],
+        },
+      };
+
+      const beforeMerge = h.harness.experimental_rpcInvalidations.length;
+      await call("backup_import", { backup: flagsSnapshot, mode: "merge" });
+      expect(
+        h.harness.experimental_rpcInvalidations
+          .slice(beforeMerge)
+          .some((tags) => tags?.includes("thread-flags")),
+      ).toBe(true);
+
+      db.prepare(
+        "INSERT OR REPLACE INTO thread_flags (threadId, flaggedAt) VALUES (?, ?)",
+      ).run("stale", 1_700_000_000_001);
+      const beforeReplace = h.harness.experimental_rpcInvalidations.length;
+      await call("backup_import", {
+        backup: { ...snapshot, tables: { ...snapshot.tables, thread_flags: [] } },
+        mode: "replace",
+      });
+      expect(
+        h.harness.experimental_rpcInvalidations
+          .slice(beforeReplace)
+          .some((tags) => tags?.includes("thread-flags")),
+      ).toBe(true);
+      await expect(call("thread_flags_get", null)).resolves.toEqual({});
     } finally {
       await h.harness.lifecycle.dispose();
     }

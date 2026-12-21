@@ -63,7 +63,13 @@ export function Icon({
 }: IconProps) {
   const aliased = LEGACY_ICON_ALIASES[name] ?? name;
   const isMachineIcon = aliased.startsWith("machine:");
-  if (!isMachineIcon && !isBuiltinIconName(aliased)) {
+  // Plugin-scoped names ("plugin-id/Icon") resolve through the host's icon
+  // registry, not the built-in icon table, so they are not fallbacks.
+  if (
+    !isMachineIcon &&
+    !aliased.includes("/") &&
+    !isBuiltinIconName(aliased)
+  ) {
     pfDebug("icons", "fallback", { name });
   }
   if (!hasBbPluginRuntime()) {

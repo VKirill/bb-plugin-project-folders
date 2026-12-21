@@ -33,6 +33,7 @@ import {
   LocalizedThreadActionsMenu,
 } from "./thread-action-menu";
 import { ThreadStatusIcon } from "./thread-status-icon";
+import { THREAD_FLAG_ICON } from "./thread-flag-icon";
 
 export interface ThreadRowProps {
   thread: PluginSidebarThread;
@@ -40,6 +41,8 @@ export interface ThreadRowProps {
   selected: boolean;
   /** Selected threads in list order when this row is part of a 2+ selection. */
   bulkTargets?: readonly PluginSidebarThread[];
+  /** The chat is marked by the plugin to come back to later. */
+  flagged?: boolean;
   /** True while a pointer drag is active. */
   dragging?: boolean;
   onRowPointerDown?: (
@@ -81,6 +84,7 @@ export function ThreadRow({
   thread,
   active,
   selected,
+  flagged = false,
   bulkTargets,
   dragging = false,
   onRowPointerDown,
@@ -296,7 +300,8 @@ export function ThreadRow({
         className={
           "pf-thread" +
           (active === thread.id ? " pf-active" : "") +
-          (selected ? " pf-selected" : "")
+          (selected ? " pf-selected" : "") +
+          (flagged ? " pf-flagged" : "")
         }
         data-pf-selected={selected ? "true" : undefined}
         aria-selected={selected ? true : undefined}
@@ -521,6 +526,20 @@ export function ThreadRow({
               {worksIn && (
                 <span className="pf-host-badge" title={worksIn.path}>
                   {worksIn.label}
+                </span>
+              )}
+              {flagged && (
+                <span
+                  className="pf-flag-mark"
+                  role="img"
+                  aria-label={t("Флажок: вернуться к этому")}
+                  title={t("Флажок: вернуться к этому")}
+                >
+                  <Icon
+                    name={THREAD_FLAG_ICON}
+                    className="pf-flag-icon"
+                    aria-hidden="true"
+                  />
                 </span>
               )}
               {pluginRowStatus ? (

@@ -162,6 +162,7 @@
 .pf-thread-meta:empty {
   display: none;
 }
+.pf-flag-mark,
 .pf-draft-dot,
 .pf-plugin-row-status {
   display: inline-flex;
@@ -170,10 +171,14 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+.pf-flag-icon,
 .pf-draft-icon,
 .pf-plugin-row-status-icon {
   width: 12px;
   height: 12px;
+}
+.pf-flag-mark {
+  color: var(--warning-text, var(--warning, oklch(0.62 0.14 50)));
 }
 .pf-plugin-row-status.pf-tone-error {
   color: var(--destructive);
@@ -252,6 +257,32 @@
 }
 .pf-active {
   background: var(--accent);
+}
+/* Flagged chats are "come back when there is time for review" markers
+   independent of read state. Use oklab so near-neutral sidebar themes keep
+   the warning hue instead of interpolating through pink/purple as oklch does
+   with blue-tinted neutrals. Active and selected rows keep their own highlight
+   by blending the same warning wash into it instead of dropping the color. */
+.pf-thread.pf-flagged {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 32%,
+    var(--sidebar, var(--background))
+  );
+}
+.pf-thread.pf-flagged.pf-active {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 26%,
+    var(--accent)
+  );
+}
+.pf-thread.pf-flagged.pf-selected {
+  background: color-mix(
+    in oklab,
+    var(--warning, oklch(0.7 0.16 50)) 32%,
+    var(--state-hover)
+  );
 }
 .pf-manage {
   color: var(--muted-foreground);
