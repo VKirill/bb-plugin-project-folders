@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.3
+
+- Fix TypeScript checking for the composer slot guard tests without changing plugin behavior. Thanks to @VKirill for [#43](https://github.com/VKirill/bb-plugin-project-folders/pull/43).
+
+## 0.20.2
+
+- The plugin's parts of the New chat composer (the section picker, the section line, the project chip tree, and the "Project section" inputs) now catch their own crashes. A crash hides only that part instead of showing a "plugin project-folders crashed" badge, and its error and stacks go to the plugin log (`bb plugin logs project-folders`), so crashes seen only on a phone can be diagnosed.
+
 ## 0.20.0
 
 - Create an empty top-level project group from the **New project** button's right-click menu or from a project's right-click or ellipsis menu. The regular **New project** click is unchanged. Thanks to @lee-to for [#39](https://github.com/VKirill/bb-plugin-project-folders/pull/39).
