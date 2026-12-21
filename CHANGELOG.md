@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+
+- Flag one chat or several for later review. Flagged rows stand out in the sidebar without changing read, pin, or sort state. Flags persist and are included in full backups. Thanks to @tikhomirov for [#41](https://github.com/VKirill/bb-plugin-project-folders/pull/41).
+
 ## 0.20.3
 
 - Fix TypeScript checking for the composer slot guard tests without changing plugin behavior. Thanks to @VKirill for [#43](https://github.com/VKirill/bb-plugin-project-folders/pull/43).
