@@ -20,7 +20,7 @@ describe("guarded composer surfaces", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const reports: unknown[] = [];
     const view = renderSlot(
-      { id: "guarded", component: guardSlot("composer:test", Boom) },
+      { component: guardSlot("composer:test", Boom) },
       {},
       {
         rpc: {
@@ -45,7 +45,7 @@ describe("guarded composer surfaces", () => {
   it("leave a working surface untouched", () => {
     const Fine = () => <span>section</span>;
     const view = renderSlot(
-      { id: "guarded", component: guardSlot("composer:test", Fine) },
+      { component: guardSlot("composer:test", Fine) },
       {},
       { rpc: { client_error_report: () => ({ logged: true }) } },
     );
