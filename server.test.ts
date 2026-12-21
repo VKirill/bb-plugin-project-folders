@@ -63,6 +63,26 @@ async function setAgents(
   await call("agents_config_save", config);
 }
 describe("project folder boundaries", () => {
+  it("passes the selected host's drive roots through project_browse", async () => {
+    const h = await setup();
+    try {
+      const roots = ["C:\\", "H:\\"];
+      h.harness.inspection.sdk.stub("hosts.directory", async () => ({
+        directory: "H:\\",
+        parent: null,
+        entries: [],
+        roots,
+      }));
+      expect(
+        await h.harness.behavior.callRpc("project_browse", {
+          hostId: "h1",
+          path: "H:\\",
+        }),
+      ).toEqual({ path: "H:\\", parent: null, directories: [], roots });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("accepts nested relative paths and rejects escapes or reserved directories", () => {
     expect(resolveFolderPath("/work", "Мои проекты/Selfy")).toBe(
       "/work/Мои проекты/Selfy",

@@ -4,18 +4,12 @@ import { Button } from "../../../../components/ui/button";
 import { Icon } from "../../../../components/ui/icon";
 import { Input } from "../../../../components/ui/input";
 import { errorText } from "../../../../error-text";
-import { FolderBrowser } from "../../../../folder-browser";
+import { FolderBrowser, type FolderListing } from "../../../../folder-browser";
 import { direction, t, useLanguage } from "../../../../i18n";
 import type { rpcContract } from "../../../../server";
 import { SettingRow, SettingsGroup } from "../../../../settings-ui";
 import { ProjectWorkingFoldersPane } from "../../working-folders";
 import { VARIABLE_NAME_PATTERN, type ProjectSettings } from "../contract";
-
-type Listing = {
-  path: string;
-  parent: string | null;
-  directories: { name: string; path: string }[];
-};
 
 /** Where a picked folder goes: a new source, or a changed existing one. */
 type BrowseTarget = { kind: "add" | "update"; hostId: string };
@@ -23,7 +17,7 @@ type BrowseState = {
   request: number;
   target: BrowseTarget;
   path: string;
-  listing: Listing | null;
+  listing: FolderListing | null;
   loading: boolean;
 };
 const emptyVariable = { name: "", value: "", note: "" };
@@ -412,6 +406,7 @@ export function ProjectSettingsPage({ projectId }: { projectId: string }) {
                     hostId={browse.target.hostId}
                     path={browse.path}
                     parent={browse.listing?.parent ?? null}
+                    roots={browse.listing?.roots}
                     directories={browse.listing?.directories ?? []}
                     loading={busy || browse.loading}
                     navigate={(path) => void openBrowse(browse.target, path)}

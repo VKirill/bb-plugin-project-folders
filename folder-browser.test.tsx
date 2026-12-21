@@ -31,6 +31,7 @@ it("creates on the chosen host, opens the new folder and requires confirmation b
       onChoose={vi.fn()}
     />,
   );
+  expect(view.queryByRole("combobox", { name: "Drive" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "New folder" }));
   fireEvent.change(view.getByRole("textbox", { name: "Folder name" }), {
     target: { value: "New" },
@@ -58,6 +59,29 @@ it("creates on the chosen host, opens the new folder and requires confirmation b
     action: "delete",
   });
 });
+it("keeps a drive root absolute and disables drive changes while loading", () => {
+  const props = {
+    hostId: "desktop",
+    path: "d:/",
+    parent: null,
+    roots: ["C:\\", "D:\\", "C:\\Users", "/"],
+    directories: [],
+    navigate: vi.fn(),
+    refresh: vi.fn(),
+    onBusyChange: vi.fn(),
+    onBack: vi.fn(),
+    onChoose: vi.fn(),
+  };
+  const view = render(<FolderBrowser {...props} loading />);
+  const select = view.getByRole("combobox", { name: "Drive" }) as HTMLSelectElement;
+  expect(select.disabled).toBe(true);
+  expect(select.value).toBe("D:\\");
+  expect(select.options).toHaveLength(2);
+  view.rerender(<FolderBrowser {...props} loading={false} />);
+  fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+  expect(props.onChoose).toHaveBeenCalledWith("d:/");
+});
+
 it("lets the section path dialog create folders on the picked device", async () => {
   const { SectionMoveDialog } = await import("./move-dialog");
   call.mockImplementation(async (method: string) =>

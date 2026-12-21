@@ -1,7 +1,16 @@
+function machineSeparator(base: string) {
+  return base.includes("\\") && !base.includes("/") ? "\\" : "/";
+}
+
+export function folderPrefix(base: string): string {
+  const sep = machineSeparator(base);
+  return base.endsWith(sep) ? base : base + sep;
+}
+
 export function joinMachinePath(base: string, leaf: string): string {
   const cleanLeaf = leaf.replace(/^[/\\]+|[/\\]+$/g, "").trim();
   if (!base) return cleanLeaf;
-  const sep = base.includes("\\") && !base.includes("/") ? "\\" : "/";
+  const sep = machineSeparator(base);
   const trimmedBase = base.replace(/[/\\]+$/, "");
   if (!cleanLeaf) return trimmedBase || sep;
   return `${trimmedBase}${sep}${cleanLeaf}`;

@@ -2,6 +2,8 @@
 
 ## Projects
 
+On a Windows device, use the **Drive** selector in the folder picker to open another drive. The list comes from the selected device. Moving an existing project with its files still requires a destination on the same volume.
+
 Create a new project through BB's core CLI (do not mutate an existing project's roots just to organize sections):
 
 ```sh

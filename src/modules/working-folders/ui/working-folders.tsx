@@ -10,7 +10,7 @@ import {
 } from "../../../../components/ui/dialog";
 import { Icon } from "../../../../components/ui/icon";
 import { errorText } from "../../../../error-text";
-import { FolderBrowser } from "../../../../folder-browser";
+import { FolderBrowser, type FolderListing } from "../../../../folder-browser";
 import { direction, t } from "../../../../i18n";
 import type { workingFolderRpc } from "../contract";
 
@@ -34,18 +34,13 @@ export function useWorkingFoldersAvailable() {
   return available;
 }
 
-type Listing = {
-  path: string;
-  parent: string | null;
-  directories: { name: string; path: string }[];
-};
 type Props = {
   projectId: string;
   hostId: string;
   projectPath: string;
   hasCopy: boolean;
   connected: boolean;
-  browseOnHost(hostId: string, path: string): Promise<Listing>;
+  browseOnHost(hostId: string, path: string): Promise<FolderListing>;
 };
 
 export function ProjectWorkingFoldersPane(props: Props) {
@@ -75,7 +70,7 @@ function WorkingFoldersForDevice({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [listing, setListing] = useState<Listing | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -242,9 +237,7 @@ function WorkingFoldersForDevice({
             <FolderBrowser
               key={hostId + listing.path}
               hostId={hostId}
-              path={listing.path}
-              parent={listing.parent}
-              directories={listing.directories}
+              {...listing}
               loading={busy}
               navigate={(path) => void browse(path)}
               refresh={() => void browse(listing.path)}

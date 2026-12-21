@@ -58,6 +58,43 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("browses a different Windows drive and creates the project on the selected host", async () => {
+  const roots = ["C:\\", "H:\\"];
+  state.call.mockImplementation(async (method, input) => {
+    if (method === "machines") return { machines };
+    if (method === "project_create") return { id: "created" };
+    const path = input.path ?? "C:\\Users\\Me";
+    return {
+      path,
+      roots,
+      parent: path === "H:\\" ? null : path.slice(0, path.lastIndexOf("\\") + 1),
+      directories: path === "H:\\" ? [{ name: "Demo", path: "H:\\Demo" }] : [],
+    };
+  });
+  const options = props();
+  const view = render(<ProjectDialog {...options} defaultHostId="h2" />);
+  await view.findByDisplayValue("C:\\Users\\Me\\");
+  fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+  fireEvent.change(view.getByRole("combobox", { name: "Drive" }), {
+    target: { value: "H:\\" },
+  });
+  fireEvent.click(await view.findByRole("button", { name: "Demo" }));
+  expect(state.call).toHaveBeenCalledWith("project_browse", {
+    hostId: "h2",
+    path: "H:\\",
+  });
+  await view.findByText("H:\\Demo");
+  fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+  expect(view.getByDisplayValue("Demo")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Create project" }));
+  await waitFor(() => expect(options.onCreated).toHaveBeenCalled());
+  expect(state.call).toHaveBeenCalledWith("project_create", {
+    hostId: "h2",
+    path: "H:\\Demo",
+    name: "Demo",
+  });
+});
+
 it("waits for preferences, suggests a child path and starts the browser at the configured folder", async () => {
   state.folder = "/work/projects";
   state.loaded = false;

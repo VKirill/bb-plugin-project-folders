@@ -369,6 +369,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({
       path: z.string(),
       parent: z.string().nullable(),
+      roots: z.array(z.string()),
       directories: z.array(z.object({ name: z.string(), path: z.string() })),
     }),
   },
@@ -3462,11 +3463,12 @@ export default async function plugin(bb: BbPluginApi) {
         .call("folder_edit", { ...input, protectedPaths }, { hostId: host.id });
     },
     project_browse: async (input) => {
-      const h = await connectedHost(input.hostId);
+      await connectedHost(input.hostId);
       const d = await bb.sdk.hosts.directory(input);
       return {
         path: d.directory,
         parent: d.parent,
+        roots: d.roots,
         directories: d.entries
           .filter((e) => e.kind === "directory" && !e.name.startsWith("."))
           .map((e) => ({ name: e.name, path: e.path })),

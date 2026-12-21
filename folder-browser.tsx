@@ -8,10 +8,56 @@ import { DialogFooter } from "./components/ui/dialog";
 import { t } from "./i18n";
 import { errorText } from "./error-text";
 
+export type FolderListing = {
+  path: string;
+  parent: string | null;
+  directories: { name: string; path: string }[];
+  roots?: string[];
+};
+
+export function DrivePicker({
+  roots = [],
+  path,
+  disabled,
+  navigate,
+}: Pick<FolderListing, "roots" | "path"> & {
+  disabled: boolean;
+  navigate: (path: string) => void;
+}) {
+  const drives = roots.filter((root) => /^[a-z]:[\\/]$/i.test(root));
+  if (!drives.length) return null;
+  const letter = path.slice(0, 2).toUpperCase();
+  const current = drives.find(
+    (root) => root.slice(0, 2).toUpperCase() === letter,
+  );
+  return (
+    <select
+      className="pf-select"
+      dir="ltr"
+      aria-label={t("Диск")}
+      disabled={disabled}
+      value={current ?? ""}
+      onChange={(e) => navigate(e.target.value)}
+    >
+      {!current && (
+        <option value="" disabled>
+          {t("Диск")}
+        </option>
+      )}
+      {drives.map((root) => (
+        <option key={root} value={root}>
+          {root.slice(0, 2)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function FolderBrowser({
   hostId,
   path,
   parent,
+  roots,
   directories,
   loading,
   navigate,
@@ -20,11 +66,8 @@ export function FolderBrowser({
   onBack,
   onChoose,
   chooseDisabled = false,
-}: {
+}: FolderListing & {
   hostId: string;
-  path: string;
-  parent: string | null;
-  directories: { name: string; path: string }[];
   loading: boolean;
   navigate: (path: string) => void;
   refresh: () => void;
@@ -89,7 +132,10 @@ export function FolderBrowser({
   /** A name typed but not confirmed still means "this new folder". */
   const choose = async () => {
     const draft = creating ? name.trim() : "";
-    if (!draft) return onChoose(path.replace(/\/$/, "") || "/");
+    if (!draft) {
+      const isDriveRoot = /^[a-z]:\/$/i.test(path);
+      return onChoose(isDriveRoot ? path : path.replace(/\/$/, "") || "/");
+    }
     const existing = directories.find((d) => d.name === draft);
     if (existing) return onChoose(existing.path);
     const made = await create(draft);
@@ -98,6 +144,12 @@ export function FolderBrowser({
   return (
     <div className="pf-native-browser">
       <div className="pf-browser-toolbar">
+        <DrivePicker
+          roots={roots}
+          path={path}
+          disabled={disabled}
+          navigate={navigate}
+        />
         <Button
           type="button"
           variant="ghost"
