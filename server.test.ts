@@ -63,6 +63,10 @@ async function setAgents(
   await call("agents_config_save", config);
 }
 describe("project folder boundaries", () => {
+  it("preserves trailing spaces in the folder chosen for adoption", () => {
+    const input = { projectId: "p1", hostId: "h1", path: "/dest/Work " };
+    expect(rpcContract.copy_edit.input.parse(input)).toEqual(input);
+  });
   it("passes the selected host's drive roots through project_browse", async () => {
     const h = await setup();
     try {

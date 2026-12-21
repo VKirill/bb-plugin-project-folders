@@ -19,8 +19,9 @@ import {
   DropdownMenuItem,
 } from "./components/ui/dropdown-menu";
 import { t, direction } from "./i18n";
-import { DrivePicker, FolderBrowser, type FolderListing } from "./folder-browser";
-import { joinMachinePath, pathBasename } from "./src/modules/machine-groups/models/paths";
+import { FolderBrowser, type FolderListing } from "./folder-browser";
+import { joinMachinePath, pathBasename } from "./src/shared/paths";
+import { DrivePicker } from "./src/shared/ui/drive-picker";
 import { errorText } from "./error-text";
 export function MoveDialog({
   folder,
@@ -151,8 +152,11 @@ export function MoveDialog({
                 disabled={busy}
                 onClick={() => {
                   const name = pathBasename(folder!.path, folder!.name);
-                  setDestination(joinMachinePath(listing.path, name));
-                  setAdopt(listing.directories.some((d) => d.name === name));
+                  const match = listing.directories.find((d) => d.name === name);
+                  setDestination(
+                    match?.path ?? joinMachinePath(listing.path, name),
+                  );
+                  setAdopt(!!match);
                   setListing(null);
                 }}
               >

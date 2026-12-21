@@ -9,7 +9,7 @@ import { t } from "../../../../i18n";
 import { usePrefs } from "../../../../prefs-store";
 import type { Folder, rpcContract } from "../../../../server";
 import { machineGlyphClass, type MachineLook } from "../models/appearance";
-import { joinMachinePath, pathBasename } from "../models/paths";
+import { joinMachinePath, pathBasename } from "../../../shared/paths";
 import { groupRootsByMachine, type MachineInfo } from "../models/tree";
 
 export function MachineProjectsTab({

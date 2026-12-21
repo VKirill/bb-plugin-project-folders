@@ -411,7 +411,7 @@ export const rpcContract = defineRpcContract({
     input: z.object({
       projectId: z.string().min(1),
       hostId: z.string().min(1),
-      path: z.string().trim().min(1),
+      path: z.string().min(1),
     }),
     output: z.object({ ok: z.literal(true) }),
   },

@@ -82,6 +82,67 @@ it("keeps a drive root absolute and disables drive changes while loading", () =>
   expect(props.onChoose).toHaveBeenCalledWith("d:/");
 });
 
+it.each([
+  {
+    action: "adopts the exact sibling",
+    source: "/src/ Work",
+    parent: "/dest",
+    directories: [
+      { name: "Work", path: "/dest/Work" },
+      { name: " Work", path: "/dest/ Work" },
+    ],
+    expected: { path: "/dest/ Work" },
+  },
+  {
+    action: "adopts the full path returned by the host",
+    source: "C:\\src\\Work",
+    parent: "D:/dest",
+    directories: [{ name: "Work", path: "D:\\dest\\Work" }],
+    expected: { path: "D:\\dest\\Work" },
+  },
+  {
+    action: "keeps spaces and literal backslashes in a new POSIX destination",
+    source: "/src/ A\\B /",
+    parent: "/dest/",
+    directories: [],
+    expected: { destination: "/dest/ A\\B " },
+  },
+  {
+    action: "joins a Windows basename to the chosen drive root",
+    source: "D:\\src\\ Work",
+    parent: "D:\\",
+    directories: [],
+    expected: { destination: "D:\\ Work" },
+  },
+])("$action", async ({ source, parent, directories, expected }) => {
+  const { MoveDialog } = await import("./move-dialog");
+  call.mockResolvedValueOnce({ path: parent, parent: null, directories });
+  const view = render(
+    <MoveDialog
+      folder={
+        { projectId: "p", hostId: "h", path: source, name: "Project" } as never
+      }
+      onClose={vi.fn()}
+      onMoved={vi.fn()}
+    />,
+  );
+  const choose = () => view.getByRole("button", { name: "Choose folder" });
+  fireEvent.click(choose());
+  await view.findByText(parent);
+  fireEvent.click(choose());
+  const adopt = "path" in expected;
+  fireEvent.click(
+    view.getByRole("button", { name: adopt ? "Use this folder" : "Move" }),
+  );
+  await waitFor(() =>
+    expect(call).toHaveBeenLastCalledWith(adopt ? "copy_edit" : "project_move", {
+      projectId: "p",
+      hostId: "h",
+      ...expected,
+    }),
+  );
+});
+
 it("lets the section path dialog create folders on the picked device", async () => {
   const { SectionMoveDialog } = await import("./move-dialog");
   call.mockImplementation(async (method: string) =>

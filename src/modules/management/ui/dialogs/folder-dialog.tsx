@@ -21,7 +21,7 @@ import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
 import { clientUserError } from "../../../../../user-error-parse";
 import { FolderBrowser, type FolderListing } from "../../../../../folder-browser";
-import { folderPrefix, pathBasename } from "../../../machine-groups/models/paths";
+import { folderPrefix, isWindowsPath, pathBasename } from "../../../../shared/paths";
 import { direction, t } from "../../../../../i18n";
 import type { Archive } from "../../../../../archive";
 import type { Folder, rpcContract } from "../../../../../server";
@@ -191,7 +191,7 @@ export function FolderDialog({
   const pickedPath = (p: string) =>
     p.startsWith(prefix) && p.length > prefix.length ? p.slice(prefix.length) : p;
   const sectionPath =
-    picked && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(relative)
+    picked && (relative.startsWith("/") || isWindowsPath(relative))
       ? relative
       : prefix + (picked ? relative : name);
   const save = async (allowFresh = false) => {

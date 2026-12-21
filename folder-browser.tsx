@@ -6,6 +6,7 @@ import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { DialogFooter } from "./components/ui/dialog";
 import { t } from "./i18n";
+import { DrivePicker } from "./src/shared/ui/drive-picker";
 import { errorText } from "./error-text";
 
 export type FolderListing = {
@@ -14,44 +15,6 @@ export type FolderListing = {
   directories: { name: string; path: string }[];
   roots?: string[];
 };
-
-export function DrivePicker({
-  roots = [],
-  path,
-  disabled,
-  navigate,
-}: Pick<FolderListing, "roots" | "path"> & {
-  disabled: boolean;
-  navigate: (path: string) => void;
-}) {
-  const drives = roots.filter((root) => /^[a-z]:[\\/]$/i.test(root));
-  if (!drives.length) return null;
-  const letter = path.slice(0, 2).toUpperCase();
-  const current = drives.find(
-    (root) => root.slice(0, 2).toUpperCase() === letter,
-  );
-  return (
-    <select
-      className="pf-select"
-      dir="ltr"
-      aria-label={t("Диск")}
-      disabled={disabled}
-      value={current ?? ""}
-      onChange={(e) => navigate(e.target.value)}
-    >
-      {!current && (
-        <option value="" disabled>
-          {t("Диск")}
-        </option>
-      )}
-      {drives.map((root) => (
-        <option key={root} value={root}>
-          {root.slice(0, 2)}
-        </option>
-      ))}
-    </select>
-  );
-}
 
 export function FolderBrowser({
   hostId,

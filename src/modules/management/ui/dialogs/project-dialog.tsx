@@ -19,7 +19,7 @@ import { Icon } from "../../../../../components/ui/icon";
 import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
 import { FolderBrowser, type FolderListing } from "../../../../../folder-browser";
-import { folderPrefix, pathBasename } from "../../../machine-groups/models/paths";
+import { folderPrefix, pathBasename } from "../../../../shared/paths";
 import { direction, t } from "../../../../../i18n";
 import { usePrefs } from "../../../../../prefs-store";
 import type { rpcContract } from "../../../../../server";
