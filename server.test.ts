@@ -63,9 +63,23 @@ async function setAgents(
   await call("agents_config_save", config);
 }
 describe("project folder boundaries", () => {
-  it("preserves trailing spaces in the folder chosen for adoption", () => {
-    const input = { projectId: "p1", hostId: "h1", path: "/dest/Work " };
-    expect(rpcContract.copy_edit.input.parse(input)).toEqual(input);
+  it("rejects paths BB would trim before creating a project or a copy", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const input = { hostId: "h1", path: "/dest/Work " };
+      await expect(
+        call("project_create", { ...input, name: "Work" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      await expect(
+        call("copy_add", { ...input, projectId: "p1" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      expect(h.writes).toEqual([]);
+      expect(h.harness.inspection.sdk.callsTo("projects.create")).toEqual([]);
+      expect(h.harness.inspection.sdk.callsTo("projects.sources.add")).toEqual([]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
   });
   it("passes the selected host's drive roots through project_browse", async () => {
     const h = await setup();

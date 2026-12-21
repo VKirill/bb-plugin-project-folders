@@ -85,8 +85,8 @@ export function MachineProjectsTab({
     baseDir ? joinMachinePath(baseDir, pathBasename(r.path, r.name)) : "";
 
   const connect = async (r: Folder) => {
-    const targetPath = (paths[r.projectId] ?? suggestedPath(r)).trim();
-    if (!targetPath) return;
+    const targetPath = paths[r.projectId] ?? suggestedPath(r);
+    if (!targetPath.trim()) return;
     setBusyId(r.projectId);
     setError("");
     try {
