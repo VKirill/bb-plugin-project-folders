@@ -97,6 +97,7 @@ import {
   SidebarNotice,
   useThreadCommands,
 } from "./src/modules/sidebar-actions";
+import { guardSlot } from "./src/modules/client-errors/ui/slot-guard";
 import {
   createSelectionStore,
   useSelectionDismiss,
@@ -241,6 +242,26 @@ const LazyComposerSectionBanner = lazyComponent(() =>
   import("./section-environment").then((m) => ({
     default: m.ComposerSectionBanner,
   })),
+);
+
+// Composer surfaces catch their own crashes: the composer works without them,
+// and the crash goes to the plugin log instead of a "crashed" badge.
+const GuardedDropAnchor = guardSlot("composer:drop-anchor", ComposerDropAnchor);
+const GuardedProjectChip = guardSlot(
+  "composer:project-chip",
+  LazyComposerProjectChip,
+);
+const GuardedSectionAction = guardSlot(
+  "composer:section-picker",
+  LazySectionComposerAction,
+);
+const GuardedSectionBanner = guardSlot(
+  "composer:section-banner",
+  LazyComposerSectionBanner,
+);
+const GuardedSectionEnvironmentInputs = guardSlot(
+  "composer:section-environment-inputs",
+  LazySectionEnvironmentInputs,
 );
 
 function RowSortMenu() {
@@ -2618,12 +2639,12 @@ export default definePluginApp((app) => {
   // this beside "Project section".
   app.slots.experimental_environmentProviderInputs({
     environmentProviderId: SECTION_ENVIRONMENT_ID,
-    component: LazySectionEnvironmentInputs,
+    component: GuardedSectionEnvironmentInputs,
   });
   app.composer.customize({
     id: "place-drop-target",
     scopes: ["thread", "new-thread"],
-    banners: [{ id: "anchor", chrome: "bare", component: ComposerDropAnchor }],
+    banners: [{ id: "anchor", chrome: "bare", component: GuardedDropAnchor }],
   });
   // BB's own New thread screen names the project and stops there; this says
   // which section folder the chat will actually start in.
@@ -2638,13 +2659,13 @@ export default definePluginApp((app) => {
     banners: [
       // Renders nothing of its own: it puts the tree into BB's project chip,
       // where the choice of place belongs.
-      { id: "project-chip", chrome: "bare", component: LazyComposerProjectChip },
+      { id: "project-chip", chrome: "bare", component: GuardedProjectChip },
       {
         id: "section-picker",
         chrome: "bare",
-        component: LazySectionComposerAction,
+        component: GuardedSectionAction,
       },
-      { id: "section", chrome: "bare", component: LazyComposerSectionBanner },
+      { id: "section", chrome: "bare", component: GuardedSectionBanner },
     ],
   });
 });

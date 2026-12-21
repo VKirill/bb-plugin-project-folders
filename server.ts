@@ -175,6 +175,8 @@ import {
   type TreeListCache,
 } from "./src/modules/tree-data/server/list-cache";
 import { getI18nBundle, i18nRpc } from "./src/modules/i18n/server/bundle";
+import { clientErrorRpc } from "./src/modules/client-errors/contract";
+import { createClientErrorReporter } from "./src/modules/client-errors/server/report";
 export type { Folder };
 const targetSchema = z.object({
   projectId: z.string().min(1),
@@ -4808,6 +4810,11 @@ export default async function plugin(bb: BbPluginApi) {
     },
   };
   bb.rpc.register(rpcContract, handlers);
+  // Crashes in the plugin's browser surfaces, so they can be read from the log.
+  const reportClientError = createClientErrorReporter((m) => bb.log.error(m));
+  bb.rpc.register(clientErrorRpc, {
+    client_error_report: (input) => reportClientError(input),
+  });
   threadContextUsage.registerWatchers();
   // Read-only section tree for other plugins (Lane Pilot scopes its settings by section).
   bb.rpc.register(
