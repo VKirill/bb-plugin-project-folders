@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type {
   PluginAppBuilder,
@@ -8,6 +8,10 @@ import type {
   PluginThreadActionRegistration,
 } from "@get-bb/plugin-sdk/app";
 import { registerSidebarThreadActions } from "./register-thread-actions";
+import {
+  THREAD_FLAG_ICON,
+  THREAD_FLAG_WRITE_LIMIT,
+} from "../../chat-list";
 import {
   clearSidebarNotice,
   useSidebarNotice,
