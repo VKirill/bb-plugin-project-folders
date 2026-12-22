@@ -45,7 +45,7 @@ Both styles use theme tokens for Pokecut and Default, and labels fall back to th
 
 ## Search, status filters and bulk folding
 
-Search reveals matching projects, project groups, sections, and chat titles in Tree, Machines, and Chats, including matches beyond the usual sidebar limits. Unread and Working show the whole branch around a match. Enable both to see branches matching either status without duplicates. Clear search with Escape or the clear button.
+Search reveals matching projects, project groups, sections, and chat titles in Tree, Machines, and Chats, including matches beyond the usual sidebar limits. Unread, Working, and Pinned show the whole branch around a match. Enable them together to see branches matching any selected status without duplicates. Clear search with Escape or the clear button.
 
 Open the context menu on **New project** or the right-click or ellipsis menu on a project, then choose **New project group**. The form creates an empty group without assigning any projects. A normal click on **New project** still opens the project form.
 
