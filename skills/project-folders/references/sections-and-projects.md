@@ -2,7 +2,7 @@
 
 ## Projects
 
-On a Windows device, use the **Drive** selector in the folder picker to open another drive. The list comes from the selected device. Moving an existing project with its files still requires a destination on the same volume.
+On a Windows device, use the **Drive** selector in the folder picker to open another drive. The list comes from the selected device. Physical relocation of an existing project with its files is currently unavailable on Windows; on macOS and Linux it requires a destination on the same volume.
 
 BB trims whitespace at the ends of project paths. The plugin rejects these paths before creating, adopting or moving a project folder. A space inside the path, as in `/dest/ Work`, is preserved.
 
