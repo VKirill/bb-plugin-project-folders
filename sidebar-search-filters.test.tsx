@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { installTestMatchMedia } from "./test-match-media";
 import { defaultPrefs } from "./preferences";
+import { usePinnedFilter } from "./src/modules/sidebar-view";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -493,5 +494,35 @@ describe("sidebar search and smart filter chips", () => {
     fireEvent.click(view.getByRole("button", { name: /Tree/ }));
     await view.findByRole("button", { name: /Tree/, pressed: true });
     view.lifecycle.unmount();
+  });
+
+  it("does not re-enable the pinned filter when a later pin appears", () => {
+    function Harness({ threads }: { threads: PluginSidebarThread[] }) {
+      const filter = usePinnedFilter(threads);
+      return (
+        <button
+          type="button"
+          aria-pressed={filter.pinnedSelected}
+          onClick={filter.togglePinnedFilter}
+        >
+          Pinned {filter.pinnedTotal}
+        </button>
+      );
+    }
+
+    const pinnedThread = chat("pinned-reset", "p1", "e1", { isPinned: true });
+    const unpinnedThread = { ...pinnedThread, isPinned: false } as PluginSidebarThread;
+    const view = render(<Harness threads={[pinnedThread]} />);
+    const chip = view.getByRole("button", { name: /Pinned/ });
+
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+
+    view.rerender(<Harness threads={[unpinnedThread]} />);
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+
+    view.rerender(<Harness threads={[pinnedThread]} />);
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    view.unmount();
   });
 });
