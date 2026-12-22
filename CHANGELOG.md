@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+- Filter the sidebar by pinned chats, alone or combined with **Unread**, **Working**, and search, without duplicating matching branches. Thanks to @VKirill for [#45](https://github.com/VKirill/bb-plugin-project-folders/pull/45) and to @alexstroganovru for the original contribution in [#42](https://github.com/VKirill/bb-plugin-project-folders/pull/42).
+- Refresh locked dependency patches to resolve the npm audit advisories reported during release hygiene.
+- Keep BB's local `.bb` scratch data out of the Vitest scan so `npm test` runs only repository tests.
+
 ## 0.21.0
 
 - Flag one chat or several for later review. Flagged rows stand out in the sidebar without changing read, pin, or sort state. Flags persist and are included in full backups. Thanks to @tikhomirov for [#41](https://github.com/VKirill/bb-plugin-project-folders/pull/41).
