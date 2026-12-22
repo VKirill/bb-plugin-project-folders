@@ -4,13 +4,14 @@ Group BB projects, map sections to real folders, and inherit rules, models, perm
 
 ## Sidebar tree, view switcher & attention tray
 
-- **Project groups & folders:** Create top-level groups from the sidebar without moving projects. Nest real folders to any depth or group sections across paths and machines without moving files.
-- **View switcher (`Tree`, `Machines`, `Chats`):** Keep the classic tree by default, or enable the sidebar switcher for device-grouped and flat active-chat views.
+- **Project groups & folders:** Create sidebar groups without moving projects. Nest folders or group sections across paths and devices.
+- **View switcher:** Keep the classic `Tree` or enable `Machines` and a flat `Chats` view.
 - **Find chats and fold branches:** Search project, group, section, and chat names as you type. Use **Unread** and **Working** on their own or together to find whole chat branches without duplicates. Collapse or restore the sidebar in one click.
 - **Zero clutter at scale:** Idle sections auto-collapse, inactive sections fold behind **Show sections (N)** while keeping open, unread, pinned, waiting, and active threads visible, and large lists window cleanly.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's footer opens a dropdown of failed, waiting, and unread finished chats with project/section paths and **Mark all as read**.
 - **Multi-select & drag-and-drop:** Select chats (`Shift + click` / `Shift + Cmd/Ctrl + click`), drag 1 or N chats into sections or out to splits/composer, and use BB's native menu with **Bulk Reply**, **Copy `@thread:ID`**, and **Insert into current chat**.
-- **Native BB indicators:** Supports PR/branch metadata, context rings, draft dots, command pills, and split mini-maps across all three row styles.
+- **Chat flags:** Mark one or more chats for later review. The sidebar highlights them, and full backups keep the flags.
+- **Native BB indicators:** PR/branch metadata, context rings, draft dots, command pills, and split mini-maps on all row styles.
 
 ## Per-section AGENTS.md rules & defaults
 

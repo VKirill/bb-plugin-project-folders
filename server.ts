@@ -67,7 +67,10 @@ import { makeArchives, archiveSchema } from "./archive";
 import { makeSessionPolicies } from "./session-policy-server";
 import {
   createThreadContextUsageModule,
+  createThreadFlagsModule,
   threadContextUsageRpc,
+  threadFlagsRpc,
+  threadFlagsTag,
 } from "./src/modules/chat-list/server";
 import { createFolderNotificationsSync } from "./src/modules/notifications";
 import { projectGroupsRpc } from "./src/modules/project-groups/contract";
@@ -175,6 +178,8 @@ import {
   type TreeListCache,
 } from "./src/modules/tree-data/server/list-cache";
 import { getI18nBundle, i18nRpc } from "./src/modules/i18n/server/bundle";
+import { clientErrorRpc } from "./src/modules/client-errors/contract";
+import { createClientErrorReporter } from "./src/modules/client-errors/server/report";
 export type { Folder };
 const targetSchema = z.object({
   projectId: z.string().min(1),
@@ -286,6 +291,7 @@ export const rpcContract = defineRpcContract({
     }),
   },
   ...threadContextUsageRpc,
+  ...threadFlagsRpc,
   project_move: {
     input: z.object({
       projectId: z.string(),
@@ -961,6 +967,7 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE managed_thread_notifications (threadId TEXT PRIMARY KEY, level TEXT NOT NULL)`,
     `CREATE TABLE project_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0)`,
     `CREATE TABLE project_group_members (projectId TEXT PRIMARY KEY, groupId TEXT NOT NULL)`,
+    `CREATE TABLE thread_flags (threadId TEXT PRIMARY KEY, flaggedAt INTEGER NOT NULL)`,
   ]);
   const projectGroupsRepo = createProjectGroupsRepo(db);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
@@ -1969,6 +1976,10 @@ export default async function plugin(bb: BbPluginApi) {
     bb.realtime.publish("prefs", {});
     invalidate(["prefs"]);
   };
+  const flagsChanged = () => {
+    bb.realtime.publish("thread-flags", {});
+    invalidate([threadFlagsTag]);
+  };
   /** The connected device, or a message naming it (its id when the list lacks it). */
   const connectedHost = async (hostId: string) => {
     const hosts = await bb.sdk.hosts.list();
@@ -2814,6 +2825,7 @@ export default async function plugin(bb: BbPluginApi) {
     place: executionPlace,
   });
   const threadContextUsage = createThreadContextUsageModule(bb);
+  const threadFlags = createThreadFlagsModule(db, flagsChanged);
   const isVitest = Boolean(process.env.VITEST);
   const listCache = createTreeListCache({
     remoteTtlMs: isVitest ? 0 : 15_000,
@@ -3128,6 +3140,7 @@ export default async function plugin(bb: BbPluginApi) {
       };
     },
     ...threadContextUsage.handlers,
+    ...threadFlags.handlers,
     project_move: (input) => {
       if (threadMoves.any())
         throw userError("srv_finish_chat_moves");
@@ -4712,6 +4725,7 @@ export default async function plugin(bb: BbPluginApi) {
         : defaultGitignoreConfig;
       changed();
       prefsChanged();
+      flagsChanged();
       void folderNotifications.syncAllConfigured().catch(() => {});
       return Object.keys(parsed.settings).length > 0
         ? { ...counts, settingsNotRestored: true }
@@ -4808,6 +4822,11 @@ export default async function plugin(bb: BbPluginApi) {
     },
   };
   bb.rpc.register(rpcContract, handlers);
+  // Crashes in the plugin's browser surfaces, so they can be read from the log.
+  const reportClientError = createClientErrorReporter((m) => bb.log.error(m));
+  bb.rpc.register(clientErrorRpc, {
+    client_error_report: (input) => reportClientError(input),
+  });
   threadContextUsage.registerWatchers();
   // Read-only section tree for other plugins (Lane Pilot scopes its settings by section).
   bb.rpc.register(
@@ -5050,6 +5069,7 @@ export default async function plugin(bb: BbPluginApi) {
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
+    threadFlags.removeForThread(thread.id);
   });
   bb.events.on("experimental_environment.removed", () => {
     listCache.markRemoteDirty();

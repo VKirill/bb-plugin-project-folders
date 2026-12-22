@@ -719,5 +719,8 @@
   "Непрочитанные": "Non lus",
   "В работе": "En cours",
   "Закреплённые": "Épinglées",
-  "Ничего не нашлось": "Aucun résultat"
+  "Ничего не нашлось": "Aucun résultat",
+  "Флажок: вернуться к этому": "Marqué pour y revenir",
+  "Поставить флажок": "Marquer",
+  "Снять флажок": "Retirer la marque"
 }

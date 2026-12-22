@@ -9,6 +9,7 @@ import {
   type PluginSidebarThread,
   type PluginThreadActionTarget,
 } from "@get-bb/plugin-sdk/app";
+import type { rpcContract } from "../../../../server";
 import { t, useLanguage } from "../../../../i18n";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import { showPluginError } from "../../../shared/ui/notify";
@@ -25,6 +26,7 @@ interface InsertActionData {
   activeComposer: PluginComposerApi | null;
   lang: string;
 }
+
 
 function pickTargetComposer(
   contextComposer: PluginComposerApi | null | undefined,
@@ -79,6 +81,7 @@ function insertPlainFallback(
     composer.insert(text, { at: "end" });
   }
 }
+
 
 function insertThreadRefs(
   targets: readonly PluginThreadActionTarget[],

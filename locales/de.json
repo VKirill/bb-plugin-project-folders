@@ -719,5 +719,8 @@
   "Непрочитанные": "Ungelesen",
   "В работе": "Aktiv",
   "Закреплённые": "Angeheftet",
-  "Ничего не нашлось": "Nichts gefunden"
+  "Ничего не нашлось": "Nichts gefunden",
+  "Флажок: вернуться к этому": "Markiert zum Zurückkehren",
+  "Поставить флажок": "Markieren",
+  "Снять флажок": "Markierung entfernen"
 }

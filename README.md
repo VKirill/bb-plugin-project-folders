@@ -99,6 +99,7 @@ Then:
 
 - **Multi-select & pointer drag-and-drop:** Select ranges with `Shift + click` or toggle individual chats with `Shift + Cmd/Ctrl + click` while keeping `Cmd/Ctrl + click` for splits. Drag 1 or N selected chats onto any section or project root inside the sidebar, or drag outside the sidebar to open a split or insert `@thread:` mentions into the composer.
 - **Native BB context menu + quick actions:** Right-click any chat or selection to open BB's native thread menu (including bulk actions and **Bulk Reply** on BB 0.52) enriched with **Copy `@thread:ID`**, **Insert into current chat**, and **Move to section…**.
+- **Flag chats for later review:** Choose **Flag** or **Unflag** from the chat menu for one chat or a selection. The sidebar highlights flagged rows without changing read, pin, or sort state. Full backups include flags.
 - **Hierarchical notifications:** Set **Same as default / parent**, **All activity**, **Only when input is needed**, or **Muted** on any project, section, or group. Rules cascade to existing, new, and moved chats through BB's built-in `push-notifications` plugin while preserving lower-level overrides and per-chat choices, showing a subtle muted-bell icon beside silenced branches.
 - **One-turn chat folder moves:** Moving a chat to another section on the same device moves both its tree placement and its `.bb/chats/<id>` history folder.
 
