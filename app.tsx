@@ -173,6 +173,7 @@ import {
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  usePinnedFilter,
   useSidebarCollapse,
   viewPatchForMode,
   type SidebarViewMode,
@@ -1114,7 +1115,9 @@ function Tree(props: PluginThreadListProps) {
   });
   const unreadTotal = viewListed.filter(isUnreadChat).length;
   const busyTotal = viewListed.filter(isWorkingChat).length;
-  // Turns itself off once everything is read/idle, so a new event never re-enables it.
+  const { pinnedTotal, pinnedSelected, togglePinnedFilter, resetPinnedFilter } =
+    usePinnedFilter(viewListed);
+  // Clear empty filters so later changes do not re-enable them.
   useEffect(() => {
     if (unreadFilter && !unreadTotal) setUnreadFilter(false);
     if (busyFilter && !busyTotal) setBusyFilter(false);
@@ -1123,7 +1126,7 @@ function Tree(props: PluginThreadListProps) {
   const workingSelected = busyFilter && busyTotal > 0;
   const needle = searchQuery.trim().toLowerCase();
   const searching = needle.length > 0;
-  const statusFilter = unreadSelected || workingSelected;
+  const statusFilter = unreadSelected || workingSelected || pinnedSelected;
   const filtering = statusFilter || searching;
   const chatsView = activeViewMode === "chats";
   const machinesView = activeViewMode === "machines";
@@ -1168,6 +1171,7 @@ function Tree(props: PluginThreadListProps) {
     viewListed,
     unreadSelected,
     workingSelected,
+    pinnedSelected,
     searching,
     activeThreadId: props.activeThreadId,
     sameTreeGroup,
@@ -1836,6 +1840,7 @@ function Tree(props: PluginThreadListProps) {
     setSearchQuery("");
     setUnreadFilter(false);
     setBusyFilter(false);
+    resetPinnedFilter();
   };
   const searchBox = (
     <SidebarSearchInput
@@ -1902,10 +1907,13 @@ function Tree(props: PluginThreadListProps) {
       <SidebarStatusChips
         unreadTotal={unreadTotal}
         busyTotal={busyTotal}
+        pinnedTotal={pinnedTotal}
         unreadSelected={unreadSelected}
         workingSelected={workingSelected}
+        pinnedSelected={pinnedSelected}
         onToggleUnread={() => setUnreadFilter((selected) => !selected)}
         onToggleBusy={() => setBusyFilter((selected) => !selected)}
+        onTogglePinned={togglePinnedFilter}
       />
       <SidebarNotice />
       {error && (

@@ -897,6 +897,7 @@ export const english = {
   "Фильтры чатов": "Chat filters",
   "Непрочитанные": "Unread",
   "В работе": "Working",
+  "Закреплённые": "Pinned",
   "Ничего не нашлось": "Nothing found",
   "Флажок: вернуться к этому": "Flagged to come back to",
   "Поставить флажок": "Flag",
