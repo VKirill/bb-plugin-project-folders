@@ -1,3 +1,4 @@
+import { inheritedStyles, ancestors } from "./src/modules/project-groups/models/hierarchy";
 import { listAll } from "./list-all";
 import { createBbSectionSync } from "./src/modules/bb-sections";
 import { repoProviderSchema } from "./src/modules/repo-hosting";
@@ -2461,12 +2462,14 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return bindings;
   }
+  const notificationStyles = () => inheritedStyles(projectGroupsRepo.listGroups(),readStoredItemStyles());
   const folderNotifications = createFolderNotificationsSync({
     db,
     sdk: bb.sdk,
     log: bb.log,
     folders,
-    readItemStyles: readStoredItemStyles,
+    readItemStyles: notificationStyles,
+    groupIncludes: (groupId, childId) => ancestors(projectGroupsRepo.listGroups(),childId).some(g=>g.id===groupId),
     projectGroupMembers: () => projectGroupsRepo.listMembers(),
     resolvePlaces: readThreadPlaces,
     resolveBindings: resolveEnvironmentBindings,
@@ -4623,19 +4626,22 @@ export default async function plugin(bb: BbPluginApi) {
       });
       return { ok: true as const, ...result };
     },
-    project_group_create: ({ name }) => {
-      const created = projectGroupsRepo.createGroup(name);
+    project_group_create: ({ name,parentId }) => {
+      const created = projectGroupsRepo.createGroup(name,parentId);
       changed();
       return created;
     },
-    project_group_rename: ({ groupId, name }) => {
-      projectGroupsRepo.renameGroup(groupId, name);
+    project_group_rename: async ({ groupId, name,parentId }) => {
+      const key=projectGroupKey(groupId);
+      const before=notificationStyles()[key]?.notifications;
+      projectGroupsRepo.renameGroup(groupId, name,parentId);
+      if(before!==notificationStyles()[key]?.notifications) await folderNotifications.syncProjectGroup(groupId).catch(()=>{});
       changed();
       return { ok: true as const };
     },
     project_group_delete: async ({ groupId }) => {
       const hadNotificationRule =
-        readStoredItemStyles()[projectGroupKey(groupId)]?.notifications !==
+        notificationStyles()[projectGroupKey(groupId)]?.notifications !==
         undefined;
       const affectedProjects = projectGroupsRepo.deleteGroup(groupId);
       prefsChanged();
@@ -4651,7 +4657,7 @@ export default async function plugin(bb: BbPluginApi) {
       const prevGroupId = projectGroupsRepo.assignProject(projectId, groupId);
       changed();
       if (prevGroupId !== groupId) {
-        const stored = readStoredItemStyles();
+        const stored = notificationStyles();
         const prevRule = prevGroupId
           ? stored[projectGroupKey(prevGroupId)]?.notifications
           : undefined;
@@ -5421,7 +5427,7 @@ export default async function plugin(bb: BbPluginApi) {
             }),
           );
         } else if (args[0] === "project-group-rename") {
-          value = handlers.project_group_rename(
+          value = await handlers.project_group_rename(
             z
               .object({
                 groupId: z.string().min(1),

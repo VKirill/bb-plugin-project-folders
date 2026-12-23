@@ -1,3 +1,4 @@
+import { ancestors } from "../../project-groups/models/hierarchy";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import {
   collectSubtreeFolderIds,
@@ -800,10 +801,12 @@ export function computeSidebarBulkState(params: {
     for (const p of otherProjects) closedById.set(p.id, isProjectClosed(p.id));
   }
 
+  const groups = partitionedGroups?.grouped.map(b=>b.group) ?? [];
+  const closedAncestor = (id:string) => ancestors(groups,id).find(g=>closedById.get(`pg:${g.id}`));
   const groupKeyForProject = (projectId: string): string | null => {
     if (machinesView) return null;
     const gId = projectGroupMembers[projectId];
-    return gId ? `pg:${gId}` : null;
+    return gId ? `pg:${closedAncestor(gId)?.id ?? gId}` : null;
   };
 
   const isFolderChainOpen = (f: Folder, hostScope?: string): boolean => {
@@ -953,7 +956,7 @@ export function computeSidebarBulkState(params: {
                   )
                   .map(({ group }) => {
                     const id = `pg:${group.id}`;
-                    return { id, closed: !!closedById.get(id), rendered: true };
+                    return { id, closed: !!closedById.get(id), rendered: !group.parentId || !closedAncestor(group.parentId) };
                   }),
                 ...visibleRoots.map((f) => {
                   const gKey = groupKeyForProject(f.projectId);

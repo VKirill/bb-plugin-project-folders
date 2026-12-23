@@ -1,3 +1,4 @@
+import { nestedGroups, inheritedStyles } from "../../project-groups/models/hierarchy";
 import {
   Fragment,
   useCallback,
@@ -275,6 +276,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     saveFolderNotifications,
     saveProjectGroupNotifications,
   } = usePrefs();
+  const effectiveStyles=inheritedStyles(data.projectGroups,itemStyles);
   const [projectGroupForm, setProjectGroupForm] =
     useState<ProjectGroupFormTarget | null>(null);
   const [assigningProject, setAssigningProject] = useState<{
@@ -358,7 +360,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       .sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id))
       .map((g) => g.id);
     const idx = ordered.indexOf(groupId);
-    const target = idx + dir;
+    const parent=data.projectGroups.find(g=>g.id===groupId)?.parentId;
+    const siblings = ordered.filter(id=>data.projectGroups.find(g=>g.id===id)?.parentId===parent);
+    const target = ordered.indexOf(siblings[siblings.indexOf(groupId)+dir]!);
     if (idx < 0 || target < 0 || target >= ordered.length) return;
     [ordered[idx], ordered[target]] = [ordered[target]!, ordered[idx]!];
     setReorderError("");
@@ -811,7 +815,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                 resolved={resolveFolderNotification(
                   { projectId: f.projectId, folderId: root ? null : f.id },
                   data.folders,
-                  itemStyles,
+                  effectiveStyles,
                   data.projectGroupMembers,
                 )}
               />
@@ -904,7 +908,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                   resolved={resolveFolderNotification(
                     { projectId: f.projectId, folderId: root ? null : f.id },
                     data.folders,
-                    itemStyles,
+                    effectiveStyles,
                     data.projectGroupMembers,
                   )}
                   busy={
@@ -2275,9 +2279,8 @@ export function Panel({ subPath }: PluginNavPanelProps) {
               data.projectGroups,
               data.projectGroupMembers,
             );
-            return (
-              <>
-                {grouped.map(({ group, roots: groupRoots }, index) => {
+            const treeGroups=nestedGroups(grouped);
+            const renderGroup=({group,roots:groupRoots,nested}:typeof treeGroups[number],index:number,siblings:typeof treeGroups):React.ReactNode=>{
                   const groupKey = `pg:${group.id}`;
                   const closed = !!sideClosed[groupKey];
                   const hidden = isProjectGroupHidden(group.id, itemStyles);
@@ -2285,7 +2288,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                     ? {
                         resolved: resolveProjectGroupNotification(
                           group.id,
-                          itemStyles,
+                          itemStyles,effectiveStyles,
                         ),
                         busy: busyNotificationKey === projectGroupKey(group.id),
                         onSelect: (level: FolderNotificationChoice) =>
@@ -2315,7 +2318,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                           }))
                         }
                         onCreateGroup={() =>
-                          setProjectGroupForm({ mode: "create" })
+                          setProjectGroupForm({ mode: "create",parentId:group.id })
                         }
                         onRename={() =>
                           setProjectGroupForm({ mode: "rename", group })
@@ -2332,7 +2335,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                         onMoveUp={() => void moveProjectGroup(group.id, -1)}
                         onMoveDown={() => void moveProjectGroup(group.id, 1)}
                         canMoveUp={index > 0}
-                        canMoveDown={index < grouped.length - 1}
+                        canMoveDown={index < siblings.length - 1}
                         onDelete={() => void deletePanelProjectGroup(group)}
                         onDragOver={(event) => {
                           if (!dragInfo || dragInfo.scope !== "projects")
@@ -2358,14 +2361,17 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                             void assignProjectToGroup(projectId, group.id);
                         }}
                       />
-                      {!closed && groupRoots.length > 0 && (
+                      {!closed && (nested.length > 0 || groupRoots.length > 0) && (
                         <div className="pf-side-children">
+                          {nested.map(renderGroup)}
                           {groupRoots.map((r) => sideNode(r, true))}
                         </div>
                       )}
                     </div>
                   );
-                })}
+            };
+            return (<>
+                {treeGroups.map(renderGroup)}
                 {ungrouped.map((r) => sideNode(r, true))}
               </>
             );
@@ -2471,7 +2477,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
         onChanged={refresh}
       />
       <ProjectGroupFormDialog
-        target={projectGroupForm}
+        target={projectGroupForm} groups={data.projectGroups}
         onClose={() => setProjectGroupForm(null)}
         onSaved={refresh}
       />

@@ -39,6 +39,7 @@ export type ThreadNotificationDecision =
 export function resolveProjectGroupNotification(
   groupId: string,
   items: ItemStyles,
+  inherited: ItemStyles = items,
 ): ResolvedFolderNotification {
   const ownLevel = items[projectGroupKey(groupId)]?.notifications;
   if (ownLevel !== undefined) {
@@ -49,6 +50,8 @@ export function resolveProjectGroupNotification(
       source: "self",
     };
   }
+  const level = inherited[projectGroupKey(groupId)]?.notifications;
+  if(level!==undefined)return {own:"inherit", inheritedFrom:level,effective:level,source:"ancestor"};
   return {
     own: "inherit",
     inheritedFrom: null,

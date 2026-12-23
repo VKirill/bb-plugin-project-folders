@@ -99,6 +99,7 @@ describe("full backup export and import", () => {
       const projectGroup = (await call("project_group_create", {
         name: "Work",
       })) as { id: string };
+      await call("project_group_create", {name:"Child",parentId:projectGroup.id});
       await call("project_group_assign", {
         projectId: "p1",
         groupId: projectGroup.id,

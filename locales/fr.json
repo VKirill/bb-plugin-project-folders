@@ -1,4 +1,6 @@
 {
+  "Родительская группа": "Groupe parent",
+  "Группы объединяют проекты и другие группы без создания папок на диске.": "Les groupes peuvent contenir des projets et d’autres groupes sans créer de dossiers sur le disque.",
   "Начальная папка для новых проектов.": "Dossier de départ pour les nouveaux projets.",
   "Новые проекты": "Nouveaux projets",
   "Начальная папка нового проекта": "Dossier de départ du nouveau projet",

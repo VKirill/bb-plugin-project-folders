@@ -53,6 +53,7 @@ export interface FolderNotificationsSyncDeps {
   readonly log: BbPluginApi["log"];
   readonly folders: () => readonly FolderNodeRef[];
   readonly readItemStyles: () => ItemStyles;
+  readonly groupIncludes?: (groupId:string,childId:string)=>boolean;
   readonly projectGroupMembers?: () => Readonly<Record<string, string>>;
   readonly resolvePlaces: () => Readonly<Record<string, string>>;
   readonly resolveBindings: () => Promise<Readonly<Record<string, string>>>;
@@ -107,6 +108,7 @@ export function createFolderNotificationsSync(
     log,
     folders,
     readItemStyles,
+    groupIncludes = (a,b)=>a===b,
     projectGroupMembers,
     resolvePlaces,
     resolveBindings,
@@ -428,7 +430,7 @@ export function createFolderNotificationsSync(
 
     for (const groupId of projectGroupIds) {
       for (const [projectId, memberGroupId] of Object.entries(members)) {
-        if (memberGroupId === groupId && items[projectKey(projectId)]?.notifications === undefined) {
+        if (groupIncludes(groupId,memberGroupId) && items[projectKey(projectId)]?.notifications === undefined) {
           projects.add(projectId);
         }
       }
@@ -458,7 +460,7 @@ export function createFolderNotificationsSync(
     const projectIds =
       explicitProjectIds ??
       Object.entries(members)
-        .filter(([, memberGroupId]) => memberGroupId === groupId)
+        .filter(([, memberGroupId]) => groupIncludes(groupId,memberGroupId))
         .map(([projectId]) => projectId);
     let available = typeof sdk.plugins?.callRpc === "function";
     let applied = 0;
