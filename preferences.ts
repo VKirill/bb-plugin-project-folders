@@ -141,6 +141,7 @@ export const prefsSchema = z.object({
      * running an older version can save; its saved 8 is upgraded again.
      */
     treeGeometry: z.number().int().min(1).optional(),
+    nativeDraftSettings: z.boolean().optional(),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
     /** Group sidebar projects under collapsible device (machine) headers. */
