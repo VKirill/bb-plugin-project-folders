@@ -141,3 +141,21 @@ it("does not emit pull or close events from an archived chat", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(rpcCalls).toEqual([]);
 });
+
+it("pulls again when a closed panel is reopened", async () => {
+  const view = render(<SharedFiles {...props()} />);
+  await waitFor(() => {
+    expect(
+      rpcCalls.filter((call) => call.method === "project_file_tabs_pull"),
+    ).toHaveLength(1);
+  });
+  panelState.open = false;
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.open = true;
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => {
+    expect(
+      rpcCalls.filter((call) => call.method === "project_file_tabs_pull"),
+    ).toHaveLength(2);
+  });
+});

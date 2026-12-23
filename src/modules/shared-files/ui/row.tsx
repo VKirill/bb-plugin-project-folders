@@ -94,7 +94,12 @@ function Panel({ project, id }: { project: string; id: string }) {
 
   useEffect(() => {
     const state = stateRef.current;
-    if (!state || !open || !active || state.pullRequested) return;
+    if (!state) return;
+    if (!open) {
+      state.pullRequested = false;
+      return;
+    }
+    if (!active || state.pullRequested) return;
     state.pullRequested = true;
     enqueue(state, () =>
       rpc.call("project_file_tabs_pull", { projectId: project, threadId: id }),
