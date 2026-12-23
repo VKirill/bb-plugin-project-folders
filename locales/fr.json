@@ -19,6 +19,8 @@
   "Назад": "Retour",
   "Выбрать папку": "Choisir un dossier",
   "В архиве найден раздел с таким названием": "Une section archivée porte ce nom",
+  "Общие файловые вкладки проекта": "Onglets de fichiers partagés entre les chats",
+  "В боковой панели видны файлы, открытые в других чатах этого проекта. Если закрыть вкладку в одном чате, она закроется во всех чатах проекта, кроме архивных.": "Le panneau latéral affiche les fichiers ouverts dans les autres chats du projet. Fermer un onglet le ferme dans tous les chats du projet, sauf ceux qui sont archivés.",
   "Восстановить с историей": "Restaurer avec l’historique",
   "Восстановление вернёт прежнюю папку, правила, вложенные разделы и чаты на исходное место.": "Le dossier d’origine, les règles, les sous-sections et les discussions seront restaurés à leur emplacement d’origine.",
   "Название раздела": "Nom de la section",

@@ -19,6 +19,8 @@
   "Назад": "Voltar",
   "Выбрать папку": "Escolher pasta",
   "В архиве найден раздел с таким названием": "Há uma seção arquivada com este nome",
+  "Общие файловые вкладки проекта": "Abas de arquivos compartilhadas entre chats",
+  "В боковой панели видны файлы, открытые в других чатах этого проекта. Если закрыть вкладку в одном чате, она закроется во всех чатах проекта, кроме архивных.": "O painel lateral mostra os arquivos abertos em outros chats deste projeto. Ao fechar uma aba, ela é fechada em todos os chats do projeto, exceto nos arquivados.",
   "Восстановить с историей": "Restaurar com histórico",
   "Восстановление вернёт прежнюю папку, правила, вложенные разделы и чаты на исходное место.": "A pasta original, as regras, as subseções e as conversas serão restauradas no local original.",
   "Название раздела": "Nome da seção",

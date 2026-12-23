@@ -6,6 +6,7 @@ import {
   useFolderLook,
 } from "./src/modules/machine-appearance/ui/glyph";
 import { usePrefs } from "./prefs-store";
+import { SharedFiles } from "./src/modules/shared-files/row";
 import {
   folderKey,
   projectGroupKey,
@@ -2610,6 +2611,7 @@ export default definePluginApp((app) => {
     id: "section-label",
     component: ThreadSectionLabel,
   });
+  app.slots.experimental_threadHeaderRow({ id: "shared-files", component: SharedFiles });
   app.slots.experimental_threadList({
     id: "tree",
     title: t("Проекты и разделы"),

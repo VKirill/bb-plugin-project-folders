@@ -20,6 +20,8 @@ export const english = {
   "Адрес или SSH-псевдоним": "Host or SSH alias",
   "Веб-адрес": "Web address",
   "Тип сервиса": "Service type",
+  "Общие файловые вкладки проекта": "Shared file tabs across chats",
+  "В боковой панели видны файлы, открытые в других чатах этого проекта. Если закрыть вкладку в одном чате, она закроется во всех чатах проекта, кроме архивных.": "The side panel shows files open in other chats in this project. Closing a tab closes it in every non-archived chat in the project.",
   "Добавить хостинг": "Add hosting service",
   "Удалить хостинг": "Remove hosting service",
   "Сохранить хостинги": "Save hosting services",
