@@ -6,7 +6,7 @@ import {
   useFolderLook,
 } from "./src/modules/machine-appearance/ui/glyph";
 import { usePrefs } from "./prefs-store";
-import { SharedFiles } from "./src/modules/shared-files/row";
+import { SharedFiles } from "./src/modules/shared-files";
 import {
   folderKey,
   projectGroupKey,
