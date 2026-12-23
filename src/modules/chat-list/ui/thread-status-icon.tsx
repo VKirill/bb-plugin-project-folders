@@ -14,7 +14,7 @@ import {
   type ThreadStatus,
 } from "../models/status-icon";
 
-function ThreadStatusGlyph({ status }: { status: ThreadStatus }) {
+export function ThreadStatusGlyph({ status }: { status: ThreadStatus }) {
   if (status === "inactive") return null;
   if (status === "unread") {
     return <span className="pf-status-unread-square" aria-hidden="true" />;

@@ -1093,3 +1093,41 @@ it("displays bb harness chats (projectId: null) inside their bound section in bo
     view.lifecycle.unmount();
   }
 });
+
+it.each([false, true])("rolls up distinct chat icons through closed ancestors (compact %s)", async (compact) => {
+  setCompactViewport(compact);
+  const threads: PluginSidebarThread[] = [
+    { ...thread, isUnread: true },
+    { ...thread, id: "t2", isUnread: true },
+    { ...thread, id: "t3", indicator: "runtime" },
+    { ...thread, id: "t4", hasPendingInteraction: true },
+    { ...thread, id: "t5", indicator: "unread-error", isArchived: true },
+  ];
+  const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
+    sidebarThreads: { threads, projects: [] },
+    rpc: {
+      list: () => ({
+        folders: [folder, { ...folder, id: "f2", parentId: folder.id, name: "Leaf" }],
+        roots: [root],
+        bindings: { e1: "f2" },
+        errors: [],
+        projectGroups: [
+          { id: "g1", name: "Outer", sort: 0 },
+        ],
+        projectGroupMembers: { p1: "g1" },
+      }),
+    },
+  });
+  const icons = (button: Element) =>
+    Array.from(button.querySelectorAll("[data-status-icon]"), el => el.getAttribute("data-status-icon"));
+  for (const name of ["Leaf", "Section", "Project", "Outer"]) {
+    const button = (await view.findByText(name)).closest("button")!;
+    expect(icons(button)).toEqual([]);
+    fireEvent.click(button);
+    await waitFor(() => expect(icons(button)).toEqual(["waiting", "working", "unread"]));
+  }
+  fireEvent.click(view.getByText("Outer"));
+  expect(icons(view.getByText("Outer").closest("button")!)).toEqual([]);
+  expect(icons(view.getByText("Project").closest("button")!)).toContain("unread");
+  view.lifecycle.unmount();
+});

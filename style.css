@@ -3631,3 +3631,15 @@ body.pf-place-dragging * {
     padding: 0 14px;
   }
 }
+
+.pf-label .pf-collapsed-status {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+  align-items: center;
+  overflow: visible;
+}
+.pf-collapsed-status .pf-thread-trailing-status {
+  height: 16px;
+  width: 16px;
+}

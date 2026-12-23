@@ -18,6 +18,7 @@ export function MachineHeading({
   connected,
   closed,
   unread,
+  statusIcons,
   hidden = false,
   look,
   onToggle,
@@ -29,6 +30,7 @@ export function MachineHeading({
   connected: boolean;
   closed: boolean;
   unread: boolean;
+  statusIcons?: React.ReactNode;
   hidden?: boolean;
   look: MachineLook;
   onToggle: () => void;
@@ -61,6 +63,7 @@ export function MachineHeading({
         />
         <Glyph {...look} fallback="Zap" className={glyphClass} />
         <span>{name}</span>
+        {closed && statusIcons}
       </button>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
