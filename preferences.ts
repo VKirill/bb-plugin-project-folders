@@ -1,3 +1,4 @@
+import { messageTimeSchema } from "./src/modules/message-time/options";
 import { z } from "zod";
 import { clientUserError } from "./user-error-parse";
 import { TREE_DEFAULT_INDENT } from "./tree-layout";
@@ -147,6 +148,7 @@ export const prefsSchema = z.object({
     groupByMachine: z.boolean().default(false),
     /** Show a quick view switcher (Tree / Machines / Chats) below New project. */
     showViewSwitcher: z.boolean().default(false),
+    messageTime: messageTimeSchema.optional(),
     /** Active sidebar view when the switcher is enabled ("tree" | "chats"). */
     sidebarMode: z.enum(["tree", "chats"]).default("tree"),
     /** Manual ordering of machine groups in the sidebar and management list. */
