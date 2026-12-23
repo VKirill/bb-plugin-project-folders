@@ -329,3 +329,40 @@ it("rechecks an archived destination immediately before writing", async () => {
   expect(update).not.toHaveBeenCalled();
   expect(state.target?.map((tab) => tab.id)).toEqual(["info"]);
 });
+
+it("retries bb revision conflicts reported by thread_tabs_conflict", async () => {
+  const rows = [row("here"), row("target")];
+  const state: Record<string, SharedFileTab[]> = {
+    here: [file("new")],
+    target: [info],
+  };
+  let failed = false;
+  const update = vi.fn(
+    async ({ threadId, tabs: next }: { threadId: string; expectedRevision: number; tabs: SharedFileTab[] }) => {
+      if (!failed) {
+        failed = true;
+        throw Object.assign(new Error("conflict"), {
+          code: "thread_tabs_conflict",
+        });
+      }
+      state[threadId] = next;
+      return { revision: 2, tabs: next };
+    },
+  );
+  const repository: SharedFilesRepository = {
+    listThreads: async () => rows,
+    getThread: async (threadId) => rows.find((row) => row.id === threadId) ?? null,
+    getTabs: async (threadId) => ({ revision: 1, tabs: state[threadId] ?? [] }),
+    updateTabs: update,
+  };
+  const service = makeSharedFilesService(repository, { sleep: async () => {} });
+  await service.changed({
+    projectId: "project",
+    threadId: "here",
+    added: ["new"],
+    removed: [],
+    visible: ["target"],
+  });
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(state.target?.map((tab) => tab.id)).toEqual(["info", "new"]);
+});

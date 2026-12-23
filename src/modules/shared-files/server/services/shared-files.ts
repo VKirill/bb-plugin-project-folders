@@ -43,8 +43,16 @@ const CONCURRENCY = 6;
 const REMEMBERED_KEYS_PER_THREAD = 500;
 
 function isRevisionConflict(error: unknown): boolean {
-  const row = error as { status?: unknown; statusCode?: unknown } | null;
-  return row?.status === 409 || row?.statusCode === 409;
+  const row = error as {
+    code?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+  } | null;
+  return (
+    row?.code === "thread_tabs_conflict" ||
+    row?.status === 409 ||
+    row?.statusCode === 409
+  );
 }
 
 /**
