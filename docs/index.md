@@ -20,7 +20,7 @@ Built by Lane Pilot from page frontmatter.
 | [Decisions](decisions.md) | decisions | active | 2026-10-19 |
 | [Deployment](deployment.md) | deployment | active | 2026-10-19 |
 | [Agent rules](features/agent-rules.md) | component | active | 2026-10-19 |
-| [Appearance and preferences](features/appearance-settings.md) | component | active | 2026-10-19 |
+| [Appearance and preferences](features/appearance-settings.md) | component | active | 2026-12-24 |
 | [Section archive and restore](features/archive-and-restore.md) | component | active | 2026-10-19 |
 | [Prompt cache keepalive](features/cache-keepalive.md) | component | active | 2026-10-19 |
 | [Chat history export](features/chat-history-export.md) | component | active | 2026-10-19 |
@@ -35,4 +35,4 @@ Built by Lane Pilot from page frontmatter.
 | [Starting chats in sections](features/section-chats.md) | component | active | 2026-10-19 |
 | [Session context](features/session-context.md) | component | active | 2026-09-30 |
 | [Gotchas](gotchas.md) | gotchas | active | 2026-10-26 |
-| [Projects & Sections — Overview](overview.md) | overview | active | 2026-10-19 |
+| [Projects & Sections — Overview](overview.md) | overview | active | 2026-12-24 |

@@ -2,12 +2,15 @@
 title: Appearance and preferences
 type: component
 created: 2026-09-27
-updated: 2026-10-19
+updated: 2026-12-24
 status: active
 confidence: medium
 tags: [appearance, preferences, settings]
 sources:
   - preferences.ts
+  - src/contracts/message-time.ts
+  - src/modules/message-time/metadata.tsx
+  - src/modules/message-time/settings.tsx
   - prefs-store.tsx
   - appearance.tsx
   - chat-list.ts
@@ -18,7 +21,7 @@ sources:
 ---
 # Appearance and preferences
 
-TL;DR: Shared preferences control chat lists, tree density and level styling; optional per-project and per-section styles can override or cascade to nested sections (`preferences.ts:66-90`, `preferences.ts:59-64`).
+TL;DR: Shared preferences control chat lists, tree density, optional message timestamps and level styling; optional per-project and per-section styles can override or cascade to nested sections (`preferences.ts:66-90`, `preferences.ts:59-64`).
 
 ## Purpose
 
@@ -34,6 +37,7 @@ The plugin stores common preferences on the BB server so the sidebar, management
 6. The appearance editor selects a preset or edits level styles, then `prefs_save` persists global preferences and can replace all item styles (`appearance.tsx:707-766`, `server.ts:3512-3528`).
 7. A project/section style is saved or deleted using its `p:`/`f:` key; the UI resolves inherited styles and renders glyphs, colors and fills (`preferences.ts:216-225`, `appearance.tsx:391-447`, `server.ts:3529-3538`).
 8. List settings determine sort order, list limits, idle hiding, section ordering and automatic collapse (`preferences.ts:68-119`, `chat-list.ts:14-32`, `chat-list.ts:415-504`).
+9. Message timestamp preferences live in `view.messageTime`. They are off by default and separately control user messages, agent replies, seconds and the 24-hour clock; the metadata component renders nothing until the feature is enabled (`src/contracts/message-time.ts`, `src/modules/message-time/metadata.tsx`, `src/modules/message-time/settings.tsx`).
 
 ## Modes
 
@@ -46,6 +50,7 @@ The plugin stores common preferences on the BB server so the sidebar, management
 | Color source | `level`, `project`, or `machine` |
 | Per-item options | Cascade, hidden from tree, sort mode and chat limit 1–100 |
 | Chat row metadata | `chatList.showRowMetadata` (default `true`): toggles BB's `experimental_ThreadRowMetadata` line (PR badges, branch info) under chat titles |
+| Message timestamps | `view.messageTime` (default off): optional local times above user messages, agent replies or both, with seconds and 12/24-hour clock choices |
 | Density | `comfortable` or `compact`; indent 0–32 |
 
 Exact allowed values and defaults: `preferences.ts:8-90`, `preferences.ts:94-153`.
