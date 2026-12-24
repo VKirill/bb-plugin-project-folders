@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/VKirill/bb-plugin-project-folders?color=orange)](https://github.com/VKirill/bb-plugin-project-folders/releases)
 
-> The essential workspace upgrade for BB. Turn BB's flat chat list into a folder-backed tree of projects, sections, and groups across all connected devices — with per-section `AGENTS.md` rules, pinned models and agents, an inline Needs attention tray, multi-select drag-and-drop, hierarchical notifications, restorable archives, and 11 UI locales.
+> The essential workspace upgrade for BB. Turn BB's flat chat list into a folder-backed tree of projects, sections, and groups across all connected devices — with per-section `AGENTS.md` rules, pinned models and agents, an inline Needs attention tray, multi-select drag-and-drop, hierarchical notifications, optional local message timestamps, restorable archives, and 11 UI locales.
 
 [Русский](README.ru.md) · [BB Marketplace](https://getbb.app/marketplace/project-folders) · [Releases](https://github.com/VKirill/bb-plugin-project-folders/releases) · [Documentation](docs/overview.md) · [Report an issue](https://github.com/VKirill/bb-plugin-project-folders/issues)
 
@@ -66,6 +66,7 @@ Then:
 - **Live search, filters, and folding:** Search project, group, section, and chat names in any sidebar view. Turn on **Unread**, **Working**, and **Pinned** together to see matching chat branches without duplicates. **Collapse all** and **Restore previous state** manage the current view without erasing later edits in other views.
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's sidebar footer opens an upward dropdown over your current chat showing failed, waiting, and finished unread threads with each chat's **Project / Section** path, relative timestamp, and **Mark all as read**.
 - **Native BB 0.52 row indicators:** Supports mention titles, PR/branch metadata lines (enabled by default with a Chat list toggle), provider logos + context-usage rings, draft dots, command shortcut pills, and split mini-maps across all three row styles.
+- **Optional message timestamps:** Show local times above user messages, agent replies, or both. Choose a 12- or 24-hour clock and optional seconds; hover a timestamp for the full date. The feature is off by default.
 - **Nested child chats & windowing:** Forks and child threads indent cleanly beneath their parent; folding a branch preserves unread/running/error/input markers, and large trees render smoothly with windowed rows and feature-tested pagination.
 
 ---
@@ -132,7 +133,7 @@ Then:
 | Area | Highlights |
 | --- | --- |
 | **Projects, sections & groups** | Top-level project groups (Work/Clients/Personal), real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
-| **Sidebar & navigation** | `Tree` / `Machines` / `Chats` switcher, inactive section folding, auto-collapse, windowed rendering, pagination |
+| **Sidebar & navigation** | `Tree` / `Machines` / `Chats` switcher, inactive section folding, auto-collapse, optional message timestamps, windowed rendering, pagination |
 | **Attention & notifications** | Footer **Needs attention** dropdown with urgency bell badge, hierarchical mute/filter modes per project/section/group |
 | **Multi-select & DnD** | `Shift + click` / `Shift + Cmd/Ctrl + click`, batch move to sections, drag out to split/composer, Bulk Reply, `@thread:ID` |
 | **Rules & defaults** | Managed `AGENTS.md` / `CLAUDE.md` blocks, startup prompts, inherited model/permissions/CLI Agents, Git worktrees, Working folders |

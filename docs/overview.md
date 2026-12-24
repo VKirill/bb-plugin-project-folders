@@ -2,7 +2,7 @@
 title: Projects & Sections — Overview
 type: overview
 created: 2026-09-27
-updated: 2026-10-19
+updated: 2026-12-24
 status: active
 confidence: medium
 tags: [bb-plugin, overview, project-folders]
@@ -16,6 +16,8 @@ sources:
   - execution.ts
   - session-policy.ts
   - preferences.ts
+  - src/modules/message-time/metadata.tsx
+  - src/modules/message-time/settings.tsx
   - cache-keepalive.ts
   - backup.ts
   - section-remove.ts
@@ -23,7 +25,7 @@ sources:
 ---
 # Projects & Sections — Overview
 
-TL;DR: Projects & Sections adds a folder-backed hierarchy of sections and chats to BB projects, with controls for chat creation, rules, execution defaults, archives, device copies, appearance, session context, automatic archiving of quiet chats and opt-in cache keepalive for pinned Claude chats (`package.json:9-17`, `server.ts:682-737`, `auto-archive.ts:92-110`, `cache-keepalive.ts:202-229`).
+TL;DR: Projects & Sections adds a folder-backed hierarchy of sections and chats to BB projects, with controls for chat creation, rules, execution defaults, archives, device copies, appearance, optional message timestamps, session context, automatic archiving of quiet chats and opt-in cache keepalive for pinned Claude chats (`package.json:9-17`, `server.ts:682-737`, `auto-archive.ts:92-110`, `cache-keepalive.ts:202-229`).
 
 ## What it is
 
