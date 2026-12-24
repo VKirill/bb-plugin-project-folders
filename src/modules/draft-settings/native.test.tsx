@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { StrictMode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +11,6 @@ const settings = {
   model: "chosen",
   reasoningLevel: "high",
   serviceTier: "fast",
-  permissionMode: "accept-edits",
 };
 let enabled: boolean;
 let submitted: () => void;
@@ -22,10 +22,10 @@ function editor() {
       projectId: "a",
       ...settings,
       environment: { type: "reuse", environmentId: "private" },
-    },
+    } as Record<string, unknown>,
     isEmpty: false,
     isSubmitting: false,
-    setSelection: vi.fn(async () => {}),
+    setSelection: vi.fn(async (_selection: Record<string, unknown>) => {}),
     onSubmitted: (fn: () => void) => {
       submitted = fn;
       return () => {};
@@ -82,8 +82,63 @@ it("restores native settings once without copying project, environment or conten
   composer.selection = { ...composer.selection, reasoningLevel: "medium" };
   next.rerender(banner());
   expect(localStorage.getItem(storage)).toContain("medium");
+  composer.isSubmitting = true;
+  next.rerender(banner());
+  composer.isSubmitting = false;
+  composer.isEmpty = true;
+  next.rerender(banner());
   act(() => submitted());
   expect(localStorage.getItem(storage)).toBeNull();
+});
+
+it("ignores submission notifications that this editor did not start", () => {
+  const view = render(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toContain("chosen");
+  act(() => submitted());
+  expect(localStorage.getItem(storage)).toContain("chosen");
+  composer.selection = { ...composer.selection, model: "typed" };
+  view.rerender(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toContain("typed");
+});
+
+it("forgets an unsuccessful own submission before a foreign notification", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<NativeDraftBanner />);
+    composer.isSubmitting = true;
+    view.rerender(<NativeDraftBanner />);
+    composer.isSubmitting = false;
+    view.rerender(<NativeDraftBanner />);
+    act(() => {
+      vi.runAllTimers();
+    });
+    act(() => submitted());
+    expect(localStorage.getItem(storage)).toContain("chosen");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never replays a saved permission mode while restoring execution settings", () => {
+  localStorage.setItem(
+    storage,
+    JSON.stringify({ ...settings, permissionMode: "full", projectId: "a" }),
+  );
+  composer.selection = {
+    ...composer.selection,
+    model: "default",
+    permissionMode: "auto",
+  };
+  render(<NativeDraftBanner />);
+  expect(composer.setSelection).toHaveBeenCalledTimes(1);
+  const restored = composer.setSelection.mock.calls[0][0];
+  expect(restored).toMatchObject({
+    providerId: settings.providerId,
+    model: settings.model,
+    reasoningLevel: settings.reasoningLevel,
+    serviceTier: settings.serviceTier,
+  });
+  expect(restored).not.toHaveProperty("permissionMode");
 });
 it("never applies settings from another project or restores into an empty draft", () => {
   localStorage.setItem(
@@ -126,4 +181,11 @@ it("keeps the current choice if BB rejects an invalid selection", async () => {
   });
   expect(composer.setSelection).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem(storage)).toContain("chosen");
+});
+
+it("uses public module boundaries", () => {
+  const native = readFileSync("src/modules/draft-settings/native.tsx", "utf8");
+  const app = readFileSync("app.tsx", "utf8");
+  expect(native).not.toContain("../tree-data/contract");
+  expect(app).toContain("from \"./src/modules/draft-settings\";");
 });

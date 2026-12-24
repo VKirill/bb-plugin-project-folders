@@ -337,7 +337,7 @@ export function ChatSettings() {
             }
           />
         </SettingRow>
-        <SettingRow label={t("Запоминать настройки черновика в «Новом чате» bb")} hint={t("Модель, уровень мышления, скорость и права доступа на этом устройстве. bb может применить их и к следующим чатам.")} htmlFor="pf-nativeDraftSettings">
+        <SettingRow label={t("Запоминать настройки черновика в «Новом чате» bb")} hint={t("Модель, уровень мышления и скорость на этом устройстве. bb может применить их и к следующим чатам.")} htmlFor="pf-nativeDraftSettings">
           <Switch id="pf-nativeDraftSettings" label={t("Запоминать настройки черновика в «Новом чате» bb")} checked={prefs.view.nativeDraftSettings === true} onChange={value => view({ nativeDraftSettings: value })} />
         </SettingRow>
         <SettingRow

@@ -6,7 +6,7 @@ import {
   rowDecoration,
   useFolderLook,
 } from "./src/modules/machine-appearance/ui/glyph";
-import { NativeDraftBanner } from "./src/modules/draft-settings/native";
+import { NativeDraftBanner } from "./src/modules/draft-settings";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,

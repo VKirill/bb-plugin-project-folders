@@ -1,6 +1,5 @@
 import type { ComposerSelection } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
-import { PERMISSION_MODES } from "../../../execution";
 
 const id = z.string().min(1);
 
@@ -11,7 +10,6 @@ export const executionFields = z.object({
   model: id,
   reasoningLevel: id.optional(),
   serviceTier: id.optional(),
-  permissionMode: z.enum(PERMISSION_MODES).optional(),
 });
 
 export function executionSelection({
@@ -19,9 +17,8 @@ export function executionSelection({
   model,
   reasoningLevel,
   serviceTier,
-  permissionMode,
 }: ComposerSelection) {
-  return { providerId, model, reasoningLevel, serviceTier, permissionMode };
+  return { providerId, model, reasoningLevel, serviceTier };
 }
 
 export function persist(key: string, value: string | null) {

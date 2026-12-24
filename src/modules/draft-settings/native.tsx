@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { experimental_useRpcQuery, useComposer } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
-import { treeReadRpc } from "../tree-data/contract";
+import { treeReadRpc } from "../tree-data";
 import { executionFields, executionSelection, persist } from "./selection";
 
 // BB 0.52 gives embedded composers the same new-thread scope as the main
@@ -58,10 +58,25 @@ function NativeObserver({ projectId }: { projectId: string }) {
   const pending = useRef(false);
   const [revision, refresh] = useState(0);
   const submitted = useRef(false);
+  const ownSubmission = useRef(false);
+
+  useEffect(() => {
+    if (isSubmitting) {
+      ownSubmission.current = true;
+      return;
+    }
+    if (!ownSubmission.current) return;
+    const timeout = window.setTimeout(() => {
+      ownSubmission.current = false;
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [isSubmitting]);
 
   useEffect(
     () =>
       composer.onSubmitted(() => {
+        if (!ownSubmission.current) return;
+        ownSubmission.current = false;
         submitted.current = true;
         persist(storageKey, null);
       }),
