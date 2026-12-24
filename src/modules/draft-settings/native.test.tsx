@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { StrictMode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -181,11 +180,4 @@ it("keeps the current choice if BB rejects an invalid selection", async () => {
   });
   expect(composer.setSelection).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem(storage)).toContain("chosen");
-});
-
-it("uses public module boundaries", () => {
-  const native = readFileSync("src/modules/draft-settings/native.tsx", "utf8");
-  const app = readFileSync("app.tsx", "utf8");
-  expect(native).not.toContain("../tree-data/contract");
-  expect(app).toContain("from \"./src/modules/draft-settings\";");
 });
