@@ -57,43 +57,16 @@ function NativeObserver({ projectId }: { projectId: string }) {
   const started = useRef(false);
   const pending = useRef(false);
   const [revision, refresh] = useState(0);
-  const submitted = useRef(false);
-  const ownSubmission = useRef(false);
-
-  useEffect(() => {
-    if (isSubmitting) {
-      ownSubmission.current = true;
-      return;
-    }
-    if (!ownSubmission.current) return;
-    const timeout = window.setTimeout(() => {
-      ownSubmission.current = false;
-    }, 0);
-    return () => window.clearTimeout(timeout);
-  }, [isSubmitting]);
-
-  useEffect(
-    () =>
-      composer.onSubmitted(() => {
-        if (!ownSubmission.current) return;
-        ownSubmission.current = false;
-        submitted.current = true;
-        persist(storageKey, null);
-      }),
-    [composer],
-  );
 
   useEffect(() => {
     if (isSubmitting) return;
     if (isEmpty) {
       started.current = true;
-      submitted.current = false;
       persist(storageKey, null);
       return;
     }
     if (
       pending.current ||
-      submitted.current ||
       !selection ||
       selection.projectId !== projectId
     )

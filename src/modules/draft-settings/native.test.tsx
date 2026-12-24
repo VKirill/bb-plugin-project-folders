@@ -12,7 +12,7 @@ const settings = {
   serviceTier: "fast",
 };
 let enabled: boolean;
-let submitted: () => void;
+let submitted: () => void = () => {};
 function editor() {
   return {
     key: "bb.promptbox.contents-draft-3",
@@ -42,6 +42,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 }));
 beforeEach(() => {
   enabled = true;
+  submitted = () => {};
   composer = editor();
 });
 afterEach(() => {
@@ -100,22 +101,30 @@ it("ignores submission notifications that this editor did not start", () => {
   expect(localStorage.getItem(storage)).toContain("typed");
 });
 
-it("forgets an unsuccessful own submission before a foreign notification", () => {
-  vi.useFakeTimers();
-  try {
-    const view = render(<NativeDraftBanner />);
-    composer.isSubmitting = true;
-    view.rerender(<NativeDraftBanner />);
-    composer.isSubmitting = false;
-    view.rerender(<NativeDraftBanner />);
-    act(() => {
-      vi.runAllTimers();
-    });
-    act(() => submitted());
-    expect(localStorage.getItem(storage)).toContain("chosen");
-  } finally {
-    vi.useRealTimers();
-  }
+it("clears settings when this editor finishes submitting empty", () => {
+  const view = render(<NativeDraftBanner />);
+  composer.isSubmitting = true;
+  composer.isEmpty = true;
+  view.rerender(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toContain("chosen");
+  composer.isSubmitting = false;
+  view.rerender(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toBeNull();
+});
+
+it("keeps settings when a foreign submission lands during this editor's failed submission", () => {
+  const view = render(<NativeDraftBanner />);
+  composer.isSubmitting = true;
+  view.rerender(<NativeDraftBanner />);
+  act(() => submitted());
+  expect(localStorage.getItem(storage)).toContain("chosen");
+  composer.isSubmitting = false;
+  composer.isEmpty = false;
+  view.rerender(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toContain("chosen");
+  composer.selection = { ...composer.selection, model: "typed" };
+  view.rerender(<NativeDraftBanner />);
+  expect(localStorage.getItem(storage)).toContain("typed");
 });
 
 it("never replays a saved permission mode while restoring execution settings", () => {
