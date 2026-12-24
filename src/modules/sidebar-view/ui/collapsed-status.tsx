@@ -1,4 +1,5 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import { Icon } from "../../../../components/ui/icon";
 import { displayProjectOf, placeOf } from "../../../../chat-list";
 import { t } from "../../../../i18n";
 import { statusLabels, threadStatus } from "../../../../thread-status";
@@ -6,9 +7,9 @@ import { ThreadStatusGlyph } from "../../chat-list/ui/thread-status-icon";
 import type { ProjectGroup } from "../../project-groups/contract";
 import type { Folder } from "../../tree-data/contract";
 
-type Status = ReturnType<typeof threadStatus>;
+type Status = ReturnType<typeof threadStatus> | "draft";
 type Summary = Set<Status>;
-const order = ["failed", "waiting", "working", "unread"] as const;
+const order = ["failed", "waiting", "working", "unread", "draft"] as const;
 
 // Start from the sidebar's visibility-filtered threads, independent of which
 // branches are mounted or limited by "Show all".
@@ -22,6 +23,7 @@ export function branchStatuses(
     projectGroupMembers: Record<string, string>;
   },
   personalId?: string,
+  draftIds?: ReadonlySet<string>,
 ) {
   const folders = new Map(data.folders.map((f) => [f.id, f]));
   const groups = new Map(data.projectGroups.map((g) => [g.id, g]));
@@ -37,13 +39,19 @@ export function branchStatuses(
   for (const chat of threads) {
     if (chat.isArchived || chat.isHidden) continue;
     const status = threadStatus(chat);
-    if (status === "inactive") continue;
-    all.add(status);
+    const draft = draftIds?.has(chat.id);
+    if (status === "inactive" && !draft) continue;
     const project =
       displayProjectOf(chat, data.folders, data.bindings, data.places) ??
       personalId ??
       "";
-    let section = folders.get(placeOf(chat, data.bindings, data.places) ?? "");
+    const sectionId = placeOf(chat, data.bindings, data.places) ?? "";
+    if (status !== "inactive") propagate(project, sectionId, status);
+    if (draft) propagate(project, sectionId, "draft");
+  }
+  function propagate(project: string, sectionId: string, status: Status) {
+    all.add(status);
+    let section = folders.get(sectionId);
     // The first occurrence already populated every ancestor. This also stops cycles.
     while (
       section &&
@@ -52,7 +60,7 @@ export function branchStatuses(
     ) {
       section = folders.get(section.parentId ?? "");
     }
-    if (!add("project:" + project, status)) continue;
+    if (!add("project:" + project, status)) return;
     let group = groups.get(data.projectGroupMembers[project]);
     while (group && add("group:" + group.id, status))
       group = groups.get(group.parentId ?? "");
@@ -72,7 +80,9 @@ export function CollapsedStatus({
 }) {
   if (!statuses?.size) return null;
   const active = order.filter((s) => statuses.has(s));
-  const label = active.map((s) => t(statusLabels[s])).join(" · ");
+  const label = active
+    .map((s) => t(s === "draft" ? "Неотправленный черновик" : statusLabels[s]))
+    .join(" · ");
   return (
     <span
       className="pf-collapsed-status"
@@ -86,7 +96,11 @@ export function CollapsedStatus({
           className="pf-thread-trailing-status"
           data-status-icon={status}
         >
-          <ThreadStatusGlyph status={status} />
+          {status === "draft" ? (
+            <Icon name="Edit" className="pf-draft-icon" aria-hidden="true" />
+          ) : (
+            <ThreadStatusGlyph status={status} />
+          )}
         </span>
       ))}
     </span>

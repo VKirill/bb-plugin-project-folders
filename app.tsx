@@ -49,6 +49,7 @@ import {
   useBbNavigate,
   experimental_useProviders,
   useSidebarSplitLayout,
+  useSidebarThreadDraftIds,
   type PluginSidebarSplitPane,
   type PluginThreadListProps,
   type PluginSidebarThread,
@@ -1190,7 +1191,11 @@ function Tree(props: PluginThreadListProps) {
         )
       : null;
   const personalId = projects.find((p) => p.isPersonal)?.id;
-  const statuses = branchStatuses(chatsView ? [] : viewListed, data, personalId);
+  const summaryThreads = chatsView ? [] : viewListed;
+  const draftIds = hasRuntimeMember("useSidebarThreadDraftIds")
+    ? useSidebarThreadDraftIds(summaryThreads)
+    : undefined;
+  const statuses = branchStatuses(summaryThreads, data, personalId, draftIds);
   const visibleIds = machinesView ? new Set(viewListed.map((t) => t.id)) : null;
   const scopeSummaries = new Map<readonly PluginSidebarThread[], typeof statuses>();
   const scopedStatuses = (list: readonly PluginSidebarThread[]) => {
@@ -1200,6 +1205,7 @@ function Tree(props: PluginThreadListProps) {
       list.filter((t) => visibleIds?.has(t.id)),
       data,
       personalId,
+      draftIds,
     );
     scopeSummaries.set(list, summary);
     return summary;

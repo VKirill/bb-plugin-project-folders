@@ -1105,6 +1105,7 @@ it.each([false, true])("rolls up distinct chat icons through closed ancestors (c
   ];
   const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
     sidebarThreads: { threads, projects: [] },
+    sidebarDraftThreadIds: ["t1", "t2"],
     rpc: {
       list: () => ({
         folders: [folder, { ...folder, id: "f2", parentId: folder.id, name: "Leaf" }],
@@ -1124,10 +1125,26 @@ it.each([false, true])("rolls up distinct chat icons through closed ancestors (c
     const button = (await view.findByText(name)).closest("button")!;
     expect(icons(button)).toEqual([]);
     fireEvent.click(button);
-    await waitFor(() => expect(icons(button)).toEqual(["waiting", "working", "unread"]));
+    await waitFor(() => expect(icons(button)).toEqual(["waiting", "working", "unread", "draft"]));
   }
   fireEvent.click(view.getByText("Outer"));
   expect(icons(view.getByText("Outer").closest("button")!)).toEqual([]);
   expect(icons(view.getByText("Project").closest("button")!)).toContain("unread");
+  view.lifecycle.unmount();
+});
+
+it("shows a pencil for an otherwise inactive chat only in its own collapsed project", async () => {
+  const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
+    sidebarThreads: { threads: [thread], projects: [] },
+    sidebarDraftThreadIds: [thread.id],
+    rpc: {
+      list: () => ({ folders: [], roots: [root], bindings: {}, errors: [] }),
+    },
+  });
+  const button = (await view.findByText("Project")).closest("button")!;
+  fireEvent.click(button);
+  await waitFor(() => expect(button.querySelector('[data-status-icon="draft"]')).toBeTruthy());
+  fireEvent.click(button);
+  expect(button.querySelector('[data-status-icon="draft"]')).toBeNull();
   view.lifecycle.unmount();
 });
