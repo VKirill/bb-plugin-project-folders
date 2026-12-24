@@ -1,6 +1,6 @@
 import { ThreadSectionLabel } from "./thread-section-label";
 import { useChatSettings } from "./chat-settings-hook";
-import { MessageTime } from "./src/modules/message-time/metadata";
+import { MessageTime } from "./src/modules/message-time";
 import {
   Glyph,
   rowDecoration,

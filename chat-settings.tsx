@@ -1,4 +1,4 @@
-import { MessageTimeSettings } from "./src/modules/message-time/settings";
+import { MessageTimeSettings } from "./src/modules/message-time";
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,

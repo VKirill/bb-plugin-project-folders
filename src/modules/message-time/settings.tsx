@@ -1,6 +1,9 @@
 import { t } from "../../../i18n";
 import { SettingRow, SettingsGroup, Switch } from "../../../settings-ui";
-import { defaults, type MessageTimeOptions } from "./options";
+import {
+  defaults,
+  type MessageTimeOptions,
+} from "../../contracts/message-time";
 
 const labels = {
   enabled: "Показывать время сообщений",

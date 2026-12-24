@@ -3,8 +3,8 @@ import {
   experimental_useRpcQuery,
   type ExperimentalMessageMetadataProps,
 } from "@get-bb/plugin-sdk/app";
-import { treeReadRpc } from "../tree-data/contract";
-import type { MessageTimeOptions } from "./options";
+import { treeReadRpc } from "../tree-data";
+import type { MessageTimeOptions } from "../../contracts/message-time";
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 

@@ -4,7 +4,7 @@ import { cleanup, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { installTestMatchMedia } from "../../../test-match-media";
 import { parsePrefs } from "../../../preferences";
-import { defaults } from "./options";
+import { defaults } from "../../contracts/message-time";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {

@@ -1,4 +1,4 @@
-import { messageTimeSchema } from "./src/modules/message-time/options";
+import { messageTimeSchema } from "./src/contracts/message-time";
 import { z } from "zod";
 import { clientUserError } from "./user-error-parse";
 import { TREE_DEFAULT_INDENT } from "./tree-layout";
