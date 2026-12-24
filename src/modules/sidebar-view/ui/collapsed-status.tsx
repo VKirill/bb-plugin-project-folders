@@ -3,13 +3,22 @@ import { Icon } from "../../../../components/ui/icon";
 import { displayProjectOf, placeOf } from "../../../../chat-list";
 import { t } from "../../../../i18n";
 import { statusLabels, threadStatus } from "../../../../thread-status";
+import { isThreadFlagged, type ThreadFlags } from "../../chat-list/models/thread-flags";
+import { THREAD_FLAG_ICON } from "../../chat-list/ui/thread-flag-icon";
+import { queuedStatus, QueueGlyph, queueLabels } from "../../chat-list/ui/queued-status";
 import { ThreadStatusGlyph } from "../../chat-list/ui/thread-status-icon";
 import type { ProjectGroup } from "../../project-groups/contract";
 import type { Folder } from "../../tree-data/contract";
 
-type Status = ReturnType<typeof threadStatus> | "draft";
+const labels = {
+  ...statusLabels,
+  ...queueLabels,
+  draft: "Неотправленный черновик",
+  flag: "Флажок: вернуться к этому",
+} as const;
+type Status = keyof typeof labels;
 type Summary = Set<Status>;
-const order = ["failed", "waiting", "working", "unread", "draft"] as const;
+const order = ["failed", "queued-failed", "waiting", "working", "unread", "queued-waiting", "draft", "flag"] as const;
 
 // Start from the sidebar's visibility-filtered threads, independent of which
 // branches are mounted or limited by "Show all".
@@ -24,6 +33,7 @@ export function branchStatuses(
   },
   personalId?: string,
   draftIds?: ReadonlySet<string>,
+  flags: ThreadFlags = {},
 ) {
   const folders = new Map(data.folders.map((f) => [f.id, f]));
   const groups = new Map(data.projectGroups.map((g) => [g.id, g]));
@@ -40,13 +50,17 @@ export function branchStatuses(
     if (chat.isArchived || chat.isHidden) continue;
     const status = threadStatus(chat);
     const draft = draftIds?.has(chat.id);
-    if (status === "inactive" && !draft) continue;
+    const queue = queuedStatus(chat);
+    const flagged = isThreadFlagged(flags, chat.id);
+    if (status === "inactive" && !draft && !queue && !flagged) continue;
     const project =
       displayProjectOf(chat, data.folders, data.bindings, data.places) ??
       personalId ??
       "";
     const sectionId = placeOf(chat, data.bindings, data.places) ?? "";
     if (status !== "inactive") propagate(project, sectionId, status);
+    if (queue) propagate(project, sectionId, queue);
+    if (flagged) propagate(project, sectionId, "flag");
     if (draft) propagate(project, sectionId, "draft");
   }
   function propagate(project: string, sectionId: string, status: Status) {
@@ -81,7 +95,7 @@ export function CollapsedStatus({
   if (!statuses?.size) return null;
   const active = order.filter((s) => statuses.has(s));
   const label = active
-    .map((s) => t(s === "draft" ? "Неотправленный черновик" : statusLabels[s]))
+    .map((s) => t(labels[s]))
     .join(" · ");
   return (
     <span
@@ -96,7 +110,13 @@ export function CollapsedStatus({
           className="pf-thread-trailing-status"
           data-status-icon={status}
         >
-          {status === "draft" ? (
+          {status === "queued-failed" || status === "queued-waiting" ? (
+            <QueueGlyph status={status} />
+          ) : status === "flag" ? (
+            <span className="pf-flag-mark">
+              <Icon name={THREAD_FLAG_ICON} className="pf-flag-icon" aria-hidden="true" />
+            </span>
+          ) : status === "draft" ? (
             <Icon name="Edit" className="pf-draft-icon" aria-hidden="true" />
           ) : (
             <ThreadStatusGlyph status={status} />

@@ -1102,11 +1102,16 @@ it.each([false, true])("rolls up distinct chat icons through closed ancestors (c
     { ...thread, id: "t3", indicator: "runtime" },
     { ...thread, id: "t4", hasPendingInteraction: true },
     { ...thread, id: "t5", indicator: "unread-error", isArchived: true },
+    { ...thread, id: "t6", indicator: "queued-failed" },
+    { ...thread, id: "t7", indicator: "queued-waiting" },
+    { ...thread, id: "t8", indicator: "runtime", queuedWork: "waiting" },
+    { ...thread, id: "t9" },
   ];
   const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
     sidebarThreads: { threads, projects: [] },
     sidebarDraftThreadIds: ["t1", "t2"],
     rpc: {
+      thread_flags_get: () => ({ t9: 1 }),
       list: () => ({
         folders: [folder, { ...folder, id: "f2", parentId: folder.id, name: "Leaf" }],
         roots: [root],
@@ -1125,7 +1130,7 @@ it.each([false, true])("rolls up distinct chat icons through closed ancestors (c
     const button = (await view.findByText(name)).closest("button")!;
     expect(icons(button)).toEqual([]);
     fireEvent.click(button);
-    await waitFor(() => expect(icons(button)).toEqual(["waiting", "working", "unread", "draft"]));
+    await waitFor(() => expect(icons(button)).toEqual(["queued-failed", "waiting", "working", "unread", "queued-waiting", "draft", "flag"]));
   }
   fireEvent.click(view.getByText("Outer"));
   expect(icons(view.getByText("Outer").closest("button")!)).toEqual([]);

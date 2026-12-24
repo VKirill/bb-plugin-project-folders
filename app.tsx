@@ -1195,7 +1195,7 @@ function Tree(props: PluginThreadListProps) {
   const draftIds = hasRuntimeMember("useSidebarThreadDraftIds")
     ? useSidebarThreadDraftIds(summaryThreads)
     : undefined;
-  const statuses = branchStatuses(summaryThreads, data, personalId, draftIds);
+  const statuses = branchStatuses(summaryThreads, data, personalId, draftIds, threadFlags);
   const visibleIds = machinesView ? new Set(viewListed.map((t) => t.id)) : null;
   const scopeSummaries = new Map<readonly PluginSidebarThread[], typeof statuses>();
   const scopedStatuses = (list: readonly PluginSidebarThread[]) => {
@@ -1206,6 +1206,7 @@ function Tree(props: PluginThreadListProps) {
       data,
       personalId,
       draftIds,
+      threadFlags,
     );
     scopeSummaries.set(list, summary);
     return summary;
