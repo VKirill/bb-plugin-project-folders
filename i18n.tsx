@@ -38,7 +38,7 @@ const inFlightLoads: Partial<
 let catalogRevision = 0;
 
 function uiCacheKey(lang: NonRussianLanguage): string {
-  return `${getPluginStoragePrefix()}:i18n:ui:v1:${lang}`;
+  return `${getPluginStoragePrefix()}:i18n:ui:v2:${lang}`;
 }
 
 function languageStorageKey(): string {
