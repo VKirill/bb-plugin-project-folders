@@ -29,6 +29,8 @@
   "Назад": "Zurück",
   "Выбрать папку": "Ordner auswählen",
   "В архиве найден раздел с таким названием": "Ein archivierter Bereich hat diesen Namen",
+  "Общие файловые вкладки проекта": "Gemeinsame Datei-Tabs im Projekt",
+  "В боковой панели видны файлы, открытые в других чатах этого проекта. Если закрыть вкладку в одном чате, она закроется во всех чатах проекта, кроме архивных.": "Die Seitenleiste zeigt Dateien, die in anderen Chats dieses Projekts geöffnet sind. Wenn du einen Tab schließt, wird er in allen nicht archivierten Chats des Projekts geschlossen.",
   "Восстановить с историей": "Mit Verlauf wiederherstellen",
   "Восстановление вернёт прежнюю папку, правила, вложенные разделы и чаты на исходное место.": "Der ursprüngliche Ordner, die Regeln, Unterbereiche und Chats werden am ursprünglichen Ort wiederhergestellt.",
   "Название раздела": "Name des Bereichs",

@@ -29,6 +29,8 @@
   "Назад": "Atrás",
   "Выбрать папку": "Elegir carpeta",
   "В архиве найден раздел с таким названием": "Hay una sección archivada con este nombre",
+  "Общие файловые вкладки проекта": "Pestañas de archivos compartidas entre chats",
+  "В боковой панели видны файлы, открытые в других чатах этого проекта. Если закрыть вкладку в одном чате, она закроется во всех чатах проекта, кроме архивных.": "El panel lateral muestra los archivos abiertos en otros chats de este proyecto. Al cerrar una pestaña, se cierra en todos los chats del proyecto excepto los archivados.",
   "Восстановить с историей": "Restaurar con historial",
   "Восстановление вернёт прежнюю папку, правила, вложенные разделы и чаты на исходное место.": "Se restaurarán la carpeta original, las reglas, las subsecciones y los chats en su ubicación original.",
   "Название раздела": "Nombre de la sección",

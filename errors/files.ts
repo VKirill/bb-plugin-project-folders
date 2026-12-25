@@ -366,4 +366,17 @@ export const filesErrors = errorTexts({
     hi: "“{source}”, “{destination}” की ओर संकेत करने वाला संगतता लिंक नहीं है, इसलिए कुछ नहीं हटाया गया।",
     ar: "المسار «{source}» ليس رابطًا رمزيًا متوافقًا يشير إلى «{destination}»، لذا لم يُحذف شيء.",
   },
+  file_tabs_sync_failed: {
+    ru: "Не удалось синхронизировать вкладки файлов между чатами. Откройте панель ещё раз или повторите действие.",
+    en: "Couldn’t synchronize file tabs across chats. Reopen the panel or repeat the action.",
+    es: "No se pudieron sincronizar las pestañas de archivos entre los chats. Vuelve a abrir el panel o repite la acción.",
+    fr: "Impossible de synchroniser les onglets de fichiers entre les discussions. Rouvrez le panneau ou répétez l’action.",
+    de: "Datei-Tabs konnten nicht zwischen Chats synchronisiert werden. Öffne das Panel erneut oder wiederhole die Aktion.",
+    pt: "Não foi possível sincronizar os separadores de ficheiros entre conversas. Reabra o painel ou repita a ação.",
+    zh: "无法在聊天之间同步文件标签页。请重新打开面板或重复操作。",
+    ja: "チャット間でファイルタブを同期できませんでした。パネルを開き直すか、操作を繰り返してください。",
+    ko: "채팅 간 파일 탭을 동기화하지 못했습니다. 패널을 다시 열거나 작업을 반복하세요.",
+    hi: "चैटों के बीच फ़ाइल टैब सिंक नहीं हो सके। पैनल फिर से खोलें या क्रिया दोहराएँ।",
+    ar: "تعذّرت مزامنة علامات تبويب الملفات بين المحادثات. أعد فتح اللوحة أو كرر الإجراء.",
+  },
 });

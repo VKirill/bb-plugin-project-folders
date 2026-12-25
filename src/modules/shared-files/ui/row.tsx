@@ -1,0 +1,136 @@
+import { useEffect, useRef } from "react";
+import {
+  experimental_usePanelTabs,
+  experimental_useThread,
+  useRpc,
+  type ExperimentalThreadHeaderRowProps,
+} from "@get-bb/plugin-sdk/app";
+import { usePrefs } from "../../../../prefs-store";
+import { hasRuntimeMember } from "../../../shared/ui/runtime";
+import { showPluginError } from "../../../shared/ui/notify";
+import type { sharedFilesRpc } from "../contract";
+
+interface PaneState {
+  keys: string[];
+  pullRequested: boolean;
+  queue: Promise<void>;
+}
+
+// Only currently open panes receive immediate copies. Closed panes still track
+// key diffs, because collapsing a panel and closing a file are different actions.
+const visiblePanes = new Set<{ project: string; id: string }>();
+
+function isFileOpenerParams(params: unknown): boolean {
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    return false;
+  }
+  const row = params as { path?: unknown; source?: unknown };
+  if (typeof row.path !== "string" || row.path.length === 0) return false;
+  if (!row.source || typeof row.source !== "object" || Array.isArray(row.source)) {
+    return false;
+  }
+  const kind = (row.source as { kind?: unknown }).kind;
+  return kind === "workspace" || kind === "host" || kind === "thread-storage";
+}
+
+function isSharedPanelTab(tab: {
+  detail: { kind: string; params?: unknown };
+}): boolean {
+  if (tab.detail.kind === "file") return true;
+  return tab.detail.kind === "plugin" && isFileOpenerParams(tab.detail.params);
+}
+
+function enqueue(state: PaneState, task: () => Promise<unknown>) {
+  state.queue = state.queue
+    .then(task)
+    .then(() => undefined)
+    .catch(showPluginError);
+}
+
+export function SharedFiles({
+  threadId,
+  projectId,
+}: ExperimentalThreadHeaderRowProps) {
+  const { prefs, loaded } = usePrefs();
+  return projectId &&
+    loaded &&
+    prefs.view.sharedFiles &&
+    typeof experimental_usePanelTabs === "function" &&
+    typeof experimental_useThread === "function" &&
+    hasRuntimeMember("experimental_usePanelTabs") &&
+    hasRuntimeMember("experimental_useThread") ? (
+    <Panel key={threadId} project={projectId} id={threadId} />
+  ) : null;
+}
+
+function Panel({ project, id }: { project: string; id: string }) {
+  const { open, tabs } = experimental_usePanelTabs();
+  const thread = experimental_useThread(id);
+  const active =
+    thread.status === "ready" && thread.thread.archivedAt === null;
+  const rpc = useRpc<typeof sharedFilesRpc>();
+  const signature = JSON.stringify(
+    tabs
+      .filter(isSharedPanelTab)
+      .map((tab) => tab.key),
+  );
+  const stateRef = useRef<PaneState | null>(null);
+  if (stateRef.current === null) {
+    stateRef.current = {
+      keys: JSON.parse(signature) as string[],
+      pullRequested: false,
+      queue: Promise.resolve(),
+    };
+  }
+
+  useEffect(() => {
+    if (!open || !active) return;
+    const pane = { project, id };
+    visiblePanes.add(pane);
+    return () => {
+      visiblePanes.delete(pane);
+    };
+  }, [open, active, project, id]);
+
+  useEffect(() => {
+    const state = stateRef.current;
+    if (!state) return;
+    if (!open) {
+      state.pullRequested = false;
+      return;
+    }
+    if (!active || state.pullRequested) return;
+    state.pullRequested = true;
+    enqueue(state, () =>
+      rpc.call("project_file_tabs_pull", { projectId: project, threadId: id }),
+    );
+  }, [open, active, project, id, rpc]);
+
+  useEffect(() => {
+    const state = stateRef.current;
+    if (!state) return;
+    const keys = JSON.parse(signature) as string[];
+    if (!active) {
+      state.keys = keys;
+      return;
+    }
+    const added = keys.filter((key) => !state.keys.includes(key));
+    const removed = state.keys.filter((key) => !keys.includes(key));
+    if (!added.length && !removed.length) return;
+    state.keys = keys;
+    enqueue(state, () =>
+      rpc.call("project_file_tabs_changed", {
+        projectId: project,
+        threadId: id,
+        added,
+        removed,
+        visible: Array.from(visiblePanes)
+          .filter((pane) => pane.project === project)
+          .map((pane) => pane.id)
+          .slice(0, 200),
+      }),
+    );
+  }, [signature, active, project, id, rpc]);
+
+  return null;
+}

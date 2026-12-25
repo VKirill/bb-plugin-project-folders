@@ -4,6 +4,10 @@ import { createBbSectionSync } from "./src/modules/bb-sections";
 import { repoProviderSchema } from "./src/modules/repo-hosting";
 import { makeRepoHosting } from "./src/modules/repo-hosting/server";
 import { agentConfiguration } from "./agent-context";
+import {
+  createSharedFilesModule,
+  sharedFilesRpc,
+} from "./src/modules/shared-files/server";
 import { moveHostContract } from "./move-contract";
 import { makeThreadMoves, RELOCATE_MARKER } from "./thread-move";
 import { handleMessageDispatch } from "./dispatch-hook";
@@ -260,6 +264,7 @@ export const sectionsContract = defineRpcContract({
 });
 export const rpcContract = defineRpcContract({
   ...treeReadRpc,
+  ...sharedFilesRpc,
   ...i18nRpc,
   ...workingFolderRpc,
   ...machineExecutionRpc,
@@ -3077,7 +3082,9 @@ export default async function plugin(bb: BbPluginApi) {
   } else {
     bb.onDispose(() => listCache.dispose());
   }
+  const sharedFiles = createSharedFilesModule(bb.sdk.threads);
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
+    ...sharedFiles.handlers,
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
     ...projectSettingsHandlers(bb, remoteChanged),
     ...machineExecutionHandlers(machineExecution),
