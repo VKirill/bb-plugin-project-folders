@@ -12,6 +12,8 @@ import { ComposePopup, draftKey, popupErrorText, popupHostId } from "./popup";
 import { PopupModelBanner, readDraftModel } from "./draft-model";
 import { usePopupDestinationReporter } from "./destination-context";
 import { USER_ERROR_MARK } from "../../../user-error-parse";
+import { registerErrorCatalog } from "../../../error-text";
+import { errorCatalog } from "../../../errors/catalog";
 let props: Record<string, unknown>;
 const editor = {
   selection: {
@@ -24,15 +26,16 @@ const editor = {
   isEmpty: true,
   isSubmitting: false,
 };
+const defaultRpcImplementation = async (method: string) =>
+  method === "execution_launch_read"
+    ? { place: { hostId: "h", path: "/a" }, effective: {} }
+    : { id: "new" };
 const rpc = {
-  call: vi.fn(async (method: string) =>
-    method === "execution_launch_read"
-      ? { place: { hostId: "h", path: "/a" }, effective: {} }
-      : { id: "new" },
-  ),
+  call: vi.fn(defaultRpcImplementation),
 };
 const spawn = vi.fn();
 let send: (r: unknown) => Promise<void>;
+let modelBannerMounted = true;
 let reportDestination:
   | ((destination: {
       projectId: string;
@@ -57,7 +60,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
     return (
       <span>
         {p.draftKey}
-        <PopupModelBanner />
+        {modelBannerMounted ? <PopupModelBanner /> : null}
         <DestinationProbe />
       </span>
     );
@@ -68,7 +71,9 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   reportDestination = null;
+  modelBannerMounted = true;
   vi.clearAllMocks();
+  rpc.call.mockImplementation(defaultRpcImplementation);
 });
 const target = {
   projectId: "p",
@@ -515,6 +520,196 @@ it("restores the chosen project root separately from its branch", async () => {
   }
 });
 
+it("restores a chosen project root with the root launch settings", async () => {
+  const key = draftKey(sectionTarget);
+  const popup = () => (
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />
+  );
+  const view = render(popup());
+  await screen.findByText(key);
+  await act(async () =>
+    reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+  );
+  view.unmount();
+  expect(readDraftModel(key)).toMatchObject({
+    destination: { projectId: "p", hostId: "h", folderId: null },
+  });
+  rpc.call.mockClear();
+  render(popup());
+  await screen.findByText(key);
+  expect(rpc.call).toHaveBeenCalledWith(
+    "execution_launch_read",
+    expect.objectContaining({ projectId: "p", folderId: null, hostId: "h" }),
+  );
+  expect(props.defaultEnvironment).toMatchObject({
+    environmentProviderId: "project-checkout",
+    inputs: { path: "/a" },
+  });
+  rpc.call.mockClear();
+  await act(async () =>
+    send({ projectId: "p", environment: props.defaultEnvironment }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: null,
+      request: expect.objectContaining({
+        environment: expect.objectContaining({
+          environmentProviderId: "project-checkout",
+        }),
+      }),
+    }),
+  );
+});
+
+it("restores a chosen section with that section's launch settings", async () => {
+  const key = draftKey(sectionTarget);
+  const newSection = {
+    id: "f-new",
+    projectId: "p",
+    name: "New section",
+    path: "/a/new",
+    parentId: null,
+    hostId: "h2",
+  };
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: {
+        folderId?: string | null;
+      },
+    ) => {
+      if (method !== "execution_launch_read") return { id: "new" };
+      return input?.folderId === "f-new"
+        ? { place: { hostId: "h2", path: "/a/new" }, effective: {} }
+        : { place: { hostId: "h", path: "/a/old" }, effective: {} };
+    },
+  );
+  const popup = () => (
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder, newSection]}
+      close={vi.fn()}
+    />
+  );
+  const view = render(popup());
+  await screen.findByText(key);
+  await act(async () =>
+    reportDestination?.({ projectId: "p", hostId: "h2", folderId: "f-new" }),
+  );
+  view.unmount();
+  rpc.call.mockClear();
+  render(popup());
+  await screen.findByText(key);
+  expect(rpc.call).toHaveBeenCalledWith(
+    "execution_launch_read",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "f-new",
+      hostId: "h2",
+    }),
+  );
+  expect(props.defaultEnvironment).toMatchObject({
+    environmentProviderId: "section",
+    machine: { type: "existing", hostId: "h2" },
+    inputs: { folderId: "f-new" },
+  });
+  rpc.call.mockClear();
+  await act(async () =>
+    send({ projectId: "p", environment: props.defaultEnvironment }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "f-new",
+      hostId: "h2",
+      request: expect.objectContaining({
+        environment: expect.objectContaining({
+          inputs: { folderId: "f-new" },
+        }),
+      }),
+    }),
+  );
+});
+
+it("restores a picked section branch on the picked machine", async () => {
+  const initial = editor.selection;
+  const key = draftKey(sectionTarget);
+  const newSection = {
+    id: "f-new",
+    projectId: "p",
+    name: "New section",
+    path: "/a/new",
+    parentId: null,
+    hostId: "h2",
+  };
+  const branchEnvironment = {
+    type: "host",
+    hostId: "h2",
+    workspace: {
+      type: "managed-worktree",
+      baseBranch: { kind: "named", name: "release" },
+    },
+  } as const;
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: {
+        folderId?: string | null;
+      },
+    ) => {
+      if (method !== "execution_launch_read") return { id: "new" };
+      return input?.folderId === "f-new"
+        ? {
+            place: { hostId: "h2", path: "/a/new" },
+            effective: { environment: { value: "worktree" } },
+          }
+        : { place: { hostId: "h", path: "/a/old" }, effective: {} };
+    },
+  );
+  const popup = () => (
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder, newSection]}
+      close={vi.fn()}
+    />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h2", folderId: "f-new" }),
+    );
+    editor.selection = { ...initial, environment: branchEnvironment };
+    view.rerender(popup());
+    view.unmount();
+    rpc.call.mockClear();
+    render(popup());
+    await screen.findByText(key);
+    expect(props.defaultEnvironment).toEqual(branchEnvironment);
+    rpc.call.mockClear();
+    await act(async () =>
+      send({ projectId: "p", environment: branchEnvironment }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({
+        projectId: "p",
+        folderId: "f-new",
+        hostId: "h2",
+      }),
+    );
+  } finally {
+    editor.selection = initial;
+  }
+});
+
 it("submits a picked section even when its launch settings use a worktree", async () => {
   render(
     <ComposePopup
@@ -870,8 +1065,150 @@ it("does not carry the original launch environment into a switched project", asy
     await screen.findByText(key);
     expect(props.defaultProjectId).toBe("other");
     expect(props.defaultEnvironment).toBeUndefined();
+    rpc.call.mockClear();
+    spawn.mockClear();
+    await act(async () => send({ projectId: "other" }));
+    expect(spawn).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "other" }),
+    );
+    expect(rpc.call).not.toHaveBeenCalledWith("spawn", expect.anything());
   } finally {
     editor.selection = initial;
+  }
+});
+
+it("submits and restores a picked section of another project", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const branchEnvironment = {
+    type: "host",
+    hostId: "h2",
+    workspace: {
+      type: "managed-worktree",
+      baseBranch: { kind: "named", name: "release" },
+    },
+  } as const;
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: {
+        projectId?: string;
+        folderId?: string | null;
+      },
+    ) => {
+      if (method !== "execution_launch_read") return { id: "new" };
+      return input?.projectId === "other" && input.folderId === "f-other"
+        ? {
+            place: { hostId: "h2", path: "/b/section" },
+            effective: { environment: { value: "worktree" } },
+          }
+        : { place: { hostId: "h", path: "/a" }, effective: {} };
+    },
+  );
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    await act(async () =>
+      reportDestination?.({
+        projectId: "other",
+        hostId: "h2",
+        folderId: "f-other",
+      }),
+    );
+    editor.selection = {
+      ...initial,
+      projectId: "other",
+      environment: branchEnvironment,
+    };
+    view.rerender(popup());
+    rpc.call.mockClear();
+    await act(async () =>
+      send({ projectId: "other", environment: branchEnvironment }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({
+        projectId: "other",
+        folderId: "f-other",
+        hostId: "h2",
+      }),
+    );
+    expect(spawn).not.toHaveBeenCalled();
+    view.unmount();
+
+    localStorage.setItem(
+      key + ":model:v1",
+      JSON.stringify({
+        projectId: "other",
+        destination: {
+          projectId: "other",
+          hostId: "h2",
+          folderId: "f-other",
+        },
+        environment: branchEnvironment,
+      }),
+    );
+    rpc.call.mockClear();
+    render(popup());
+    await screen.findByText(key);
+    expect(rpc.call).toHaveBeenCalledWith(
+      "execution_launch_read",
+      expect.objectContaining({
+        projectId: "other",
+        folderId: "f-other",
+        hostId: "h2",
+      }),
+    );
+    expect(props).toMatchObject({
+      defaultProjectId: "other",
+      defaultEnvironment: branchEnvironment,
+    });
+  } finally {
+    editor.selection = initial;
+    editor.isEmpty = true;
+  }
+});
+
+it("saves a project switch when BB remounts the model observer", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = { ...initial, projectId: "other" };
+    modelBannerMounted = false;
+    view.rerender(popup());
+    modelBannerMounted = true;
+    view.rerender(popup());
+    expect(readDraftModel(key)).toMatchObject({ defaultProjectId: "other" });
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+it("hides an allowed error fallback while its catalog is not loaded", async () => {
+  registerErrorCatalog(null);
+  try {
+    const text = await popupErrorText(
+      new Error(
+        "internal fallback with /secret/path" +
+          USER_ERROR_MARK +
+          JSON.stringify({
+            id: "srv_workspace_mismatch",
+            params: { section: "Website" },
+          }),
+      ),
+    );
+    expect(text).toBe("Couldn't create the chat. Try again.");
+    expect(text).not.toContain("/secret/path");
+  } finally {
+    registerErrorCatalog(errorCatalog);
   }
 });
 
@@ -890,8 +1227,8 @@ it("hides the fallback of an unknown tagged error", async () => {
   expect(alert.textContent).not.toContain("/secret/log");
 });
 
-it("shows a known safe launch error", () => {
-  const text = popupErrorText(
+it("shows a known safe launch error", async () => {
+  const text = await popupErrorText(
     new Error(
       "fallback must not be needed" +
         USER_ERROR_MARK +

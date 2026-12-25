@@ -337,11 +337,12 @@ export function ComposerProjectChip() {
               }
             : {}),
         });
-        reportPopupDestination?.({
-          projectId: entry.projectId,
-          folderId: entry.kind === "section" && folder ? folder.id : null,
-          ...(hostId ? { hostId } : {}),
-        });
+        if (folder)
+          reportPopupDestination?.({
+            projectId: entry.projectId,
+            folderId: entry.kind === "section" ? folder.id : null,
+            ...(hostId ? { hostId } : {}),
+          });
         pfDebug("composer-chip", "selection applied", {
           projectId: entry.projectId,
           environmentProviderId,

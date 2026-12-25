@@ -63,6 +63,7 @@ export function SectionEnvironmentInputs({
   const nav = useBbNavigate();
   const reportPopupDestination = usePopupDestinationReporter();
   const rootRef = useRef<HTMLDivElement>(null);
+  const emittedFolderId = useRef<string | null>(null);
   const listQuery = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "list",
@@ -77,11 +78,12 @@ export function SectionEnvironmentInputs({
   );
   const error = listQuery.error ? errorText(listQuery.error) : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
+  useSyncExternalStore(subscribePick, currentPick, currentPick);
   const valueFolderId =
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
       : "";
-  const chosen = valueFolderId || (recallPick(projectId, hostId) ?? "");
+  const chosen = recallPick(projectId, hostId) ?? valueFolderId;
   const options = useMemo(
     () =>
       tree && projectId && hostId
@@ -91,6 +93,10 @@ export function SectionEnvironmentInputs({
         : [],
     [tree, projectId, hostId],
   );
+  useEffect(() => {
+    if (valueFolderId && emittedFolderId.current === valueFolderId)
+      emittedFolderId.current = null;
+  }, [valueFolderId]);
   // Keep BB's inputs state synchronized with the tree: block a removed section
   // and mark a recalled pick ready so submission is never stuck on "Configure".
   useEffect(() => {
@@ -102,8 +108,14 @@ export function SectionEnvironmentInputs({
       });
       return;
     }
-    if (chosen && chosen !== valueFolderId) {
+    if (
+      chosen &&
+      chosen !== valueFolderId &&
+      emittedFolderId.current !== chosen
+    ) {
       onChange({ status: "ready", value: { folderId: chosen } });
+      if (projectId && hostId)
+        reportPopupDestination?.({ projectId, hostId, folderId: chosen });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree, chosen, valueFolderId, options]);
@@ -134,13 +146,16 @@ export function SectionEnvironmentInputs({
       });
       return;
     }
+    emittedFolderId.current = folderId || null;
     onChange(
       folderId
         ? { status: "ready", value: { folderId } }
         : { status: "blocked", reason: t("Выберите раздел проекта.") },
     );
-    if (folderId && projectId && hostId)
+    if (folderId && projectId && hostId) {
+      rememberPick({ projectId, hostId, folderId });
       reportPopupDestination?.({ projectId, hostId, folderId });
+    }
   };
   return (
     <div

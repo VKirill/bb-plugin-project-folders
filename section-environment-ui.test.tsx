@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { installTestMatchMedia } from "./test-match-media";
 import {
   composerEnvironmentId,
   environmentLabel,
+  rememberPick,
   sectionOptions,
   SECTION_ENVIRONMENT_ID,
 } from "./section-tree";
@@ -34,7 +35,10 @@ beforeAll(async () => {
   installTestMatchMedia();
   app = await loadPluginApp(() => import("./app"));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  rememberPick(null);
+});
 
 describe("the control BB renders for it", () => {
   it("keeps parents before children and counts the depth", () => {
@@ -88,6 +92,46 @@ describe("the control BB renders for it", () => {
     ]);
     fireEvent.click(items[1]!);
     expect(changes).toEqual([{ status: "ready", value: { folderId: "f2" } }]);
+    view.lifecycle.unmount();
+  });
+  it("follows a section picked outside after the input already has a value", async () => {
+    const registration = app.environmentProviderInputs.find(
+      (r) => r.environmentProviderId === SECTION_ENVIRONMENT_ID,
+    )!;
+    const changes: unknown[] = [];
+    const view = renderSlot(
+      { id: "inputs", component: registration.component },
+      {
+        projectId: "p1",
+        target: { kind: "existing-host", hostId: "h1" },
+        value: { folderId: "f1" },
+        onChange: (next: unknown) => changes.push(next),
+      },
+      {
+        rpc: {
+          list: () => ({
+            folders: [section, nested, group, remote],
+            roots: [root],
+            bindings: {},
+            places: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mac", connected: true }],
+          }),
+        },
+      },
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: "Project section" }),
+      ).toBeTruthy(),
+    );
+    act(() => rememberPick({ projectId: "p1", hostId: "h1", folderId: "f2" }));
+    await waitFor(() =>
+      expect(changes).toContainEqual({
+        status: "ready",
+        value: { folderId: "f2" },
+      }),
+    );
     view.lifecycle.unmount();
   });
   it("blocks submission instead of sending a section that is gone", async () => {

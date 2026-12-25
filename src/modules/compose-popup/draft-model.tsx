@@ -3,13 +3,14 @@ import { useComposer, type ComposerSelection } from "@get-bb/plugin-sdk/app";
 
 import { PERMISSION_MODES, type PermissionMode } from "../../../execution";
 import { draftBranch } from "./draft-branch";
-import type { PopupDestinationPlace } from "./destination-context";
+import type { PopupDestination } from "./destination-context";
 
 type Draft = {
   key: string;
   projectId: string;
   sent: boolean;
-  destination?: PopupDestinationPlace;
+  destination?: PopupDestination;
+  initialValue?: string;
 };
 export type DraftModelSettings = {
   defaultProjectId?: string;
@@ -21,7 +22,7 @@ export type DraftModelSettings = {
   defaultEnvironment?: ComposerSelection["environment"];
 };
 export type StoredDraftModel = DraftModelSettings & {
-  destination?: PopupDestinationPlace;
+  destination?: PopupDestination;
 };
 const DraftContext = createContext<Draft | null>(null);
 export const PopupDraftProvider = DraftContext.Provider;
@@ -30,11 +31,7 @@ function storageKey(key: string) {
   return key + ":model:v1";
 }
 
-export function readDraftModel(
-  key: string,
-  hostId?: string,
-  targetProjectId?: string,
-): StoredDraftModel {
+export function readDraftModel(key: string, hostId?: string): StoredDraftModel {
   try {
     const raw = localStorage.getItem(storageKey(key));
     if (!raw) return {};
@@ -49,28 +46,32 @@ export function readDraftModel(
       destination,
     } = JSON.parse(raw);
     const mode = PERMISSION_MODES.find((item) => item === permissionMode);
-    const foreignProject =
-      typeof projectId === "string" &&
-      projectId !== "" &&
-      typeof targetProjectId === "string" &&
-      projectId !== targetProjectId;
-    const branch = draftBranch(
-      environment,
-      foreignProject ? undefined : hostId,
-    );
-    const place =
+    const branch = draftBranch(environment, hostId);
+    const placeData =
       destination &&
       typeof destination === "object" &&
-      !Array.isArray(destination) &&
-      ((destination as { folderId?: unknown }).folderId === null ||
-        typeof (destination as { folderId?: unknown }).folderId === "string")
+      !Array.isArray(destination)
+        ? (destination as {
+            projectId?: unknown;
+            folderId?: unknown;
+            hostId?: unknown;
+          })
+        : null;
+    const destinationProjectId =
+      typeof placeData?.projectId === "string" && placeData.projectId
+        ? placeData.projectId
+        : typeof projectId === "string" && projectId
+          ? projectId
+          : undefined;
+    const place =
+      placeData &&
+      destinationProjectId &&
+      (placeData.folderId === null || typeof placeData.folderId === "string")
         ? {
-            folderId: (destination as { folderId: string | null }).folderId,
-            ...(typeof (destination as { hostId?: unknown }).hostId ===
-              "string" && (destination as { hostId?: unknown }).hostId
-              ? {
-                  hostId: (destination as { hostId: string }).hostId,
-                }
+            projectId: destinationProjectId,
+            folderId: placeData.folderId,
+            ...(typeof placeData.hostId === "string" && placeData.hostId
+              ? { hostId: placeData.hostId }
               : {}),
           }
         : undefined;
@@ -115,6 +116,40 @@ function persist(key: string, value: string | null) {
 export function finishDraft(draft: Draft) {
   draft.sent = true;
   persist(draft.key, null);
+  observations.delete(draft.key);
+}
+
+export function draftModelValue(
+  selection: {
+    projectId?: string;
+    providerId?: string;
+    model?: string;
+    reasoningLevel?: string;
+    serviceTier?: string;
+    permissionMode?: PermissionMode;
+    environment?: ComposerSelection["environment"];
+  },
+  fallbackProjectId: string,
+  destination?: PopupDestination,
+) {
+  const projectId = selection.projectId ?? fallbackProjectId;
+  return JSON.stringify({
+    projectId,
+    providerId: selection.providerId,
+    model: selection.model,
+    reasoningLevel: selection.reasoningLevel,
+    serviceTier: selection.serviceTier,
+    permissionMode: selection.permissionMode,
+    environment: draftBranch(selection.environment),
+    destination: destination?.projectId === projectId ? destination : undefined,
+  });
+}
+
+type Observation = { value: string; empty: boolean };
+const observations = new Map<string, Observation>();
+
+export function forgetDraftObservation(key: string) {
+  observations.delete(key);
 }
 
 // BB binds useComposer to the editor inside this bare banner. Ignore other
@@ -127,32 +162,23 @@ export function PopupModelBanner() {
 function ModelObserver({ draft }: { draft: Draft }) {
   const composer = useComposer();
   const { selection, isEmpty, isSubmitting } = composer;
-  const previous = useRef<{ value: string; empty: boolean } | null>(null);
+  const previous = useRef<Observation | null>(
+    observations.get(draft.key) ?? null,
+  );
   useLayoutEffect(() => {
     if (draft.sent || isSubmitting || !selection) return;
-    const { providerId, model, reasoningLevel, serviceTier } = selection;
-    const projectId = selection.projectId ?? draft.projectId;
-    if (
-      !projectId &&
-      !providerId &&
-      !selection.permissionMode &&
-      !selection.environment
-    )
-      return;
-    const value = JSON.stringify({
-      projectId,
-      providerId,
-      model,
-      reasoningLevel,
-      serviceTier,
-      permissionMode: selection.permissionMode,
-      environment: draftBranch(selection.environment),
-      destination: draft.destination,
-    });
-    const last = previous.current;
-    previous.current = { value, empty: isEmpty };
+    const value = draftModelValue(
+      selection,
+      draft.projectId,
+      draft.destination,
+    );
+    const last = previous.current ?? observations.get(draft.key) ?? null;
+    const baseline = last?.value ?? draft.initialValue;
+    const next = { value, empty: isEmpty };
+    previous.current = next;
+    observations.set(draft.key, next);
     if (last && !last.empty && isEmpty) persist(draft.key, null);
-    else if (!isEmpty || (last && last.value !== value))
+    else if (!isEmpty || (baseline !== undefined && baseline !== value))
       persist(draft.key, value);
   }, [draft, selection, isEmpty, isSubmitting]);
   return null;

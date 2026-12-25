@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
 } from "react";
@@ -20,20 +21,25 @@ import {
 import { managedWorktreeEnvironment } from "../../../execution";
 import { SECTION_ENVIRONMENT_ID } from "../../../section-tree";
 import { t, direction } from "../../../i18n";
-import { errorText } from "../../../error-text";
+import {
+  ensureErrorCatalogLoaded,
+  errorText,
+} from "../../../error-text";
 import { parseRawUserError } from "../../../user-error-parse";
 import type { ComposerRequest, rpcContract, Folder } from "../../../server";
 import { anchorOf, isGroupFolder } from "../tree-data";
 
 import {
+  draftModelValue,
   finishDraft,
+  forgetDraftObservation,
   PopupDraftProvider,
   readDraftModel,
   type DraftModelSettings,
 } from "./draft-model";
 import {
   PopupDestinationProvider,
-  type PopupDestinationPlace,
+  type PopupDestination,
 } from "./destination-context";
 
 export type PopupTarget = {
@@ -48,7 +54,13 @@ type Session = {
   settings: DraftModelSettings;
   projectId: string;
   launchEnvironment: Seeds["defaultEnvironment"];
-  destination?: PopupDestinationPlace;
+  destination?: PopupDestination;
+  initialValue?: string;
+};
+type SpawnDestination = {
+  projectId: string;
+  folderId: string | null;
+  hostId?: string;
 };
 
 export function popupHostId(
@@ -80,11 +92,19 @@ const SAFE_POPUP_ERROR_IDS = new Set([
   "srv_chat_place_blocked",
 ]);
 
-export function popupErrorText(error: unknown): string {
+export async function popupErrorText(error: unknown): Promise<string> {
   const raw =
     error instanceof Error ? error.message || String(error) : String(error);
   const tagged = parseRawUserError(raw);
-  if (tagged && SAFE_POPUP_ERROR_IDS.has(tagged.id)) return errorText(error);
+  if (tagged && SAFE_POPUP_ERROR_IDS.has(tagged.id)) {
+    let entries: Record<string, string> | null = null;
+    try {
+      entries = await ensureErrorCatalogLoaded();
+    } catch {
+      entries = null;
+    }
+    if (entries && Object.hasOwn(entries, tagged.id)) return errorText(error);
+  }
   return t("Не удалось создать чат. Повторите попытку.");
 }
 
@@ -120,33 +140,84 @@ function sectionOfEnvironment(
 function spawnDestination(
   target: PopupTarget,
   initialEnvironment: NewThreadRequest["environment"] | undefined,
-  choice: (PopupDestinationPlace & { projectId: string }) | undefined,
+  choice: PopupDestination | undefined,
   request: NewThreadRequest,
-) {
-  const originalFolderId = target.root ? null : (target.folder?.id ?? null);
+): SpawnDestination | null {
+  const requestProjectId =
+    typeof request.projectId === "string" ? request.projectId : null;
+  if (!requestProjectId) return null;
   const environment = request.environment as
     NewThreadRequest["environment"] | undefined;
   const activeChoice =
-    choice?.projectId === target.projectId ? choice : undefined;
+    choice?.projectId === requestProjectId ? choice : undefined;
   if (activeChoice)
     return {
+      projectId: requestProjectId,
       folderId: activeChoice.folderId,
       hostId:
         hostOfEnvironment(environment) ??
         activeChoice.hostId ??
-        target.hostId ??
-        target.folder?.hostId,
+        (requestProjectId === target.projectId
+          ? (target.hostId ?? target.folder?.hostId)
+          : undefined),
     };
+  if (requestProjectId !== target.projectId || !target.folder) return null;
+  const originalFolderId = target.root ? null : (target.folder.id ?? null);
   let folderId = originalFolderId;
   const selectedSection = sectionOfEnvironment(environment);
   const initialSection = sectionOfEnvironment(initialEnvironment);
   if (selectedSection && selectedSection !== initialSection)
     folderId = selectedSection;
   return {
+    projectId: requestProjectId,
     folderId,
     hostId:
-      hostOfEnvironment(environment) ?? target.hostId ?? target.folder?.hostId,
+      hostOfEnvironment(environment) ?? target.hostId ?? target.folder.hostId,
   };
+}
+
+function requestWithDestination(
+  request: NewThreadRequest,
+  destination: SpawnDestination,
+) {
+  const environment = request.environment as
+    NewThreadRequest["environment"] | undefined;
+  if (
+    !destination.folderId ||
+    !environment ||
+    environment.type !== "provider" ||
+    environment.environmentProviderId !== SECTION_ENVIRONMENT_ID
+  )
+    return request;
+  const inputs =
+    environment.inputs &&
+    typeof environment.inputs === "object" &&
+    !Array.isArray(environment.inputs)
+      ? { ...environment.inputs }
+      : {};
+  if ((inputs as { folderId?: unknown }).folderId === destination.folderId)
+    return request;
+  return {
+    ...request,
+    environment: {
+      ...environment,
+      inputs: { ...inputs, folderId: destination.folderId },
+    },
+  };
+}
+
+function seedSectionId(
+  folders: readonly Folder[],
+  folderId: string | null,
+  targetFolder?: Folder,
+) {
+  if (!folderId) return null;
+  const folder =
+    targetFolder?.id === folderId
+      ? targetFolder
+      : folders.find((item) => item.id === folderId);
+  if (!folder) return folderId;
+  return anchorOf(folders, folder)?.id ?? null;
 }
 
 export function ComposePopup({
@@ -164,57 +235,92 @@ export function ComposePopup({
   const [sending, setSending] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [destinationChoice, setDestinationChoice] = useState<
-    PopupDestinationPlace | undefined
+    PopupDestination | undefined
   >();
   const { folder, root, projectId } = target;
-  const reportDestination = useCallback(
-    (next: PopupDestinationPlace & { projectId: string }) => {
-      setDestinationChoice(
-        next.projectId === projectId
-          ? {
-              folderId: next.folderId,
-              ...(next.hostId ? { hostId: next.hostId } : {}),
-            }
-          : undefined,
-      );
-    },
-    [projectId],
-  );
+  const reportDestination = useCallback((next: PopupDestination) => {
+    setDestinationChoice(next);
+  }, []);
   const hostId = target.hostId ?? folder?.hostId;
   const key = draftKey(target);
   const folderId = root ? null : (folder?.id ?? null);
-  const anchor = folder && !root ? anchorOf(folders, folder) : null;
-  const sectionId = anchor?.id;
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
   useEffect(() => {
     let live = true;
-    const ready = (seeds: Seeds, launchHostId?: string) => {
-      const stored = readDraftModel(key, launchHostId, projectId);
+    const ready = (
+      seeds: Seeds,
+      launchHostId?: string,
+      hasStoredDraft = false,
+    ) => {
+      if (!live) return;
+      const stored = readDraftModel(key, launchHostId);
       const { destination, ...settings } = stored;
       const sessionProjectId =
         typeof settings.defaultProjectId === "string"
           ? settings.defaultProjectId
           : projectId;
+      const activeDestination =
+        destination?.projectId === sessionProjectId ? destination : undefined;
+      const merged = { ...seeds, ...settings };
+      const initialValue = hasStoredDraft
+        ? draftModelValue(
+            {
+              projectId: sessionProjectId,
+              providerId: merged.defaultProviderId,
+              model: merged.defaultModel,
+              reasoningLevel: merged.defaultReasoningLevel,
+              serviceTier: merged.defaultServiceTier,
+              permissionMode: merged.defaultPermissionMode,
+              environment: merged.defaultEnvironment,
+            },
+            sessionProjectId,
+            activeDestination,
+          )
+        : undefined;
       setSession({
-        seeds: sessionProjectId === projectId ? seeds : {},
+        seeds,
         settings,
         projectId: sessionProjectId,
         launchEnvironment: seeds.defaultEnvironment,
-        ...(destination ? { destination } : {}),
+        ...(activeDestination ? { destination: activeDestination } : {}),
+        ...(initialValue ? { initialValue } : {}),
       });
     };
-    if (!folder) {
-      ready({}, hostId);
+    const initial = readDraftModel(key);
+    const initialProjectId =
+      typeof initial.defaultProjectId === "string"
+        ? initial.defaultProjectId
+        : projectId;
+    const initialDestination =
+      initial.destination?.projectId === initialProjectId
+        ? initial.destination
+        : undefined;
+    const sameProject = initialProjectId === projectId;
+    const hasStoredDraft = Object.keys(initial).length > 0;
+    if (!initialDestination && (!folder || !sameProject)) {
+      ready({}, undefined, hasStoredDraft);
       return;
     }
+    const launchFolderId = initialDestination
+      ? initialDestination.folderId
+      : folderId;
+    const launchHostId =
+      initialDestination?.hostId ?? (sameProject ? hostId : undefined);
     rpc
       .call("execution_launch_read", {
-        projectId,
-        folderId,
-        ...(hostId ? { hostId } : {}),
+        projectId: initialProjectId,
+        folderId: launchFolderId,
+        ...(launchHostId ? { hostId: launchHostId } : {}),
       })
       .then(({ place, effective }) => {
         if (!live) return;
         const model = effective.model;
+        const sectionId = seedSectionId(
+          foldersRef.current,
+          launchFolderId,
+          folder,
+        );
         ready(
           {
             defaultProviderId: model?.providerId,
@@ -237,15 +343,20 @@ export function ComposePopup({
                   },
           },
           place.hostId,
+          hasStoredDraft,
         );
       })
       .catch((e) => {
-        if (live) setError(popupErrorText(e));
+        if (!live) return;
+        void popupErrorText(e).then((safe) => {
+          if (live) setError(safe);
+        });
       });
     return () => {
       live = false;
     };
-  }, [rpc, folder, projectId, folderId, hostId, sectionId, key]);
+  }, [rpc, folder, projectId, folderId, hostId, key]);
+  useEffect(() => () => forgetDraftObservation(key), [key]);
   const draft = useMemo(
     () =>
       session
@@ -254,6 +365,7 @@ export function ComposePopup({
             projectId: session.projectId,
             sent: false,
             destination: destinationChoice ?? session.destination,
+            initialValue: session.initialValue,
           }
         : null,
     [key, session, destinationChoice],
@@ -296,22 +408,23 @@ export function ComposePopup({
                   setSending(true);
                   setError("");
                   try {
-                    if (folder && request.projectId === projectId) {
-                      const destination = spawnDestination(
-                        target,
-                        session.launchEnvironment,
-                        draft.destination
-                          ? { ...draft.destination, projectId }
-                          : undefined,
-                        request,
-                      );
+                    const destination = spawnDestination(
+                      target,
+                      session.launchEnvironment,
+                      draft.destination,
+                      request,
+                    );
+                    if (destination) {
                       await rpc.call("spawn", {
-                        projectId,
+                        projectId: destination.projectId,
                         folderId: destination.folderId,
                         ...(destination.hostId
                           ? { hostId: destination.hostId }
                           : {}),
-                        request: request as unknown as ComposerRequest,
+                        request: requestWithDestination(
+                          request,
+                          destination,
+                        ) as unknown as ComposerRequest,
                       });
                     } else {
                       // A new project must never receive the old project's folder or host override.
@@ -320,7 +433,7 @@ export function ComposePopup({
                     finishDraft(draft);
                     close();
                   } catch (e) {
-                    const safe = popupErrorText(e);
+                    const safe = await popupErrorText(e);
                     setError(safe);
                     setSending(false);
                     throw new Error(safe);
