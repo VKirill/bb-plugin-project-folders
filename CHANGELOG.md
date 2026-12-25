@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+
+- Show optional local timestamps above user messages, agent replies, or both. The setting is off by default, supports 12- or 24-hour clocks and optional seconds, and hovering a timestamp shows the full date in the device time zone. Thanks to @Karatt for [#50](https://github.com/VKirill/bb-plugin-project-folders/pull/50).
+- Refresh the locked Hono patch release to clear the current low-severity npm audit advisory.
+
 ## 0.22.0
 
 - Filter the sidebar by pinned chats, alone or combined with **Unread**, **Working**, and search, without duplicating matching branches. Thanks to @VKirill for [#45](https://github.com/VKirill/bb-plugin-project-folders/pull/45) and to @alexstroganovru for the original contribution in [#42](https://github.com/VKirill/bb-plugin-project-folders/pull/42).

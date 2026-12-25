@@ -1,3 +1,4 @@
+import { MessageTimeSettings } from "./src/modules/message-time";
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -308,6 +309,10 @@ export function ChatSettings() {
           />
         </SettingRow>
       </SettingsGroup>
+      <MessageTimeSettings
+        value={prefs.view.messageTime}
+        save={(messageTime) => view({ messageTime })}
+      />
       <SettingsGroup
         title={t("Вид дерева")}
         hint={t("Настройки общие для всех устройств.")}

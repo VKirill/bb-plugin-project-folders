@@ -1,6 +1,7 @@
 import { ThreadSectionLabel } from "./thread-section-label";
 import { ComposePopup, type PopupTarget } from "./src/modules/compose-popup/popup";
 import { useChatSettings } from "./chat-settings-hook";
+import { MessageTime } from "./src/modules/message-time";
 import {
   Glyph,
   rowDecoration,
@@ -2624,6 +2625,13 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  if (typeof app.slots.experimental_messageMetadata === "function") {
+    app.slots.experimental_messageMetadata({
+      id: "message-time",
+      placement: "above",
+      component: MessageTime,
+    });
+  }
   registerThreadFlagIcon(app);
   registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
