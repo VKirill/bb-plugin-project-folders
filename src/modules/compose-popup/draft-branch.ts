@@ -1,6 +1,6 @@
 import type { ComposerSelection } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
-import { GIT_WORKTREE_PROVIDER_ID } from "../section-spawn/models/worktree";
+import { GIT_WORKTREE_PROVIDER_ID } from "../section-spawn";
 
 const name = z.string().min(1);
 const machine = z.object({ type: z.literal("existing"), hostId: name });

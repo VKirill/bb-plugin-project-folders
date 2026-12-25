@@ -1,10 +1,19 @@
 import { createContext, useContext, useLayoutEffect, useRef } from "react";
-import { useComposer } from "@get-bb/plugin-sdk/app";
+import { useComposer, type ComposerSelection } from "@get-bb/plugin-sdk/app";
 
-import { PERMISSION_MODES } from "../../../execution";
+import { PERMISSION_MODES, type PermissionMode } from "../../../execution";
 import { draftBranch } from "./draft-branch";
 
 type Draft = { key: string; projectId: string; sent: boolean };
+export type DraftModelSettings = {
+  defaultProjectId?: string;
+  defaultProviderId?: string;
+  defaultModel?: string;
+  defaultReasoningLevel?: string;
+  defaultServiceTier?: string;
+  defaultPermissionMode?: PermissionMode;
+  defaultEnvironment?: ComposerSelection["environment"];
+};
 const DraftContext = createContext<Draft | null>(null);
 export const PopupDraftProvider = DraftContext.Provider;
 
@@ -12,11 +21,15 @@ function storageKey(key: string) {
   return key + ":model:v1";
 }
 
-export function readDraftModel(key: string, hostId?: string) {
+export function readDraftModel(
+  key: string,
+  hostId?: string,
+): DraftModelSettings {
   try {
     const raw = localStorage.getItem(storageKey(key));
     if (!raw) return {};
     const {
+      projectId,
       providerId,
       model,
       reasoningLevel,
@@ -26,7 +39,10 @@ export function readDraftModel(key: string, hostId?: string) {
     } = JSON.parse(raw);
     const mode = PERMISSION_MODES.find((item) => item === permissionMode);
     const branch = draftBranch(environment, hostId);
-    const defaults = {
+    const defaults: DraftModelSettings = {
+      ...(typeof projectId === "string" && projectId
+        ? { defaultProjectId: projectId }
+        : {}),
       ...(mode ? { defaultPermissionMode: mode } : {}),
       ...(branch ? { defaultEnvironment: branch } : {}),
     };
@@ -78,12 +94,17 @@ function ModelObserver({ draft }: { draft: Draft }) {
   const previous = useRef<{ value: string; empty: boolean } | null>(null);
   useLayoutEffect(() => {
     if (draft.sent || isSubmitting || !selection) return;
-    const { projectId, providerId, model, reasoningLevel, serviceTier } =
-      selection;
-    if (projectId && projectId !== draft.projectId) return;
-    if (!providerId && !selection.permissionMode && !selection.environment)
+    const { providerId, model, reasoningLevel, serviceTier } = selection;
+    const projectId = selection.projectId ?? draft.projectId;
+    if (
+      !projectId &&
+      !providerId &&
+      !selection.permissionMode &&
+      !selection.environment
+    )
       return;
     const value = JSON.stringify({
+      projectId,
       providerId,
       model,
       reasoningLevel,

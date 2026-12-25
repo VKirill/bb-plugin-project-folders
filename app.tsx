@@ -1,5 +1,10 @@
 import { ThreadSectionLabel } from "./thread-section-label";
-import { ComposePopup, type PopupTarget } from "./src/modules/compose-popup/popup";
+import {
+  ComposePopup,
+  PopupModelBanner,
+  popupHostId,
+  type PopupTarget,
+} from "./src/modules/compose-popup";
 import { useChatSettings } from "./chat-settings-hook";
 import { MessageTime } from "./src/modules/message-time";
 import {
@@ -46,7 +51,6 @@ import {
   useState,
   useRef,
 } from "react";
-import { PopupModelBanner } from "./src/modules/compose-popup/draft-model";
 import {
   definePluginApp,
   useBbNavigate,
@@ -1082,7 +1086,12 @@ function Tree(props: PluginThreadListProps) {
   const personalProject = projects.find((p) => p.isPersonal);
   const open = (f: Folder, root: boolean, hostScope?: string) => {
     if (prefs.view.composePopup) {
-      setPopup({ projectId: f.projectId, folder: f, root, hostId: hostScope ?? f.hostId });
+      setPopup({
+        projectId: f.projectId,
+        folder: f,
+        root,
+        hostId: popupHostId(f, root, hostScope),
+      });
       return;
     }
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {

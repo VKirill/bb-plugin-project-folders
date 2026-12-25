@@ -15,6 +15,7 @@
   "Создавать чат в окне поверх текущего": "Créer les chats dans une boîte de dialogue",
   "Создавайте чаты из дерева и панели управления без перехода. Для общего черновика выберите «Новый чат в окне».": "Créez un chat depuis l’arborescence ou le panneau de gestion sans quitter la vue actuelle. Pour un brouillon général, choisissez « Nouveau chat dans une boîte de dialogue ».",
   "Черновик сохранится при закрытии. Проект можно изменить перед отправкой.": "Le brouillon est enregistré à la fermeture. Vous pouvez changer de projet avant l’envoi.",
+  "Не удалось создать чат. Повторите попытку.": "Impossible de créer le chat. Réessayez.",
   "Загрузка устройств…": "Chargement des appareils…",
   "Выберите устройство": "Choisir un appareil",
   "На уровень выше": "Dossier parent",

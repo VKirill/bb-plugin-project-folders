@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { it, expect, vi, afterEach } from "vitest";
 import type { ComposerSelection } from "@get-bb/plugin-sdk/app";
-import { ComposePopup, draftKey } from "./popup";
+import { ComposePopup, draftKey, popupHostId } from "./popup";
 import { PopupModelBanner, readDraftModel } from "./draft-model";
 let props: Record<string, unknown>;
 const editor = {
@@ -86,7 +86,9 @@ it("keeps the draft after failure and changes project without carrying old scope
   await screen.findByText("project-folders:root-p");
   rpc.call.mockRejectedValueOnce(new Error("failed"));
   await act(async () => {
-    await expect(send({ projectId: "p" })).rejects.toThrow("failed");
+    await expect(send({ projectId: "p" })).rejects.toThrow(
+      "Couldn't create the chat. Try again.",
+    );
   });
   expect(close).not.toHaveBeenCalled();
   expect(rpc.call).toHaveBeenLastCalledWith(
@@ -120,6 +122,7 @@ it("restores the native picker per draft until successful submission", async () 
   view.rerender(popup());
   view.unmount();
   const expected = {
+    defaultProjectId: "p",
     defaultProviderId: "codex",
     defaultModel: "two",
     defaultReasoningLevel: "high",
@@ -133,12 +136,20 @@ it("restores the native picker per draft until successful submission", async () 
   expect(props).toMatchObject(expected);
   rpc.call.mockRejectedValueOnce(new Error("failed"));
   await act(async () => {
-    await expect(send({ projectId: "p" })).rejects.toThrow("failed");
+    await expect(send({ projectId: "p" })).rejects.toThrow(
+      "Couldn't create the chat. Try again.",
+    );
   });
   expect(readDraftModel(key)).toEqual(expected);
   editor.selection = { ...initial, projectId: "other" };
   reopened.rerender(popup());
-  expect(readDraftModel(key)).toEqual(expected);
+  expect(readDraftModel(key)).toEqual({
+    defaultProjectId: "other",
+    defaultProviderId: "codex",
+    defaultModel: "one",
+    defaultReasoningLevel: "auto",
+    defaultServiceTier: "default",
+  });
   await act(async () => send({ projectId: "other" }));
   expect(readDraftModel(key)).toEqual({});
   editor.selection = initial;
@@ -267,4 +278,277 @@ it("restores a permission-only change and drops stale branch data", async () => 
   } finally {
     editor.selection = initial;
   }
+});
+
+it("uses the tree machine only for group targets", () => {
+  const folder = {
+    id: "f-device",
+    projectId: "p",
+    name: "Section",
+    path: "/a/section",
+    parentId: null,
+    hostId: "home",
+  };
+  expect(popupHostId(folder, false, "tree-machine")).toBe("home");
+  expect(popupHostId(folder, true, "tree-machine")).toBe("home");
+  expect(popupHostId({ ...folder, kind: "group" }, false, "tree-machine")).toBe(
+    "tree-machine",
+  );
+  expect(popupHostId({ ...folder, kind: "group" }, false)).toBe("home");
+});
+
+const sectionEnvironment = (folderId: string, hostId: string) =>
+  ({
+    type: "provider",
+    environmentProviderId: "section",
+    machine: { type: "existing", hostId },
+    inputs: { folderId },
+  }) as const;
+
+const sectionTarget = {
+  projectId: "p",
+  folder: {
+    id: "f-old",
+    projectId: "p",
+    name: "Old section",
+    path: "/a/old",
+    parentId: null,
+    hostId: "h",
+  },
+};
+
+it("submits the section currently picked in the dialog", async () => {
+  render(
+    <ComposePopup
+      target={sectionTarget}
+      folders={[
+        sectionTarget.folder,
+        {
+          id: "f-new",
+          projectId: "p",
+          name: "New section",
+          path: "/a/new",
+          parentId: null,
+          hostId: "h2",
+        },
+      ]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText("project-folders:f-old");
+  rpc.call.mockClear();
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: sectionEnvironment("f-new", "h2"),
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "f-new",
+      hostId: "h2",
+    }),
+  );
+});
+
+it("uses the project root when a worktree-pinned section is changed to it", async () => {
+  rpc.call.mockImplementationOnce(async () => ({
+    place: { hostId: "h", path: "/a/old" },
+    effective: { environment: { value: "worktree" } },
+  }));
+  render(
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText("project-folders:f-old");
+  rpc.call.mockClear();
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: {
+        type: "provider",
+        environmentProviderId: "project-checkout",
+        machine: { type: "existing", hostId: "h" },
+        inputs: { path: "/a" },
+      },
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: null,
+    }),
+  );
+});
+
+it("uses the project root after a restored branch when the dialog chooses it", async () => {
+  const key = draftKey(sectionTarget);
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "p",
+      environment: {
+        type: "provider",
+        machine: { type: "existing", hostId: "h" },
+        environmentProviderId: "project-checkout",
+        inputs: { branch: { kind: "existing", name: "feature/search" } },
+      },
+    }),
+  );
+  render(
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText(key);
+  rpc.call.mockClear();
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: {
+        type: "provider",
+        environmentProviderId: "project-checkout",
+        machine: { type: "existing", hostId: "h" },
+        inputs: { path: "/a" },
+      },
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({ projectId: "p", folderId: null }),
+  );
+});
+
+it("keeps an unchanged group as the filing target", async () => {
+  const anchor = {
+    id: "f-anchor",
+    projectId: "p",
+    name: "Anchor",
+    path: "/a/anchor",
+    parentId: null,
+    hostId: "h",
+  };
+  const group = {
+    id: "g",
+    projectId: "p",
+    name: "Group",
+    path: "@group/g",
+    parentId: "f-anchor",
+    hostId: "h",
+    kind: "group" as const,
+  };
+  render(
+    <ComposePopup
+      target={{ projectId: "p", folder: group }}
+      folders={[group, anchor]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText("project-folders:g");
+  rpc.call.mockClear();
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: sectionEnvironment("f-anchor", "h"),
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({ projectId: "p", folderId: "g" }),
+  );
+});
+
+it("restores a branch saved for the machine the launch settings chose", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const environment = {
+    ...branchChoices[0],
+    machine: { type: "existing", hostId: "h2" },
+  } as const;
+  const launch = async (method: string) =>
+    method === "execution_launch_read"
+      ? { place: { hostId: "h2", path: "/b" }, effective: {} }
+      : { id: "new" };
+  rpc.call.mockImplementation(launch);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = {
+      ...initial,
+      permissionMode: "accept-edits",
+      environment,
+    };
+    view.rerender(popup());
+    view.unmount();
+    render(popup());
+    await screen.findByText(key);
+    expect(props).toMatchObject({
+      defaultPermissionMode: "accept-edits",
+      defaultEnvironment: environment,
+    });
+  } finally {
+    editor.selection = initial;
+    rpc.call.mockImplementation(async (method: string) =>
+      method === "execution_launch_read"
+        ? { place: { hostId: "h", path: "/a" }, effective: {} }
+        : { id: "new" },
+    );
+  }
+});
+
+it("restores a switched project together with its execution choices", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = {
+      ...initial,
+      projectId: "other",
+      permissionMode: "full",
+      environment: branchChoices[0],
+    };
+    view.rerender(popup());
+    view.unmount();
+    expect(readDraftModel(key)).toMatchObject({
+      defaultProjectId: "other",
+      defaultPermissionMode: "full",
+      defaultEnvironment: branchChoices[0],
+    });
+    render(popup());
+    await screen.findByText(key);
+    expect(props).toMatchObject({
+      defaultProjectId: "other",
+      defaultPermissionMode: "full",
+      defaultEnvironment: branchChoices[0],
+    });
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+it("hides internal launch error details behind a safe message", async () => {
+  rpc.call.mockRejectedValueOnce(
+    new Error("HTTP 500: database password written to /secret/log"),
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("Couldn't create the chat. Try again.");
+  expect(alert.textContent).not.toContain("HTTP 500");
+  expect(alert.textContent).not.toContain("password");
+  expect(alert.textContent).not.toContain("/secret/log");
 });

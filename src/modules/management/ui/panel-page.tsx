@@ -6,7 +6,7 @@ import {
   useState,
   type DragEventHandler,
 } from "react";
-import { ComposePopup, type PopupTarget } from "../../compose-popup/popup";
+import { ComposePopup, type PopupTarget } from "../../compose-popup";
 import { createPortal } from "react-dom";
 import {
   experimental_NewThreadComposer as NewThreadComposer,
