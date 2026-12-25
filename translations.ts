@@ -1,5 +1,7 @@
 // English fallback and Russian translation catalog. User content is never translated.
 export const english = {
+  "Родительская группа": "Parent group",
+  "Группы объединяют проекты и другие группы без создания папок на диске.": "Groups can contain projects and other groups without creating folders on disk.",
   "Git-хостинги": "Git hosting services",
   "Адреса и значки репозиториев в списке проектов.": "Repository addresses and icons in the project list.",
   "Название": "Name",
@@ -16,6 +18,14 @@ export const english = {
   "Ссылка на изображение": "Image URL",
   "Свой сервис": "Custom service",
   "Открыть репозиторий": "Open repository",
+  "Показывать время сообщений": "Show message timestamps",
+  "У моих сообщений": "On my messages",
+  "У ответов агента": "On agent replies",
+  "Показывать секунды": "Show seconds",
+  "24-часовой формат": "24-hour clock",
+  "Время сообщений": "Message timestamps",
+  "Время над сообщениями по часовому поясу устройства.": "Times appear above messages in your device’s time zone.",
+  "Вчера": "Yesterday",
   "Добавьте адрес сервера или SSH-псевдоним и веб-адрес. GitHub, GitLab.com и Bitbucket поддерживаются автоматически.": "Add a server address or SSH alias and its web address. GitHub, GitLab.com and Bitbucket are supported automatically.",
   "Адрес или SSH-псевдоним": "Host or SSH alias",
   "Веб-адрес": "Web address",

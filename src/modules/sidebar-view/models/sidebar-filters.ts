@@ -7,7 +7,7 @@ import {
   projectMachineScopes,
   type MachineInfo,
 } from "../../machine-groups";
-import type { ProjectGroup } from "../../project-groups";
+import { ancestors, type ProjectGroup } from "../../project-groups";
 import {
   includeMatchedBranches,
   isUnreadChat,
@@ -22,7 +22,7 @@ export function buildProjectGroupNameMap(
   projectGroups: readonly ProjectGroup[],
   projectGroupMembers: Readonly<Record<string, string>>,
 ): Map<string, string> {
-  const groupNameById = new Map(projectGroups.map((g) => [g.id, g.name]));
+  const groupNameById = new Map(projectGroups.map((g) => [g.id, ancestors(projectGroups,g.id).map(a=>a.name).join(" / ")]));
   const out = new Map<string, string>();
   for (const [projectId, groupId] of Object.entries(projectGroupMembers)) {
     const name = groupNameById.get(groupId);

@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.22.0",
+  "version": "0.24.0",
   "type": "module",
   "engines": {
     "bb": ">=0.51.0",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB projects into folder-backed sections with project groups, sidebar search and filters, chat flags for later review, section rules, and restorable archives.",
+    "description": "Organize BB projects into folder-backed sections with nested project groups, sidebar search and filters, chat flags, optional message timestamps, section rules, and restorable archives.",
     "branding": {
       "icon": "Folder"
     },
@@ -59,7 +59,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cron-parser": "^5.5.0",
-    "hono": "^4.11.9",
+    "hono": "^4.13.26",
     "jsdom": "^30.0.1",
     "prettier": "^3.9.6",
     "react": "^19.3.0",
@@ -70,7 +70,7 @@
     "vaul": "^1.1.2",
     "vitest": "^5.0.0"
   },
-  "description": "Essential workspace organization for BB: folder-backed project sections, per-section AGENTS.md rules, pinned models, multi-device trees, attention tray, restorable archives, and 11 locales.",
+  "description": "Essential workspace organization for BB: folder-backed project sections, per-section AGENTS.md rules, pinned models, multi-device trees, attention tray, optional message timestamps, restorable archives, and 11 locales.",
   "keywords": [
     "bb",
     "bb-plugin",
