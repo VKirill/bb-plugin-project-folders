@@ -5,6 +5,7 @@ import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { installTestMatchMedia } from "./test-match-media";
 import {
   composerEnvironmentId,
+  currentPick,
   environmentLabel,
   recallPick,
   rememberPick,
@@ -343,6 +344,42 @@ describe("the line naming the section under BB's own composer", () => {
 });
 
 describe("the section picker in BB's own composer", () => {
+  it("keeps the pick while the composer project is still resolving", async () => {
+    const registration = app.composerCustomizations
+      .flatMap((c) => c.banners ?? [])
+      .find((a) => a.id === "section-picker")!;
+    // SDK: a null projectId in a new-thread scope means the project has not
+    // resolved yet, not that the user chose no project. The pick made for
+    // this same draft must survive that window.
+    const nullKey = "test-composer:new-thread:";
+    rememberPick({
+      composerKey: nullKey,
+      projectId: "p1",
+      hostId: "h1",
+      folderId: "f1",
+    });
+    const view = renderSlot(
+      { id: "action", component: registration.component },
+      {},
+      {
+        composer: { scope: { kind: "new-thread", projectId: null } },
+        rpc: {
+          list: () => ({
+            folders: [section, nested],
+            roots: [root],
+            bindings: {},
+            places: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mac", connected: true }],
+          }),
+        },
+      },
+    );
+    await waitFor(() => expect(view.baseElement.textContent).not.toBe(""));
+    expect(currentPick(nullKey)?.folderId).toBe("f1");
+    view.lifecycle.unmount();
+  });
+
   it("uses the resolved machine and its defaults for the chosen section", async () => {
     const origin = { scope: "machine", folderId: null };
     const registration = app.composerCustomizations

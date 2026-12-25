@@ -388,7 +388,10 @@ export function SectionComposerAction() {
   useEffect(() => {
     setChosen(null);
     const pick = currentPick(composer.key);
-    if (pick && pick.projectId !== projectId)
+    // A null projectId is the composer still resolving its project, not a
+    // project change: wiping the pick here would forget the choice exactly
+    // when applying it remounts this surface.
+    if (pick && projectId && pick.projectId !== projectId)
       rememberPick(null, composer.key);
   }, [composer.key, projectId]);
   const options = useMemo(() => {
