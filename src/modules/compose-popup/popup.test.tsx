@@ -111,9 +111,9 @@ it("keeps the draft after failure and changes project without carrying old scope
   await screen.findByText("project-folders:root-p");
   rpc.call.mockRejectedValueOnce(new Error("failed"));
   await act(async () => {
-    await expect(send({ projectId: "p" })).rejects.toThrow(
-      "Couldn't create the chat. Try again.",
-    );
+    await expect(
+      send({ projectId: "p", environment: props.defaultEnvironment }),
+    ).rejects.toThrow("Couldn't create the chat. Try again.");
   });
   expect(close).not.toHaveBeenCalled();
   expect(rpc.call).toHaveBeenLastCalledWith(
@@ -573,10 +573,23 @@ it("restores a chosen project root with the root launch settings", async () => {
   );
   const view = render(popup());
   await screen.findByText(key);
-  await act(async () =>
-    reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
-  );
-  view.unmount();
+  const initialSelection = editor.selection;
+  try {
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+    );
+    // BB applies the seeded environment to the composer, so the selection
+    // the observer serializes carries the machine with it.
+    editor.selection = {
+      ...initialSelection,
+      projectId: "p",
+      environment: props.defaultEnvironment as never,
+    };
+    view.rerender(popup());
+    view.unmount();
+  } finally {
+    editor.selection = initialSelection;
+  }
   expect(readDraftModel(key)).toMatchObject({
     destination: { projectId: "p", hostId: "h", folderId: null },
   });
@@ -641,10 +654,28 @@ it("restores a chosen section with that section's launch settings", async () => 
   );
   const view = render(popup());
   await screen.findByText(key);
-  await act(async () =>
-    reportDestination?.({ projectId: "p", hostId: "h2", folderId: "f-new" }),
-  );
-  view.unmount();
+  const initialSelection = editor.selection;
+  try {
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h2", folderId: "f-new" }),
+    );
+    // BB applies the action's environment to the composer, so the selection
+    // the observer serializes carries the picked machine with it.
+    editor.selection = {
+      ...initialSelection,
+      projectId: "p",
+      environment: {
+        type: "provider",
+        environmentProviderId: "section",
+        machine: { type: "existing", hostId: "h2" },
+        inputs: { folderId: "f-new" },
+      },
+    };
+    view.rerender(popup());
+    view.unmount();
+  } finally {
+    editor.selection = initialSelection;
+  }
   rpc.call.mockClear();
   render(popup());
   await screen.findByText(key);
@@ -1542,6 +1573,130 @@ it("blocks a foreign project's missing destination until an explicit choice", as
     "spawn",
     expect.objectContaining({ projectId: "other", folderId: "f-new" }),
   );
+});
+
+it("keeps the missing-destination block when the choice belongs to another project", async () => {
+  const key = draftKey(target);
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "p",
+      destination: { projectId: "p", hostId: "h", folderId: "missing" },
+    }),
+  );
+  rpc.call.mockImplementation(
+    async (method: string, input?: { folderId?: string | null }) => {
+      if (method === "execution_launch_read" && input?.folderId === "missing")
+        throw new Error(
+          "missing section" +
+            USER_ERROR_MARK +
+            JSON.stringify({
+              id: "srv_section_or_project_missing",
+              params: {},
+            }),
+        );
+      return defaultRpcImplementation(method);
+    },
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  await screen.findByRole("alert");
+  // A detour through another project must not lift the block: the user
+  // never replaced the missing place of the draft's own project.
+  await act(async () => {
+    (reportDestination as unknown as (d: unknown, opts: unknown) => void)?.(
+      { projectId: "other", hostId: "h2", folderId: "f-other" },
+      { explicit: true },
+    );
+  });
+  rpc.call.mockClear();
+  spawn.mockClear();
+  await act(async () => {
+    await expect(send({ projectId: "p" })).rejects.toThrow();
+  });
+  expect(rpc.call).not.toHaveBeenCalledWith("spawn", expect.anything());
+  expect(spawn).not.toHaveBeenCalled();
+  await screen.findByRole("alert");
+});
+
+it("still opens the draft when a foreign destination read fails otherwise", async () => {
+  const key = draftKey(target);
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "other",
+      destination: { projectId: "other", hostId: "h2", folderId: "f-other" },
+    }),
+  );
+  rpc.call.mockImplementation(async (method: string) => {
+    if (method === "execution_launch_read")
+      throw new Error("srv_project_moving: try again later");
+    return { id: "new" };
+  });
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  expect(await screen.findByText(key)).toBeTruthy();
+  expect(props).toBeTruthy();
+});
+
+it("drops the destination host when the environment reuses another one", async () => {
+  const key = draftKey(target);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  render(popup());
+  await screen.findByText(key);
+  await act(async () => {
+    (reportDestination as unknown as (d: unknown, opts: unknown) => void)?.(
+      { projectId: "p", hostId: "h2", folderId: "f1" },
+      { explicit: true },
+    );
+  });
+  rpc.call.mockClear();
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: { type: "reuse", environmentId: "env-1" },
+    }),
+  );
+  // The reused environment runs on its own machine, resolved server-side:
+  // forwarding the host the destination was picked on can only misroute or
+  // reject a valid submission.
+  const call = rpc.call.mock.calls.find((c) => c[0] === "spawn");
+  expect(call).toBeTruthy();
+  const input = (call as unknown as [string, Record<string, unknown>])[1];
+  expect(input).not.toHaveProperty("hostId");
+});
+
+it("does not persist the stale destination host beside a reuse environment", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    await act(async () => {
+      (reportDestination as unknown as (d: unknown, opts: unknown) => void)?.(
+        { projectId: "p", hostId: "h2", folderId: "f1" },
+        { explicit: true },
+      );
+    });
+    editor.selection = {
+      ...initial,
+      projectId: "p",
+      environment: { type: "reuse", environmentId: "env-1" },
+    };
+    view.rerender(popup());
+    view.unmount();
+    const raw = localStorage.getItem(key + ":model:v1");
+    expect(raw).toBeTruthy();
+    const stored = JSON.parse(raw!);
+    expect(stored.destination).toBeTruthy();
+    expect(stored.destination).not.toHaveProperty("hostId");
+  } finally {
+    editor.selection = initial;
+  }
 });
 
 it("hides an allowed error fallback while its catalog is not loaded", async () => {

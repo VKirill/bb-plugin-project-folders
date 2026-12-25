@@ -150,7 +150,11 @@ export function draftModelValue(
   const effectiveDestination =
     destination?.projectId === projectId
       ? {
-          ...destination,
+          projectId: destination.projectId,
+          folderId: destination.folderId,
+          // A machineless environment (reusing another one, provisioning a
+          // new machine) must not keep the host the destination was picked
+          // on: the real machine lives inside the environment itself.
           ...(selectedHostId ? { hostId: selectedHostId } : {}),
         }
       : undefined;

@@ -143,12 +143,10 @@ function spawnDestination(
       projectId: requestProjectId,
       folderId: activeChoice.folderId,
       syncSectionInputs: true,
-      hostId:
-        environmentHostId(environment) ??
-        activeChoice.hostId ??
-        (requestProjectId === target.projectId
-          ? (target.hostId ?? target.folder?.hostId)
-          : undefined),
+      // Only the environment knows its machine for sure: reusing another
+      // environment or provisioning a new machine must not inherit the host
+      // the destination happened to be picked on.
+      hostId: environmentHostId(environment),
     };
   if (requestProjectId !== target.projectId || !target.folder) return null;
   const originalFolderId = target.root ? null : (target.folder.id ?? null);
@@ -160,8 +158,7 @@ function spawnDestination(
   return {
     projectId: requestProjectId,
     folderId,
-    hostId:
-      environmentHostId(environment) ?? target.hostId ?? target.folder.hostId,
+    hostId: environmentHostId(environment),
   };
 }
 
@@ -234,7 +231,9 @@ export function ComposePopup({
   const reportDestination = useCallback(
     (next: PopupDestination, options?: { explicit?: boolean }) => {
       setDestinationChoice(next);
-      if (options?.explicit) {
+      // Only a choice inside the blocked project replaces the missing place:
+      // a detour through another project must not lift the gate.
+      if (options?.explicit && next.projectId === missingDestinationProject) {
         setMissingDestinationProject(null);
         setError((current) =>
           current === t("Раздел больше не доступен здесь. Выберите другой.")
@@ -243,7 +242,7 @@ export function ComposePopup({
         );
       }
     },
-    [],
+    [missingDestinationProject],
   );
   const hostId = target.hostId ?? folder?.hostId;
   const key = draftKey(target);
@@ -360,13 +359,6 @@ export function ComposePopup({
       })
       .catch((e) => {
         if (!live) return;
-        // The foreign-machine read is only a best-effort restoration: when
-        // it fails the draft still has to open, or a deleted foreign project
-        // would lock the user out of their own text.
-        if (foreignMachine && !initialDestination) {
-          ready({}, undefined, hasStoredDraft);
-          return;
-        }
         const raw =
           e instanceof Error ? e.message || String(e) : String(e);
         const tagged = parseRawUserError(raw);
@@ -379,6 +371,10 @@ export function ComposePopup({
           ready({}, undefined, hasStoredDraft);
           return;
         }
+        // A failed launch read must never lock the draft behind a dead
+        // popup: open with empty seeds and show the safe error beside the
+        // editor instead.
+        ready({}, undefined, hasStoredDraft);
         void popupErrorText(e).then((safe) => {
           if (live) setError(safe);
         });
