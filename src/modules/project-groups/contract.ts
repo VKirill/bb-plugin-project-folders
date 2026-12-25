@@ -6,6 +6,7 @@ export const projectGroupSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   sort: z.number(),
+  parentId: z.string().min(1).optional(),
 });
 
 export type ProjectGroup = z.infer<typeof projectGroupSchema>;
@@ -13,6 +14,7 @@ export type ProjectGroup = z.infer<typeof projectGroupSchema>;
 export const projectGroupsRpc = defineRpcContract({
   project_group_create: {
     input: z.object({
+      parentId: z.string().min(1).nullish(),
       name: z.string().trim().min(1).max(120),
     }),
     output: projectGroupSchema,
@@ -20,6 +22,7 @@ export const projectGroupsRpc = defineRpcContract({
   project_group_rename: {
     input: z.object({
       groupId: z.string().min(1),
+      parentId: z.string().min(1).nullish(),
       name: z.string().trim().min(1).max(120),
     }),
     output: z.object({ ok: z.literal(true) }),

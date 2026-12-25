@@ -1,5 +1,7 @@
 // English fallback and Russian translation catalog. User content is never translated.
 export const english = {
+  "Родительская группа": "Parent group",
+  "Группы объединяют проекты и другие группы без создания папок на диске.": "Groups can contain projects and other groups without creating folders on disk.",
   "Git-хостинги": "Git hosting services",
   "Адреса и значки репозиториев в списке проектов.": "Repository addresses and icons in the project list.",
   "Название": "Name",

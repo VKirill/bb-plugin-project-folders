@@ -59,8 +59,8 @@ Then:
 
 ### Sidebar tree, view switcher & Needs attention tray
 
-- **Create a project group from the sidebar:** Right-click **New project** or use a project's right-click or ellipsis menu. Choose **New project group** to create an empty top-level group without moving any projects.
-- **Top-level project groups, real folders & logical groups:** Organize projects inside top-level groups (Work, Clients, Personal) with their own icons, colors, hide toggles, and cascading notifications, nest real folder sections to any depth on disk, or group sections across paths and machines without moving files.
+- **Create a project group from the sidebar:** Right-click **New project** or use a project's right-click or ellipsis menu. Choose **New project group** to create an empty top-level group without moving any projects. Use a group's own menu to add a child subgroup; nested groups inherit hiding and notification rules unless a subgroup explicitly overrides them.
+- **Nested project groups, real folders & logical groups:** Organize projects inside groups and subgroups (Work, Clients, Personal) with their own icons, colors, hide toggles, and cascading notifications, nest real folder sections to any depth on disk, or group sections across paths and machines without moving files.
 - **Opt-in View Switcher (`Tree`, `Machines`, `Chats`):** Keep the classic folder tree untouched by default, or enable **Show view switcher in sidebar** under **Chat list** settings to switch instantly between folder view, machine-grouped view, and a flat list of the 30 newest active chats (with nested sub-chats and **Show all**).
 - **Smart folding & auto-collapse:** Idle sections collapse automatically (2 hours by default), and inactive sections fold behind **Show sections (N)** based on inactivity days and/or per-level section limits — while always keeping sections with open, unread, pinned, waiting, or running threads visible.
 - **Live search, filters, and folding:** Search project, group, section, and chat names in any sidebar view. Turn on **Unread**, **Working**, and **Pinned** together to see matching chat branches without duplicates. **Collapse all** and **Restore previous state** manage the current view without erasing later edits in other views.
@@ -132,7 +132,7 @@ Then:
 
 | Area | Highlights |
 | --- | --- |
-| **Projects, sections & groups** | Top-level project groups (Work/Clients/Personal), real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
+| **Projects, sections & groups** | Nested project groups (Work/Clients/Personal), real disk folders to any depth, logical folderless groups, off-tree & cross-device sections, drag-reorder |
 | **Sidebar & navigation** | `Tree` / `Machines` / `Chats` switcher, inactive section folding, auto-collapse, optional message timestamps, windowed rendering, pagination |
 | **Attention & notifications** | Footer **Needs attention** dropdown with urgency bell badge, hierarchical mute/filter modes per project/section/group |
 | **Multi-select & DnD** | `Shift + click` / `Shift + Cmd/Ctrl + click`, batch move to sections, drag out to split/composer, Bulk Reply, `@thread:ID` |

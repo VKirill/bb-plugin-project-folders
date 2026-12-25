@@ -1,3 +1,4 @@
+import { groupOptions } from "../models/hierarchy";
 import { useEffect, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "../../../../components/ui/button";
@@ -25,26 +26,33 @@ import type { ProjectGroup } from "../contract";
 import { resolveProjectGroupStyle } from "../models/grouping";
 
 export type ProjectGroupFormTarget =
-  | { readonly mode: "create" }
+  | { readonly mode: "create"; parentId?: string }
   | { readonly mode: "rename"; readonly group: ProjectGroup };
 
 export function ProjectGroupFormDialog({
   target,
+  groups = [],
   onClose,
   onSaved,
 }: {
+  readonly groups?: readonly ProjectGroup[];
   readonly target: ProjectGroupFormTarget | null;
   readonly onClose: () => void;
   readonly onSaved: (created?: ProjectGroup) => void;
 }) {
   useLanguage();
   const rpc = useRpc<typeof rpcContract>();
+  const [parent, setParent] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!target) return;
+    setParent(
+      (target.mode === "rename" ? target.group.parentId : target.parentId) ??
+        "",
+    );
     setName(target.mode === "rename" ? target.group.name : "");
     setError("");
   }, [target]);
@@ -60,11 +68,15 @@ export function ProjectGroupFormDialog({
       if (target.mode === "create") {
         const created = await rpc.call("project_group_create", {
           name: trimmed,
+          ...(parent ? { parentId: parent } : {}),
         });
         onSaved(created);
       } else {
         await rpc.call("project_group_rename", {
           groupId: target.group.id,
+          ...(parent !== (target.group.parentId ?? "")
+            ? { parentId: parent || null }
+            : {}),
           name: trimmed,
         });
         onSaved();
@@ -87,9 +99,7 @@ export function ProjectGroupFormDialog({
               : t("Переименовать группу проектов")}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              "Группы объединяют проекты на верхнем уровне дерева и не создают папок на диске.",
-            )}
+            {t("Группы объединяют проекты и другие группы без создания папок на диске.")}
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -114,6 +124,25 @@ export function ProjectGroupFormDialog({
               autoFocus
               disabled={busy}
             />
+          </label>
+          <label className="pf-field">
+            {t("Родительская группа")}
+            <select
+              className="bg-background border rounded p-2"
+              value={parent}
+              disabled={busy}
+              onChange={(e) => setParent(e.target.value)}
+            >
+              <option value="">{t("Без группы (верхний уровень)")}</option>
+              {groupOptions(
+                groups,
+                target.mode === "rename" ? target.group.id : undefined,
+              ).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
           </label>
           <DialogFooter>
             <Button
@@ -238,7 +267,7 @@ export function AssignProjectGroupDialog({
               <Icon name="Folder" aria-hidden="true" />
               <span>{t("Без группы (верхний уровень)")}</span>
             </label>
-            {groups.map((group) => (
+            {groupOptions(groups).map((group) => (
               <label key={group.id} className="pf-reparent-option">
                 <input
                   type="radio"
@@ -321,7 +350,11 @@ export function ProjectGroupAppearanceDialog({
 
   if (!target) return null;
 
-  const inherited = { icon: GROUP_ICON, color: undefined, fill: "none" as const };
+  const inherited = {
+    icon: GROUP_ICON,
+    color: undefined,
+    fill: "none" as const,
+  };
   const effective = resolveProjectGroupStyle(target.id, {
     ...items,
     [key]: draft,
