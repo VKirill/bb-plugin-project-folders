@@ -48,6 +48,9 @@ export { SECTION_ENVIRONMENT_ID };
 /** A group holds sections and has no folder a chat could run in. */
 const isGroup = (f: Folder) => f.kind === "group";
 
+const folderPathOnHost = (folder: Folder, hostId: string) =>
+  folder.paths?.find((p) => p.hostId === hostId)?.path ?? folder.path;
+
 /**
  * The control BB's New thread composer renders beside "Project section".
  * Matches BB's native environment-inputs trigger (e.g. branch picker): a
@@ -173,6 +176,9 @@ export function SectionEnvironmentInputs({
       </p>
     );
   const selected = options.find((o) => o.folder.id === chosen) ?? null;
+  const selectedPath = selected
+    ? folderPathOnHost(selected.folder, hostId)
+    : null;
   const selectSection = (folderId: string) => {
     if (rootRef.current?.closest(".pf-native-compose")) {
       nav.toPluginPanel("folders", {
@@ -205,8 +211,7 @@ export function SectionEnvironmentInputs({
             className="pf-env-inputs-trigger"
             aria-label={t("Раздел проекта")}
             title={
-              selected?.folder.path ??
-              t("Чат начнёт работу в папке этого раздела.")
+              selectedPath ?? t("Чат начнёт работу в папке этого раздела.")
             }
           >
             <Icon name="Folder" />
@@ -219,14 +224,14 @@ export function SectionEnvironmentInputs({
         <DropdownMenuContent
           align="start"
           collisionPadding={8}
-          mobileTitle={selected?.folder.path ?? t("Раздел проекта")}
+          mobileTitle={selectedPath ?? t("Раздел проекта")}
           className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
         >
           {options.map(({ folder, depth }) => (
             <DropdownMenuItem
               key={folder.id}
               style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
-              title={folder.path}
+              title={folderPathOnHost(folder, hostId)}
               onSelect={() => selectSection(folder.id)}
             >
               <Icon name="Folder" />
@@ -370,7 +375,11 @@ export function SectionComposerAction() {
         : null,
     [listQuery.data],
   );
-  const [chosen, setChosen] = useState<Folder | null>(null);
+  const [chosen, setChosen] = useState<{
+    folder: Folder;
+    hostId: string;
+    path: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // A sent message starts a fresh draft: the section goes with it.
@@ -403,11 +412,20 @@ export function SectionComposerAction() {
           .map((r) => r.hostId),
       ),
     ];
-    return hosts.flatMap((hostId) =>
+    const rows = hosts.flatMap((hostId) =>
       sectionOptions(tree, projectId, hostId)
         .filter((o) => !isGroup(o.folder) && o.available)
         .map((o) => ({ ...o, hostId, many: hosts.length > 1 })),
     );
+    const copies = new Map<string, number>();
+    for (const row of rows)
+      copies.set(row.folder.id, (copies.get(row.folder.id) ?? 0) + 1);
+    return rows.map((row) => ({
+      ...row,
+      explicitCopy:
+        (copies.get(row.folder.id) ?? 0) > 1 ||
+        row.hostId !== row.folder.hostId,
+    }));
   }, [tree, projectId]);
   // Never render nothing: a control that vanishes when the composer has no
   // project yet reads as a missing feature. It says what it is waiting for.
@@ -418,12 +436,17 @@ export function SectionComposerAction() {
       : options.length === 0
         ? t("У проекта нет разделов")
         : "";
-  const choose = async (folder: Folder, selectedHostId: string) => {
+  const choose = async (
+    folder: Folder,
+    selectedHostId: string,
+    explicitCopy: boolean,
+  ) => {
     if (!projectId) return;
     setBusy(true);
     setError("");
     try {
       let hostId = selectedHostId;
+      let path = folderPathOnHost(folder, selectedHostId);
       let worktree = false;
       let execution: ReturnType<typeof selectionFromExecution> = {};
       try {
@@ -431,8 +454,10 @@ export function SectionComposerAction() {
           projectId,
           folderId: folder.id,
           hostId: selectedHostId,
+          ...(explicitCopy ? { preferHost: true } : {}),
         });
         hostId = read.place.hostId;
+        path = read.place.path;
         worktree = read.effective.environment?.value === "worktree";
         execution = selectionFromExecution(read.effective);
       } catch {
@@ -473,6 +498,8 @@ export function SectionComposerAction() {
         pfDebug("section-environment", "selection applied", {
           projectId,
           environmentProviderId,
+          hostId,
+          explicitCopy,
         });
       } catch (e) {
         pfDebug("section-environment", "selection failed", {
@@ -482,7 +509,7 @@ export function SectionComposerAction() {
         });
         throw e;
       }
-      setChosen(folder);
+      setChosen({ folder, hostId, path });
     } catch (e) {
       setError(
         reportPopupDestination
@@ -526,7 +553,7 @@ export function SectionComposerAction() {
         >
           <Icon name="Folder" />
           <span className="min-w-0 truncate">
-            {chosen?.name ?? t("Раздел")}
+            {chosen?.folder.name ?? t("Раздел")}
           </span>
           <Icon name="ChevronDown" />
         </button>
@@ -536,16 +563,19 @@ export function SectionComposerAction() {
         collisionPadding={8}
         className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
       >
-        {options.map(({ folder, depth, hostId, many }) => (
+        {options.map(({ folder, depth, hostId, many, explicitCopy }) => (
           <DropdownMenuItem
             key={`${folder.id}:${hostId}`}
             style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
-            onSelect={() => void choose(folder, hostId)}
+            title={folderPathOnHost(folder, hostId)}
+            onSelect={() => void choose(folder, hostId, explicitCopy)}
           >
             <Icon name="Folder" />
             {folder.name}
             {many && <span className="pf-menu-host">· {hostId}</span>}
-            {chosen?.id === folder.id ? " ✓" : ""}
+            {chosen?.folder.id === folder.id && chosen.hostId === hostId
+              ? " ✓"
+              : ""}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
