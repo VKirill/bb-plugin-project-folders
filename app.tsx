@@ -1,6 +1,7 @@
 import { nestedGroups, inheritedStyles, ancestors } from "./src/modules/project-groups/models/hierarchy";
 import { ThreadSectionLabel } from "./thread-section-label";
 import { useChatSettings } from "./chat-settings-hook";
+import { MessageTime } from "./src/modules/message-time";
 import {
   Glyph,
   rowDecoration,
@@ -2607,6 +2608,13 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  if (typeof app.slots.experimental_messageMetadata === "function") {
+    app.slots.experimental_messageMetadata({
+      id: "message-time",
+      placement: "above",
+      component: MessageTime,
+    });
+  }
   registerThreadFlagIcon(app);
   registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
