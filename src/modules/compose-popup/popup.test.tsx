@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react";
 import { it, expect, vi, afterEach } from "vitest";
 import type { ComposerSelection } from "@get-bb/plugin-sdk/app";
-import { ComposePopup, draftKey, popupHostId } from "./popup";
+import { ComposePopup, draftKey, popupErrorText, popupHostId } from "./popup";
 import { PopupModelBanner, readDraftModel } from "./draft-model";
-import { rememberPick } from "../../../section-tree";
+import { usePopupDestinationReporter } from "./destination-context";
+import { USER_ERROR_MARK } from "../../../user-error-parse";
 let props: Record<string, unknown>;
 const editor = {
   selection: {
@@ -32,6 +33,13 @@ const rpc = {
 };
 const spawn = vi.fn();
 let send: (r: unknown) => Promise<void>;
+let reportDestination:
+  | ((destination: {
+      projectId: string;
+      folderId: string | null;
+      hostId?: string;
+    }) => void)
+  | null;
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   useRpc: () => rpc,
   useComposer: () => editor,
@@ -42,10 +50,15 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   }) => {
     send = p.onSubmit;
     props = p;
+    const DestinationProbe = () => {
+      reportDestination = usePopupDestinationReporter();
+      return null;
+    };
     return (
       <span>
         {p.draftKey}
         <PopupModelBanner />
+        <DestinationProbe />
       </span>
     );
   },
@@ -54,7 +67,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  rememberPick(null);
+  reportDestination = null;
   vi.clearAllMocks();
 });
 const target = {
@@ -370,6 +383,9 @@ it("uses the project root when a worktree-pinned section is changed to it", asyn
   await screen.findByText("project-folders:f-old");
   rpc.call.mockClear();
   await act(async () =>
+    reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+  );
+  await act(async () =>
     send({
       projectId: "p",
       environment: {
@@ -395,6 +411,7 @@ it("uses the project root after a restored branch when the dialog chooses it", a
     key + ":model:v1",
     JSON.stringify({
       projectId: "p",
+      destination: { folderId: null, hostId: "h" },
       environment: {
         type: "provider",
         machine: { type: "existing", hostId: "h" },
@@ -429,6 +446,74 @@ it("uses the project root after a restored branch when the dialog chooses it", a
   );
 });
 
+it("keeps the section when only a branch is restored", async () => {
+  const initial = editor.selection;
+  const key = draftKey(sectionTarget);
+  const popup = () => (
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = { ...initial, environment: branchChoices[0] };
+    view.rerender(popup());
+    view.unmount();
+    expect(readDraftModel(key)).not.toHaveProperty("destination");
+    render(popup());
+    await screen.findByText(key);
+    rpc.call.mockClear();
+    await act(async () =>
+      send({ projectId: "p", environment: branchChoices[0] }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({ projectId: "p", folderId: "f-old" }),
+    );
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+it("restores the chosen project root separately from its branch", async () => {
+  const initial = editor.selection;
+  const key = draftKey(sectionTarget);
+  const popup = () => (
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+    );
+    editor.selection = { ...initial, environment: branchChoices[0] };
+    view.rerender(popup());
+    view.unmount();
+    expect(readDraftModel(key)).toMatchObject({
+      destination: { folderId: null, hostId: "h" },
+    });
+    render(popup());
+    await screen.findByText(key);
+    rpc.call.mockClear();
+    await act(async () =>
+      send({ projectId: "p", environment: branchChoices[0] }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({ projectId: "p", folderId: null }),
+    );
+  } finally {
+    editor.selection = initial;
+  }
+});
 
 it("submits a picked section even when its launch settings use a worktree", async () => {
   render(
@@ -440,7 +525,13 @@ it("submits a picked section even when its launch settings use a worktree", asyn
   );
   await screen.findByText("project-folders:f-old");
   rpc.call.mockClear();
-  rememberPick({ projectId: "p", hostId: "h2", folderId: "f-new" });
+  await act(async () =>
+    reportDestination?.({
+      projectId: "p",
+      hostId: "h2",
+      folderId: "f-new",
+    }),
+  );
   await act(async () =>
     send({
       projectId: "p",
@@ -464,7 +555,6 @@ it("submits a picked section even when its launch settings use a worktree", asyn
   );
 });
 
-
 it("submits a picked section with a worktree provider environment", async () => {
   render(
     <ComposePopup
@@ -475,7 +565,13 @@ it("submits a picked section with a worktree provider environment", async () => 
   );
   await screen.findByText("project-folders:f-old");
   rpc.call.mockClear();
-  rememberPick({ projectId: "p", hostId: "h2", folderId: "f-new" });
+  await act(async () =>
+    reportDestination?.({
+      projectId: "p",
+      hostId: "h2",
+      folderId: "f-new",
+    }),
+  );
   await act(async () =>
     send({
       projectId: "p",
@@ -539,7 +635,6 @@ it("keeps an unchanged group as the filing target", async () => {
   );
 });
 
-
 it("uses the launch target rather than a restored branch for a group", async () => {
   const initial = editor.selection;
   const anchor = {
@@ -588,6 +683,59 @@ it("uses the launch target rather than a restored branch for a group", async () 
           inputs: { path: "/a" },
         },
       }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({ projectId: "p", folderId: "g" }),
+    );
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+it("restores a project root chosen from a group separately from its branch", async () => {
+  const initial = editor.selection;
+  const anchor = {
+    id: "f-anchor",
+    projectId: "p",
+    name: "Anchor",
+    path: "/a/anchor",
+    parentId: null,
+    hostId: "h",
+  };
+  const group = {
+    id: "g",
+    projectId: "p",
+    name: "Group",
+    path: "@group/g",
+    parentId: "f-anchor",
+    hostId: "h",
+    kind: "group" as const,
+  };
+  const popup = () => (
+    <ComposePopup
+      target={{ projectId: "p", folder: group }}
+      folders={[group, anchor]}
+      close={vi.fn()}
+    />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText("project-folders:g");
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+    );
+    editor.selection = { ...initial, environment: branchChoices[0] };
+    view.rerender(popup());
+    view.unmount();
+    expect(readDraftModel("project-folders:g")).toMatchObject({
+      destination: { folderId: null, hostId: "h" },
+    });
+    render(popup());
+    await screen.findByText("project-folders:g");
+    rpc.call.mockClear();
+    await act(async () =>
+      send({ projectId: "p", environment: branchChoices[0] }),
     );
     expect(rpc.call).toHaveBeenCalledWith(
       "spawn",
@@ -673,7 +821,6 @@ it("restores a switched project together with its execution choices", async () =
   }
 });
 
-
 it("restores a switched project's branch on its own machine", async () => {
   const initial = editor.selection;
   const key = draftKey(target);
@@ -707,7 +854,6 @@ it("restores a switched project's branch on its own machine", async () => {
   }
 });
 
-
 it("does not carry the original launch environment into a switched project", async () => {
   const initial = editor.selection;
   const key = draftKey(target);
@@ -727,6 +873,36 @@ it("does not carry the original launch environment into a switched project", asy
   } finally {
     editor.selection = initial;
   }
+});
+
+it("hides the fallback of an unknown tagged error", async () => {
+  rpc.call.mockRejectedValueOnce(
+    new Error(
+      "password stored at /secret/log" +
+        USER_ERROR_MARK +
+        JSON.stringify({ id: "not_a_catalog_error", params: {} }),
+    ),
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("Couldn't create the chat. Try again.");
+  expect(alert.textContent).not.toContain("password");
+  expect(alert.textContent).not.toContain("/secret/log");
+});
+
+it("shows a known safe launch error", () => {
+  const text = popupErrorText(
+    new Error(
+      "fallback must not be needed" +
+        USER_ERROR_MARK +
+        JSON.stringify({
+          id: "srv_workspace_mismatch",
+          params: { section: "Website" },
+        }),
+    ),
+  );
+  expect(text).toContain("Website");
+  expect(text).not.toContain("fallback must not be needed");
 });
 
 it("hides internal launch error details behind a safe message", async () => {

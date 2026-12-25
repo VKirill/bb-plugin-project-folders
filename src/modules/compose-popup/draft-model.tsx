@@ -3,8 +3,14 @@ import { useComposer, type ComposerSelection } from "@get-bb/plugin-sdk/app";
 
 import { PERMISSION_MODES, type PermissionMode } from "../../../execution";
 import { draftBranch } from "./draft-branch";
+import type { PopupDestinationPlace } from "./destination-context";
 
-type Draft = { key: string; projectId: string; sent: boolean };
+type Draft = {
+  key: string;
+  projectId: string;
+  sent: boolean;
+  destination?: PopupDestinationPlace;
+};
 export type DraftModelSettings = {
   defaultProjectId?: string;
   defaultProviderId?: string;
@@ -13,6 +19,9 @@ export type DraftModelSettings = {
   defaultServiceTier?: string;
   defaultPermissionMode?: PermissionMode;
   defaultEnvironment?: ComposerSelection["environment"];
+};
+export type StoredDraftModel = DraftModelSettings & {
+  destination?: PopupDestinationPlace;
 };
 const DraftContext = createContext<Draft | null>(null);
 export const PopupDraftProvider = DraftContext.Provider;
@@ -25,7 +34,7 @@ export function readDraftModel(
   key: string,
   hostId?: string,
   targetProjectId?: string,
-): DraftModelSettings {
+): StoredDraftModel {
   try {
     const raw = localStorage.getItem(storageKey(key));
     if (!raw) return {};
@@ -37,6 +46,7 @@ export function readDraftModel(
       serviceTier,
       permissionMode,
       environment,
+      destination,
     } = JSON.parse(raw);
     const mode = PERMISSION_MODES.find((item) => item === permissionMode);
     const foreignProject =
@@ -48,12 +58,29 @@ export function readDraftModel(
       environment,
       foreignProject ? undefined : hostId,
     );
-    const defaults: DraftModelSettings = {
+    const place =
+      destination &&
+      typeof destination === "object" &&
+      !Array.isArray(destination) &&
+      ((destination as { folderId?: unknown }).folderId === null ||
+        typeof (destination as { folderId?: unknown }).folderId === "string")
+        ? {
+            folderId: (destination as { folderId: string | null }).folderId,
+            ...(typeof (destination as { hostId?: unknown }).hostId ===
+              "string" && (destination as { hostId?: unknown }).hostId
+              ? {
+                  hostId: (destination as { hostId: string }).hostId,
+                }
+              : {}),
+          }
+        : undefined;
+    const defaults: StoredDraftModel = {
       ...(typeof projectId === "string" && projectId
         ? { defaultProjectId: projectId }
         : {}),
       ...(mode ? { defaultPermissionMode: mode } : {}),
       ...(branch ? { defaultEnvironment: branch } : {}),
+      ...(place ? { destination: place } : {}),
     };
     if (
       typeof providerId !== "string" ||
@@ -120,6 +147,7 @@ function ModelObserver({ draft }: { draft: Draft }) {
       serviceTier,
       permissionMode: selection.permissionMode,
       environment: draftBranch(selection.environment),
+      destination: draft.destination,
     });
     const last = previous.current;
     previous.current = { value, empty: isEmpty };

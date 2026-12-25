@@ -13,6 +13,7 @@ import {
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { usePopupDestinationReporter } from "./src/modules/compose-popup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -158,6 +159,7 @@ export function ComposerProjectChip() {
   useLanguage();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
+  const reportPopupDestination = usePopupDestinationReporter();
   const marker = useRef<HTMLSpanElement>(null);
   const [slot, setSlot] = useState<{
     node: HTMLElement;
@@ -334,6 +336,11 @@ export function ComposerProjectChip() {
                       },
               }
             : {}),
+        });
+        reportPopupDestination?.({
+          projectId: entry.projectId,
+          folderId: entry.kind === "section" && folder ? folder.id : null,
+          ...(hostId ? { hostId } : {}),
         });
         pfDebug("composer-chip", "selection applied", {
           projectId: entry.projectId,

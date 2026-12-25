@@ -1,7 +1,7 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ComponentProps,
 } from "react";
@@ -18,14 +18,23 @@ import {
   DialogDescription,
 } from "../../../components/ui/dialog";
 import { managedWorktreeEnvironment } from "../../../execution";
-import { SECTION_ENVIRONMENT_ID, currentPick } from "../../../section-tree";
+import { SECTION_ENVIRONMENT_ID } from "../../../section-tree";
 import { t, direction } from "../../../i18n";
 import { errorText } from "../../../error-text";
 import { parseRawUserError } from "../../../user-error-parse";
 import type { ComposerRequest, rpcContract, Folder } from "../../../server";
 import { anchorOf, isGroupFolder } from "../tree-data";
 
-import { finishDraft, PopupDraftProvider, readDraftModel } from "./draft-model";
+import {
+  finishDraft,
+  PopupDraftProvider,
+  readDraftModel,
+  type DraftModelSettings,
+} from "./draft-model";
+import {
+  PopupDestinationProvider,
+  type PopupDestinationPlace,
+} from "./destination-context";
 
 export type PopupTarget = {
   projectId: string;
@@ -36,9 +45,10 @@ export type PopupTarget = {
 type Seeds = Partial<ComponentProps<typeof Composer>>;
 type Session = {
   seeds: Seeds;
-  settings: ReturnType<typeof readDraftModel>;
+  settings: DraftModelSettings;
   projectId: string;
   launchEnvironment: Seeds["defaultEnvironment"];
+  destination?: PopupDestinationPlace;
 };
 
 export function popupHostId(
@@ -57,10 +67,24 @@ export function draftKey(target: PopupTarget) {
     : "project-folders:compose:" + target.projectId;
 }
 
+const SAFE_POPUP_ERROR_IDS = new Set([
+  "srv_project_moving",
+  "srv_project_no_folder_device",
+  "srv_section_or_project_missing",
+  "srv_nested_device",
+  "srv_composer_project_mismatch",
+  "srv_section_no_folder_selected",
+  "srv_section_chat_device",
+  "srv_workspace_mismatch",
+  "srv_section_on_device",
+  "srv_chat_place_blocked",
+]);
+
 export function popupErrorText(error: unknown): string {
   const raw =
     error instanceof Error ? error.message || String(error) : String(error);
-  if (parseRawUserError(raw)) return errorText(error);
+  const tagged = parseRawUserError(raw);
+  if (tagged && SAFE_POPUP_ERROR_IDS.has(tagged.id)) return errorText(error);
   return t("Не удалось создать чат. Повторите попытку.");
 }
 
@@ -93,75 +117,35 @@ function sectionOfEnvironment(
   return typeof folderId === "string" && folderId ? folderId : null;
 }
 
-function projectCheckoutPath(
-  environment: NewThreadRequest["environment"] | undefined,
-) {
-  if (
-    !environment ||
-    environment.type !== "provider" ||
-    environment.environmentProviderId !== "project-checkout" ||
-    !environment.inputs ||
-    typeof environment.inputs !== "object" ||
-    Array.isArray(environment.inputs)
-  )
-    return null;
-  const path = (environment.inputs as { path?: unknown }).path;
-  return typeof path === "string" && path ? path : null;
-}
-
 function spawnDestination(
   target: PopupTarget,
   initialEnvironment: NewThreadRequest["environment"] | undefined,
-  anchorId: string | undefined,
-  openingPick: ReturnType<typeof currentPick>,
+  choice: (PopupDestinationPlace & { projectId: string }) | undefined,
   request: NewThreadRequest,
 ) {
   const originalFolderId = target.root ? null : (target.folder?.id ?? null);
   const environment = request.environment as
-    | NewThreadRequest["environment"]
-    | undefined;
+    NewThreadRequest["environment"] | undefined;
+  const activeChoice =
+    choice?.projectId === target.projectId ? choice : undefined;
+  if (activeChoice)
+    return {
+      folderId: activeChoice.folderId,
+      hostId:
+        hostOfEnvironment(environment) ??
+        activeChoice.hostId ??
+        target.hostId ??
+        target.folder?.hostId,
+    };
   let folderId = originalFolderId;
   const selectedSection = sectionOfEnvironment(environment);
-  if (selectedSection) {
-    const unchanged =
-      originalFolderId !== null &&
-      (selectedSection === originalFolderId ||
-        (isGroupFolder(target.folder) && selectedSection === anchorId));
-    if (!unchanged) folderId = selectedSection;
-  } else {
-    const picked = currentPick();
-    if (
-      picked &&
-      picked !== openingPick &&
-      picked.projectId === target.projectId &&
-      !(
-        environment?.type === "provider" &&
-        environment.environmentProviderId === "project-checkout"
-      )
-    )
-      return {
-        folderId: picked.folderId,
-        hostId: hostOfEnvironment(environment) ?? picked.hostId,
-      };
-    if (
-      environment?.type === "provider" &&
-      environment.environmentProviderId === "project-checkout" &&
-      (!(
-        initialEnvironment?.type === "provider" &&
-        initialEnvironment.environmentProviderId === "project-checkout"
-      ) ||
-        (originalFolderId !== null &&
-          !isGroupFolder(target.folder) &&
-          projectCheckoutPath(environment) !== null))
-    )
-      folderId = null;
-  }
+  const initialSection = sectionOfEnvironment(initialEnvironment);
+  if (selectedSection && selectedSection !== initialSection)
+    folderId = selectedSection;
   return {
     folderId,
     hostId:
-      hostOfEnvironment(environment) ??
-      target.hostId ??
-      target.folder?.hostId,
+      hostOfEnvironment(environment) ?? target.hostId ?? target.folder?.hostId,
   };
 }
 
@@ -179,8 +163,23 @@ export function ComposePopup({
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
-  const openingPick = useRef(currentPick());
+  const [destinationChoice, setDestinationChoice] = useState<
+    PopupDestinationPlace | undefined
+  >();
   const { folder, root, projectId } = target;
+  const reportDestination = useCallback(
+    (next: PopupDestinationPlace & { projectId: string }) => {
+      setDestinationChoice(
+        next.projectId === projectId
+          ? {
+              folderId: next.folderId,
+              ...(next.hostId ? { hostId: next.hostId } : {}),
+            }
+          : undefined,
+      );
+    },
+    [projectId],
+  );
   const hostId = target.hostId ?? folder?.hostId;
   const key = draftKey(target);
   const folderId = root ? null : (folder?.id ?? null);
@@ -189,7 +188,8 @@ export function ComposePopup({
   useEffect(() => {
     let live = true;
     const ready = (seeds: Seeds, launchHostId?: string) => {
-      const settings = readDraftModel(key, launchHostId, projectId);
+      const stored = readDraftModel(key, launchHostId, projectId);
+      const { destination, ...settings } = stored;
       const sessionProjectId =
         typeof settings.defaultProjectId === "string"
           ? settings.defaultProjectId
@@ -199,6 +199,7 @@ export function ComposePopup({
         settings,
         projectId: sessionProjectId,
         launchEnvironment: seeds.defaultEnvironment,
+        ...(destination ? { destination } : {}),
       });
     };
     if (!folder) {
@@ -252,9 +253,10 @@ export function ComposePopup({
             key,
             projectId: session.projectId,
             sent: false,
+            destination: destinationChoice ?? session.destination,
           }
         : null,
-    [key, session],
+    [key, session, destinationChoice],
   );
   return (
     <Dialog
@@ -282,47 +284,50 @@ export function ComposePopup({
           !error && <p>{t("Загрузка…")}</p>
         ) : (
           <PopupDraftProvider value={draft}>
-            <Composer
-              {...session.seeds}
-              {...session.settings}
-              defaultProjectId={session.projectId}
-              draftKey={key}
-              layout="document"
-              focusRequest={1}
-              onSubmit={async (request) => {
-                setSending(true);
-                setError("");
-                try {
-                  if (folder && request.projectId === projectId) {
-                    const destination = spawnDestination(
-                      target,
-                      session.launchEnvironment,
-                      sectionId,
-                      openingPick.current,
-                      request,
-                    );
-                    await rpc.call("spawn", {
-                      projectId,
-                      folderId: destination.folderId,
-                      ...(destination.hostId
-                        ? { hostId: destination.hostId }
-                        : {}),
-                      request: request as unknown as ComposerRequest,
-                    });
-                  } else {
-                    // A new project must never receive the old project's folder or host override.
-                    await sdk.threads.spawn(request);
+            <PopupDestinationProvider value={reportDestination}>
+              <Composer
+                {...session.seeds}
+                {...session.settings}
+                defaultProjectId={session.projectId}
+                draftKey={key}
+                layout="document"
+                focusRequest={1}
+                onSubmit={async (request) => {
+                  setSending(true);
+                  setError("");
+                  try {
+                    if (folder && request.projectId === projectId) {
+                      const destination = spawnDestination(
+                        target,
+                        session.launchEnvironment,
+                        draft.destination
+                          ? { ...draft.destination, projectId }
+                          : undefined,
+                        request,
+                      );
+                      await rpc.call("spawn", {
+                        projectId,
+                        folderId: destination.folderId,
+                        ...(destination.hostId
+                          ? { hostId: destination.hostId }
+                          : {}),
+                        request: request as unknown as ComposerRequest,
+                      });
+                    } else {
+                      // A new project must never receive the old project's folder or host override.
+                      await sdk.threads.spawn(request);
+                    }
+                    finishDraft(draft);
+                    close();
+                  } catch (e) {
+                    const safe = popupErrorText(e);
+                    setError(safe);
+                    setSending(false);
+                    throw new Error(safe);
                   }
-                  finishDraft(draft);
-                  close();
-                } catch (e) {
-                  const safe = popupErrorText(e);
-                  setError(safe);
-                  setSending(false);
-                  throw new Error(safe);
-                }
-              }}
-            />
+                }}
+              />
+            </PopupDestinationProvider>
           </PopupDraftProvider>
         )}
       </DialogContent>

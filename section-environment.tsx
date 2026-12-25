@@ -13,6 +13,7 @@ import {
   type PluginEnvironmentProviderInputsProps,
 } from "@get-bb/plugin-sdk/app";
 import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { usePopupDestinationReporter } from "./src/modules/compose-popup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,6 +61,7 @@ export function SectionEnvironmentInputs({
 }: PluginEnvironmentProviderInputsProps) {
   useLanguage();
   const nav = useBbNavigate();
+  const reportPopupDestination = usePopupDestinationReporter();
   const rootRef = useRef<HTMLDivElement>(null);
   const listQuery = experimental_useRpcQuery({
     contract: treeReadRpc,
@@ -137,6 +139,8 @@ export function SectionEnvironmentInputs({
         ? { status: "ready", value: { folderId } }
         : { status: "blocked", reason: t("Выберите раздел проекта.") },
     );
+    if (folderId && projectId && hostId)
+      reportPopupDestination?.({ projectId, hostId, folderId });
   };
   return (
     <div
@@ -297,6 +301,7 @@ export function SectionComposerAction() {
   const chipTaken = useChipTaken();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
+  const reportPopupDestination = usePopupDestinationReporter();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const listQuery = experimental_useRpcQuery({
@@ -397,6 +402,11 @@ export function SectionComposerAction() {
                 machine: { type: "existing", hostId },
                 inputs: { folderId: folder.id },
               },
+        });
+        reportPopupDestination?.({
+          projectId,
+          hostId,
+          folderId: folder.id,
         });
         pfDebug("section-environment", "selection applied", {
           projectId,
