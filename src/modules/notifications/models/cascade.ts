@@ -39,19 +39,39 @@ export type ThreadNotificationDecision =
 export function resolveProjectGroupNotification(
   groupId: string,
   items: ItemStyles,
-  inherited: ItemStyles = items,
+  groups: readonly { id: string; parentId?: string }[] = [],
 ): ResolvedFolderNotification {
   const ownLevel = items[projectGroupKey(groupId)]?.notifications;
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const seen = new Set([groupId]);
+  let inheritedFrom: NotificationLevel | null = null;
+  let parentId = byId.get(groupId)?.parentId;
+  while (parentId && !seen.has(parentId)) {
+    seen.add(parentId);
+    const level = items[projectGroupKey(parentId)]?.notifications;
+    if (level !== undefined) {
+      inheritedFrom = level;
+      break;
+    }
+    parentId = byId.get(parentId)?.parentId;
+  }
+
   if (ownLevel !== undefined) {
     return {
       own: ownLevel,
-      inheritedFrom: null,
+      inheritedFrom,
       effective: ownLevel,
       source: "self",
     };
   }
-  const level = inherited[projectGroupKey(groupId)]?.notifications;
-  if(level!==undefined)return {own:"inherit", inheritedFrom:level,effective:level,source:"ancestor"};
+  if (inheritedFrom !== null) {
+    return {
+      own: "inherit",
+      inheritedFrom,
+      effective: inheritedFrom,
+      source: "ancestor",
+    };
+  }
   return {
     own: "inherit",
     inheritedFrom: null,

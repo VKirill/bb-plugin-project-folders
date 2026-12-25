@@ -14,9 +14,13 @@ export function ancestors(groups: readonly ProjectGroup[], id: string) {
   return result;
 }
 
+export type NestedProjectGroup<T> = T & {
+  nested: NestedProjectGroup<T>[];
+};
+
 export function nestedGroups<T extends { group: ProjectGroup }>(
   entries: readonly T[],
-) {
+): NestedProjectGroup<T>[] {
   const ids = new Set(entries.map((e) => e.group.id));
   const children = new Map<string | undefined, T[]>();
   for (const entry of entries) {
@@ -27,9 +31,9 @@ export function nestedGroups<T extends { group: ProjectGroup }>(
     children.set(key, list);
   }
   const seen = new Set<string>();
-  function visit(entry: T): Branch<T> {
+  function visit(entry: T): NestedProjectGroup<T> {
     seen.add(entry.group.id);
-    const nested: Branch<T>[] = [];
+    const nested: NestedProjectGroup<T>[] = [];
     for (const child of children.get(entry.group.id) ?? [])
       if (!seen.has(child.group.id)) nested.push(visit(child));
     return { ...entry, nested };
@@ -39,7 +43,17 @@ export function nestedGroups<T extends { group: ProjectGroup }>(
     if (!seen.has(entry.group.id)) roots.push(visit(entry));
   return roots;
 }
-type Branch<T> = T & { nested: Branch<T>[] };
+export interface NestedRoots<R> {
+  readonly roots: readonly R[];
+  readonly nested: readonly NestedRoots<R>[];
+}
+
+export function collectNestedRoots<R>(branch: NestedRoots<R>): R[] {
+  return [
+    ...branch.roots,
+    ...branch.nested.flatMap((child) => collectNestedRoots(child)),
+  ];
+}
 
 export function groupOptions(
   groups: readonly ProjectGroup[],
@@ -47,7 +61,7 @@ export function groupOptions(
 ) {
   const result: ProjectGroup[] = [];
   function add(
-    { group, nested }: Branch<{ group: ProjectGroup }>,
+    { group, nested }: NestedProjectGroup<{ group: ProjectGroup }>,
     depth: number,
   ) {
     if (group.id === exclude) return;
@@ -58,6 +72,43 @@ export function groupOptions(
     add(root, 0),
   );
   return result;
+}
+
+export interface ProjectGroupHiddenState {
+  readonly own: boolean | undefined;
+  readonly inherited: boolean;
+  readonly effective: boolean;
+}
+
+export function resolveProjectGroupHidden(
+  groups: readonly ProjectGroup[],
+  groupId: string,
+  items: ItemStyles,
+): ProjectGroupHiddenState {
+  const own = items[projectGroupKey(groupId)]?.hidden;
+  let inherited = false;
+  for (const ancestor of ancestors(groups, groupId).slice(1)) {
+    const value = items[projectGroupKey(ancestor.id)]?.hidden;
+    if (value !== undefined) {
+      inherited = value;
+      break;
+    }
+  }
+  return {
+    own,
+    inherited,
+    effective: own ?? inherited,
+  };
+}
+
+export function nextProjectGroupHidden(
+  groups: readonly ProjectGroup[],
+  groupId: string,
+  items: ItemStyles,
+): boolean | undefined {
+  const state = resolveProjectGroupHidden(groups, groupId, items);
+  if (!state.effective) return true;
+  return state.inherited ? false : undefined;
 }
 
 // Read-only projection. Never persist inherited values as overrides.
@@ -73,7 +124,7 @@ export function inheritedStyles(
     const own = items[key];
     result[key] = {
       ...own,
-      hidden: own?.hidden || parent.hidden,
+      hidden: own?.hidden ?? parent.hidden,
       notifications: own?.notifications ?? parent.notifications,
     };
   }

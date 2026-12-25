@@ -1,4 +1,3 @@
-import { nestedGroups, inheritedStyles } from "../../project-groups/models/hierarchy";
 import {
   Fragment,
   useCallback,
@@ -74,16 +73,20 @@ import {
 } from "../../notifications/models/cascade";
 import { CompatibilityLinksCard } from "../../clean-move";
 import {
-  AssignProjectGroupDialog,
-  isProjectGroupHidden,
+  inheritedStyles,
+  nextProjectGroupHidden,
   partitionProjectsByGroup,
+  resolveProjectGroupStyle,
+  type ProjectGroup,
+} from "../../project-groups";
+import {
+  AssignProjectGroupDialog,
   ProjectGroupAppearanceDialog,
   ProjectGroupFormDialog,
   ProjectGroupHeading,
-  resolveProjectGroupStyle,
-  type ProjectGroup,
+  ProjectGroupTree,
   type ProjectGroupFormTarget,
-} from "../../project-groups";
+} from "../../project-groups/ui";
 import {
   FolderMutedBadge,
   FolderNotificationsMenu,
@@ -323,7 +326,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     const key = projectGroupKey(groupId);
     void saveItemStyle(key, {
       ...(itemStyles[key] ?? {}),
-      hidden: isProjectGroupHidden(groupId, itemStyles) ? undefined : true,
+      hidden: nextProjectGroupHidden(data.projectGroups, groupId, itemStyles),
     }).catch((e) => showPluginError(e));
   };
   const deletePanelProjectGroup = async (group: ProjectGroup) => {
@@ -2279,36 +2282,43 @@ export function Panel({ subPath }: PluginNavPanelProps) {
               data.projectGroups,
               data.projectGroupMembers,
             );
-            const treeGroups=nestedGroups(grouped);
-            const renderGroup=({group,roots:groupRoots,nested}:typeof treeGroups[number],index:number,siblings:typeof treeGroups):React.ReactNode=>{
-                  const groupKey = `pg:${group.id}`;
-                  const closed = !!sideClosed[groupKey];
-                  const hidden = isProjectGroupHidden(group.id, itemStyles);
-                  const groupNotifications = pushNotificationsAvailable
-                    ? {
-                        resolved: resolveProjectGroupNotification(
-                          group.id,
-                          itemStyles,effectiveStyles,
-                        ),
-                        busy: busyNotificationKey === projectGroupKey(group.id),
-                        onSelect: (level: FolderNotificationChoice) =>
-                          updatePanelProjectGroupNotifications(group.id, level),
-                      }
-                    : undefined;
-                  return (
-                    <div
-                      key={groupKey}
-                      className={
-                        "pf-project-group" + (hidden ? " pf-hidden" : "")
-                      }
-                      data-project-group-id={group.id}
-                    >
+            return (
+              <>
+                <ProjectGroupTree
+                  entries={grouped}
+                  items={effectiveStyles}
+                  showHidden
+                  isClosed={(group) => !!sideClosed[`pg:${group.id}`]}
+                  childrenClassName="pf-side-children"
+                  renderProject={(root) => sideNode(root, true)}
+                  renderHeading={({
+                    group,
+                    roots,
+                    index,
+                    siblings,
+                    hidden,
+                    closed,
+                  }) => {
+                    const groupKey = `pg:${group.id}`;
+                    const groupNotifications = pushNotificationsAvailable
+                      ? {
+                          resolved: resolveProjectGroupNotification(
+                            group.id,
+                            itemStyles,
+                            data.projectGroups,
+                          ),
+                          busy: busyNotificationKey === projectGroupKey(group.id),
+                          onSelect: (level: FolderNotificationChoice) =>
+                            updatePanelProjectGroupNotifications(group.id, level),
+                        }
+                      : undefined;
+                    return (
                       <ProjectGroupHeading
                         name={group.name}
                         closed={closed}
                         hidden={hidden}
-                        count={groupRoots.length}
-                        look={resolveProjectGroupStyle(group.id, itemStyles)}
+                        count={roots.length}
+                        look={resolveProjectGroupStyle(group.id, effectiveStyles)}
                         highlighted={projectGroupDropId === group.id}
                         notifications={groupNotifications}
                         onToggle={() =>
@@ -2318,7 +2328,10 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                           }))
                         }
                         onCreateGroup={() =>
-                          setProjectGroupForm({ mode: "create",parentId:group.id })
+                          setProjectGroupForm({
+                            mode: "create",
+                            parentId: group.id,
+                          })
                         }
                         onRename={() =>
                           setProjectGroupForm({ mode: "rename", group })
@@ -2338,8 +2351,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                         canMoveDown={index < siblings.length - 1}
                         onDelete={() => void deletePanelProjectGroup(group)}
                         onDragOver={(event) => {
-                          if (!dragInfo || dragInfo.scope !== "projects")
-                            return;
+                          if (!dragInfo || dragInfo.scope !== "projects") return;
                           event.preventDefault();
                           event.dataTransfer.dropEffect = "move";
                           setProjectGroupDropId(group.id);
@@ -2350,8 +2362,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                           );
                         }}
                         onDrop={(event) => {
-                          if (!dragInfo || dragInfo.scope !== "projects")
-                            return;
+                          if (!dragInfo || dragInfo.scope !== "projects") return;
                           event.preventDefault();
                           const projectId = dragInfo.key.split("|")[0];
                           setDragInfo(null);
@@ -2361,18 +2372,10 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                             void assignProjectToGroup(projectId, group.id);
                         }}
                       />
-                      {!closed && (nested.length > 0 || groupRoots.length > 0) && (
-                        <div className="pf-side-children">
-                          {nested.map(renderGroup)}
-                          {groupRoots.map((r) => sideNode(r, true))}
-                        </div>
-                      )}
-                    </div>
-                  );
-            };
-            return (<>
-                {treeGroups.map(renderGroup)}
-                {ungrouped.map((r) => sideNode(r, true))}
+                    );
+                  }}
+                />
+                {ungrouped.map((root) => sideNode(root, true))}
               </>
             );
           })()}

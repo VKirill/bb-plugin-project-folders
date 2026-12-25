@@ -141,7 +141,7 @@ describe("full backup export and import", () => {
 
       const exported = parseBackup(await call("backup_export", null));
       expect(exported.kind).toBe(BACKUP_KIND);
-      expect(exported.version).toBe(1);
+      expect(exported.version).toBe(2);
       expect(exported.pluginVersion).toMatch(/^\d+\.\d+\.\d+$/);
       expect(exported.settings).toEqual({});
       for (const table of DURABLE_TABLES)
@@ -223,6 +223,31 @@ describe("full backup export and import", () => {
       await expect(
         call("backup_import", { backup: empty, mode: "replace" }),
       ).rejects.toThrow(/project moves/i);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("keeps version-1 backups readable while rejecting newer formats", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const snapshot = parseBackup(await call("backup_export", null));
+      const legacy = {
+        ...snapshot,
+        version: 1,
+        tables: { ...snapshot.tables },
+      };
+      delete (legacy.tables as Partial<typeof snapshot.tables>).fork_group_parents;
+
+      const parsed = parseBackup(legacy);
+      expect(parsed.version).toBe(1);
+      expect(parsed.tables.fork_group_parents).toEqual([]);
+      await expect(
+        call("backup_import", { backup: legacy, mode: "replace" }),
+      ).resolves.toMatchObject({ fork_group_parents: 0 });
+
+      expect(() => parseBackup({ ...snapshot, version: 3 })).toThrow(/backup/i);
     } finally {
       await h.harness.lifecycle.dispose();
     }

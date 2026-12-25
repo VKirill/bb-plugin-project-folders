@@ -4,10 +4,6 @@ import type { ProjectGroup } from "../contract";
 import { userError } from "../../../../user-error";
 
 export function groupParents(db: Database.Database) {
-  // Keep the upstream migration sequence untouched.
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS fork_group_parents(groupId TEXT PRIMARY KEY, parentId TEXT NOT NULL)",
-  );
   function list(): ProjectGroup[] {
     const rows = db
       .prepare(

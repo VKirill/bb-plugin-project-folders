@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../../server";
@@ -15,6 +16,12 @@ import {
   partitionProjectsByGroup,
   resolveProjectGroupStyle,
 } from "./models/grouping";
+import {
+  collectNestedRoots,
+  inheritedStyles,
+  nestedGroups,
+  nextProjectGroupHidden,
+} from "./models/hierarchy";
 
 describe("project-groups pure helpers", () => {
   it("returns all roots ungrouped when no project groups exist", () => {
@@ -61,6 +68,84 @@ describe("project-groups pure helpers", () => {
     expect(isProjectGroupHidden("g1", items)).toBe(true);
     expect(isProjectHiddenByGroup("p1", items, { p1: "g1" })).toBe(true);
     expect(isProjectHiddenByGroup("p2", items, { p1: "g1" })).toBe(false);
+  });
+
+  it("lets an explicitly visible subgroup override a hidden parent", () => {
+    const groups = [
+      { id: "parent", name: "Parent", sort: 0 },
+      { id: "child", name: "Child", sort: 1, parentId: "parent" },
+    ];
+    const items: ItemStyles = {
+      [projectGroupKey("parent")]: { hidden: true },
+      [projectGroupKey("child")]: { hidden: false },
+    };
+
+    const effective = inheritedStyles(groups, items);
+    expect(isProjectGroupHidden("child", effective)).toBe(false);
+    expect(nextProjectGroupHidden(groups, "child", items)).toBe(true);
+    expect(
+      nextProjectGroupHidden(groups, "child", {
+        [projectGroupKey("parent")]: { hidden: true },
+      }),
+    ).toBe(false);
+    expect(
+      nextProjectGroupHidden(groups, "child", {
+        [projectGroupKey("parent")]: { hidden: true },
+        [projectGroupKey("child")]: { hidden: true },
+      }),
+    ).toBe(false);
+    expect(
+      nextProjectGroupHidden(groups, "child", {
+        [projectGroupKey("child")]: { hidden: true },
+      }),
+    ).toBeUndefined();
+    expect(nextProjectGroupHidden(groups, "child", {})).toBe(true);
+  });
+
+  it("collects project roots from every nested subgroup branch", () => {
+    const groups = [
+      { id: "parent", name: "Parent", sort: 0 },
+      { id: "child", name: "Child", sort: 1, parentId: "parent" },
+    ];
+    const tree = nestedGroups([
+      { group: groups[0], roots: [{ projectId: "p1" }] },
+      { group: groups[1], roots: [{ projectId: "p2" }] },
+    ]);
+
+    expect(collectNestedRoots(tree[0]).map((root) => root.projectId)).toEqual([
+      "p1",
+      "p2",
+    ]);
+  });
+
+  it("keeps the parent notification mode visible when a subgroup has its own rule", () => {
+    const groups = [
+      { id: "parent", name: "Parent", sort: 0 },
+      { id: "child", name: "Child", sort: 1, parentId: "parent" },
+    ];
+    const items: ItemStyles = {
+      [projectGroupKey("parent")]: { notifications: "muted" },
+      [projectGroupKey("child")]: { notifications: "all" },
+    };
+
+    expect(resolveProjectGroupNotification("child", items, groups)).toEqual({
+      own: "all",
+      inheritedFrom: "muted",
+      effective: "all",
+      source: "self",
+    });
+    expect(
+      resolveProjectGroupNotification(
+        "child",
+        { [projectGroupKey("parent")]: { notifications: "muted" } },
+        groups,
+      ),
+    ).toEqual({
+      own: "inherit",
+      inheritedFrom: "muted",
+      effective: "muted",
+      source: "ancestor",
+    });
   });
 
   it("resolves hierarchical notifications from a top-level project group", () => {
@@ -255,6 +340,22 @@ describe("project-groups server RPC lifecycle", () => {
       };
       expect(afterDelete.projectGroups.map((g) => g.id)).toEqual([g2.id]);
       expect(afterDelete.projectGroupMembers).toEqual({});
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("records the nested-group parent schema as a storage migration", async () => {
+    const { h } = await setup();
+    try {
+      const rows = h.bb.storage
+        .database()
+        .prepare("SELECT statement_hash FROM _bb_migrations")
+        .all() as { statement_hash: string | null }[];
+      const statement =
+        "CREATE TABLE IF NOT EXISTS fork_group_parents(groupId TEXT PRIMARY KEY, parentId TEXT NOT NULL)";
+      const expected = createHash("sha256").update(statement).digest("hex");
+      expect(rows.some((row) => row.statement_hash === expected)).toBe(true);
     } finally {
       await h.harness.lifecycle.dispose();
     }

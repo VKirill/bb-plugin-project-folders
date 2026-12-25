@@ -13,13 +13,14 @@ export {
   type ProjectGroupLook,
 } from "./models/grouping";
 export {
-  ProjectGroupHeading,
-  type ProjectGroupHeadingProps,
-} from "./ui/project-group-heading";
-export { SidebarNewProjectButton } from "./ui/sidebar-new-project-button";
-export {
-  AssignProjectGroupDialog,
-  ProjectGroupAppearanceDialog,
-  ProjectGroupFormDialog,
-  type ProjectGroupFormTarget,
-} from "./ui/project-group-dialogs";
+  ancestors,
+  collectNestedRoots,
+  groupOptions,
+  inheritedStyles,
+  nestedGroups,
+  nextProjectGroupHidden,
+  resolveProjectGroupHidden,
+  type NestedProjectGroup,
+  type NestedRoots,
+  type ProjectGroupHiddenState,
+} from "./models/hierarchy";

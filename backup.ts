@@ -4,7 +4,7 @@ import type { ErrorId } from "./errors/catalog";
 import { userError } from "./user-error";
 
 export const BACKUP_KIND = "bb-project-folders-backup";
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 export const DURABLE_TABLES = [
   "folders",
@@ -69,7 +69,7 @@ export const backupTablesSchema = z.object({
 
 export const backupPayloadSchema = z.object({
   kind: z.literal(BACKUP_KIND),
-  version: z.literal(BACKUP_VERSION),
+  version: z.union([z.literal(1), z.literal(BACKUP_VERSION)]),
   exportedAt: z.number(),
   pluginVersion: z.string().min(1),
   settings: z.record(z.string(), z.json()),

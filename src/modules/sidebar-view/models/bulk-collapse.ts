@@ -1,4 +1,3 @@
-import { ancestors } from "../../project-groups/models/hierarchy";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import {
   collectSubtreeFolderIds,
@@ -16,7 +15,11 @@ import {
   type MachineInfo,
   type MachineProjectScope,
 } from "../../machine-groups";
-import { isProjectGroupHidden, type ProjectGroup } from "../../project-groups";
+import {
+  ancestors,
+  isProjectGroupHidden,
+  type ProjectGroup,
+} from "../../project-groups";
 import { isGroupFolder } from "../../tree-data";
 import {
   RECENT_CHATS_GROUP_KEY,

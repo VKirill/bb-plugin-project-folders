@@ -1,4 +1,3 @@
-import { ancestors } from "../../project-groups/models/hierarchy";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { displayProjectOf, placeOf } from "../../../../chat-list";
 import { machineKey, type ItemStyles } from "../../../../preferences";
@@ -8,7 +7,7 @@ import {
   projectMachineScopes,
   type MachineInfo,
 } from "../../machine-groups";
-import type { ProjectGroup } from "../../project-groups";
+import { ancestors, type ProjectGroup } from "../../project-groups";
 import {
   includeMatchedBranches,
   isUnreadChat,

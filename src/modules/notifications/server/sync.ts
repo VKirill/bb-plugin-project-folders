@@ -404,11 +404,7 @@ export function createFolderNotificationsSync(
     }
   }
 
-  /**
-   * Re-syncs every project/section that has an explicit notification rule
-   * (e.g. after importing a backup).
-   */
-  async function syncAllConfigured(): Promise<void> {
+  function configuredNotificationScopes() {
     const items = readItemStyles();
     const allFolders = folders();
     const members = projectGroupMembers?.() ?? {};
@@ -430,11 +426,31 @@ export function createFolderNotificationsSync(
 
     for (const groupId of projectGroupIds) {
       for (const [projectId, memberGroupId] of Object.entries(members)) {
-        if (groupIncludes(groupId,memberGroupId) && items[projectKey(projectId)]?.notifications === undefined) {
+        if (
+          groupIncludes(groupId, memberGroupId) &&
+          items[projectKey(projectId)]?.notifications === undefined
+        ) {
           projects.add(projectId);
         }
       }
     }
+
+    return { projects, explicitFolders };
+  }
+
+  function configuredProjectIds(): string[] {
+    return [...configuredNotificationScopes().projects];
+  }
+
+  /**
+   * Re-syncs every project/section that has an explicit notification rule
+   * (e.g. after importing a backup).
+   */
+  async function syncAllConfigured(
+    additionalProjectIds: readonly string[] = [],
+  ): Promise<void> {
+    const { projects, explicitFolders } = configuredNotificationScopes();
+    for (const projectId of additionalProjectIds) projects.add(projectId);
 
     for (const projectId of projects) {
       await syncTarget({ projectId, folderId: null }).catch(() => undefined);
@@ -487,6 +503,7 @@ export function createFolderNotificationsSync(
     syncProjectGroup,
     syncThread,
     syncAllConfigured,
+    configuredProjectIds,
     cleanupThread,
   };
 }

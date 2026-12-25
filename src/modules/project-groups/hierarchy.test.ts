@@ -11,7 +11,7 @@ import { projectGroupKey } from "../../../preferences";
 it("moves subtrees atomically and promotes children on delete", () => {
   const db = new Database(":memory:");
   db.exec(
-    "CREATE TABLE project_groups(id TEXT PRIMARY KEY,name TEXT,sort INTEGER); CREATE TABLE project_group_members(projectId TEXT PRIMARY KEY,groupId TEXT); CREATE TABLE item_styles(key TEXT PRIMARY KEY)",
+    "CREATE TABLE project_groups(id TEXT PRIMARY KEY,name TEXT,sort INTEGER); CREATE TABLE project_group_members(projectId TEXT PRIMARY KEY,groupId TEXT); CREATE TABLE fork_group_parents(groupId TEXT PRIMARY KEY,parentId TEXT NOT NULL); CREATE TABLE item_styles(key TEXT PRIMARY KEY)",
   );
   const r = createProjectGroupsRepo(db);
   const a = r.createGroup("a"),
