@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0
+
+- Organize sidebar project groups into nested subgroups without moving folders on disk. Subgroups inherit visibility and notification rules unless explicitly overridden, prevent circular nesting, promote child groups when a parent is deleted, and persist across version-2 full backups (while keeping version-1 backups readable). Thanks to @Karatt for [#46](https://github.com/VKirill/bb-plugin-project-folders/pull/46).
+
 ## 0.23.0
 
 - Show optional local timestamps above user messages, agent replies, or both. The setting is off by default, supports 12- or 24-hour clocks and optional seconds, and hovering a timestamp shows the full date in the device time zone. Thanks to @Karatt for [#50](https://github.com/VKirill/bb-plugin-project-folders/pull/50).

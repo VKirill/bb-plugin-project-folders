@@ -4,7 +4,7 @@ Group BB projects, map sections to real folders, and inherit rules, models, perm
 
 ## Sidebar tree, view switcher & attention tray
 
-- **Project groups & folders:** Create sidebar groups without moving projects. Nest folders or group sections across paths and devices.
+- **Project groups & folders:** Create nested sidebar groups without moving projects. Nest folders or group sections across paths and devices.
 - **View switcher:** Keep the classic `Tree` or enable `Machines` and a flat `Chats` view.
 - **Find chats and fold branches:** Search names as you type. Combine **Unread**, **Working**, and **Pinned** to see matching branches without duplicates. Collapse or restore the sidebar in one click.
 - **Zero clutter at scale:** Idle sections auto-collapse, inactive sections fold behind **Show sections (N)**, and large lists window cleanly.
