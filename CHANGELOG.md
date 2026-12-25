@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+- Add an optional **Open new chats in a dialog** mode under **Tree view** that lets you compose and launch a new chat from the sidebar tree or management panel without leaving the current conversation. Drafts persist per project together with their chosen destination, model, reasoning level, service tier, permission mode, and supported Git branch settings (clearing on launch and staying intact on failed sends), and choosing a specific device copy in the section picker keeps that copy over a pinned machine. Thanks to @Karatt for [#48](https://github.com/VKirill/bb-plugin-project-folders/pull/48).
+
 ## 0.25.0
 
 - Show compact status icons on collapsed sections, projects, project groups, and machines for failed, queued, waiting, working, unread, unsent-draft, and flagged chats, plus queue status indicators on chat rows. Collapsed rows cap the visible strip to keep narrow titles readable (folding extra statuses into a `+N` counter while keeping the full list in tooltips and accessible labels) and scope rollups strictly to visible projects rendered inside each group or machine. Thanks to @Karatt for [#47](https://github.com/VKirill/bb-plugin-project-folders/pull/47).

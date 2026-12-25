@@ -90,6 +90,7 @@ Then:
 - **One-shot startup instructions:** Attach a kickoff request to the first message of every new chat in a project or section without writing it to disk.
 - **Inherited execution defaults:** Pin **Provider & Model** (with reasoning effort and service tier), **Permission mode** (`accept-edits`, `auto`, `full`), and — when [CLI Agents](https://github.com/VKirill/bb-plugin-cli-agents) is installed — the **Session agent** (Claude Code, Codex, OpenCode) at plugin, project, or section level. Each group inherits independently and seeds the composer without locking it.
 - **Native BB New thread integration:** The section tree integrates directly into BB's native New thread project chip and **Project section** environment picker (including **Hand off to new thread**). Choose **Folder mode** or an isolated **Git worktree**, and manage BB 0.51+ **Working folders** right from the project card.
+- **Optional new chat dialog:** Enable **Open new chats in a dialog** under **Tree view** to compose and start a new chat from the sidebar tree or management panel without leaving your current conversation. Drafts, destinations, models, reasoning, service tiers, permissions, and supported Git branches are saved per project and restored when reopening.
 - **Optional session context filtering:** On BB builds exposing `experimental_vkSessionPolicy`, narrow BB plugins, skills, MCP servers, and CLI plugins per plugin, project, or section.
 
 ---

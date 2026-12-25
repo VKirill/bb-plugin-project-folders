@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-project-folders",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "type": "module",
   "engines": {
     "bb": ">=0.51.0",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Projects & Sections",
-    "description": "Organize BB projects into folder-backed sections with nested project groups, sidebar search and filters, chat flags, optional message timestamps, section rules, and restorable archives.",
+    "description": "Organize BB projects into folder-backed sections with nested project groups, an optional new chat dialog, sidebar search and filters, chat flags, message timestamps, section rules, and restorable archives.",
     "branding": {
       "icon": "Folder"
     },
