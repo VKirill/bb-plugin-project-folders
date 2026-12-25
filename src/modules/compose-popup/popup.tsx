@@ -302,13 +302,20 @@ export function ComposePopup({
         : undefined;
     const sameProject = initialProjectId === projectId;
     const hasStoredDraft = Object.keys(initial).length > 0;
-    if (!initialDestination && (!folder || !sameProject)) {
+    // A draft switched to another project without a picked place still owns
+    // the machine its environment was chosen on: read the foreign project's
+    // root there, or reopening silently falls back to the default machine.
+    const foreignMachine =
+      !initialDestination && !sameProject ? initial.hostId : undefined;
+    if (!initialDestination && (!folder || !sameProject) && !foreignMachine) {
       ready({}, undefined, hasStoredDraft);
       return;
     }
     const launchFolderId = initialDestination
       ? initialDestination.folderId
-      : folderId;
+      : foreignMachine
+        ? null
+        : folderId;
     const chosenHostId = initialDestination?.hostId ?? initial.hostId;
     const launchHostId = chosenHostId ?? (sameProject ? hostId : undefined);
     rpc

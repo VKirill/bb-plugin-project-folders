@@ -15,15 +15,31 @@ export function sectionOptions(
   projectId: string,
   hostId: string,
 ) {
-  const all = tree.folders.filter(
-    (f) => f.projectId === projectId && f.hostId === hostId,
-  );
-  const out: { folder: Folder; depth: number }[] = [];
+  const projectFolders = tree.folders.filter((f) => f.projectId === projectId);
+  // A section reaches the device through a copy of its own folder, not only
+  // when the device is its home host. Ancestors without a copy come along so
+  // the tree keeps its shape, but they are not places to choose.
+  const availableOn = (folder: Folder) =>
+    folder.hostId === hostId ||
+    (folder.paths ?? []).some((p) => p.hostId === hostId);
+  const byId = new Map(projectFolders.map((f) => [f.id, f]));
+  const include = new Set<string>();
+  for (const folder of projectFolders) {
+    if (!availableOn(folder)) continue;
+    for (
+      let cur: Folder | undefined = folder;
+      cur && !include.has(cur.id);
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    )
+      include.add(cur.id);
+  }
+  const all = projectFolders.filter((f) => include.has(f.id));
+  const out: { folder: Folder; depth: number; available: boolean }[] = [];
   const walk = (parentId: string | null, depth: number) => {
     for (const folder of all
       .filter((f) => (f.parentId ?? null) === parentId)
       .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
-      out.push({ folder, depth });
+      out.push({ folder, depth, available: availableOn(folder) });
       walk(folder.id, depth + 1);
     }
   };

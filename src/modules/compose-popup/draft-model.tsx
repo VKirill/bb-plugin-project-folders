@@ -80,6 +80,12 @@ export function readDraftModel(key: string, hostId?: string): StoredDraftModel {
               : {}),
           }
         : undefined;
+    // Drafts written before the machine was stored on its own only carry
+    // it inside the branch environment; read it back out of there.
+    const machineHostId =
+      typeof storedHostId === "string" && storedHostId
+        ? storedHostId
+        : environmentHostId(draftBranch(environment));
     const defaults: StoredDraftModel = {
       ...(typeof projectId === "string" && projectId
         ? { defaultProjectId: projectId }
@@ -87,9 +93,7 @@ export function readDraftModel(key: string, hostId?: string): StoredDraftModel {
       ...(mode ? { defaultPermissionMode: mode } : {}),
       ...(branch ? { defaultEnvironment: branch } : {}),
       ...(place ? { destination: place } : {}),
-      ...(typeof storedHostId === "string" && storedHostId
-        ? { hostId: storedHostId }
-        : {}),
+      ...(machineHostId ? { hostId: machineHostId } : {}),
     };
     if (
       typeof providerId !== "string" ||

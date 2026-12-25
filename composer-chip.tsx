@@ -286,14 +286,6 @@ export function ComposerProjectChip() {
           execution = {};
         }
       }
-      if (entry.kind === "section" && folder) {
-        rememberPick({
-          composerKey: composer.key,
-          projectId: entry.projectId,
-          hostId,
-          folderId: folder.id,
-        });
-      } else rememberPick(null, composer.key);
       const environmentProviderId = !folder
         ? null
         : worktree
@@ -337,6 +329,16 @@ export function ComposerProjectChip() {
               }
             : {}),
         });
+        // The pick is only a fact once the composer wears it: remembered
+        // earlier, a failed application would steer the next input nowhere.
+        if (entry.kind === "section" && folder) {
+          rememberPick({
+            composerKey: composer.key,
+            projectId: entry.projectId,
+            hostId,
+            folderId: folder.id,
+          });
+        } else rememberPick(null, composer.key);
         if (folder)
           reportPopupDestination?.(
             {

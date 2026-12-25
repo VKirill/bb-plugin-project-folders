@@ -1130,6 +1130,63 @@ it("restores a manually chosen machine and its branch without an explicit destin
   }
 });
 
+it("restores a machine chosen for a foreign project without a picked place", async () => {
+  const key = draftKey(target);
+  // The foreign project really has a copy on h2, so the launch read resolves
+  // there when the draft asks for it.
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: { projectId?: string; hostId?: string; preferHost?: boolean },
+    ) => {
+      if (method !== "execution_launch_read") return { id: "new" };
+      return input?.preferHost && input.hostId === "h2"
+        ? { place: { hostId: "h2", path: "/srv/other" }, effective: {} }
+        : { place: { hostId: "h", path: "/a" }, effective: {} };
+    },
+  );
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({ projectId: "other", hostId: "h2" }),
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  expect(rpc.call).toHaveBeenCalledWith(
+    "execution_launch_read",
+    expect.objectContaining({
+      projectId: "other",
+      folderId: null,
+      hostId: "h2",
+      preferHost: true,
+    }),
+  );
+  expect(props.defaultEnvironment).toMatchObject({
+    machine: { type: "existing", hostId: "h2" },
+  });
+});
+
+it("restores the machine of a legacy draft that only stored its branch", async () => {
+  const key = draftKey(target);
+  // Drafts written before the machine was stored on its own only carry the
+  // branch environment: the machine still has to be read back out of it.
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "p",
+      environment: {
+        ...branchChoices[0],
+        machine: { type: "existing", hostId: "h2" },
+      },
+    }),
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  expect(rpc.call).toHaveBeenCalledWith(
+    "execution_launch_read",
+    expect.objectContaining({ hostId: "h2", preferHost: true }),
+  );
+});
+
 it("restores a switched project together with its execution choices", async () => {
   const initial = editor.selection;
   const key = draftKey(target);
@@ -1171,6 +1228,19 @@ it("restores a switched project's branch on its own machine", async () => {
     ...branchChoices[0],
     machine: { type: "existing", hostId: "h2" },
   } as const;
+  // The foreign project really has a copy on h2, so the launch read resolves
+  // there when the draft asks for it.
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: { projectId?: string; hostId?: string; preferHost?: boolean },
+    ) => {
+      if (method !== "execution_launch_read") return { id: "new" };
+      return input?.preferHost && input.hostId === "h2"
+        ? { place: { hostId: "h2", path: "/srv/other" }, effective: {} }
+        : { place: { hostId: "h", path: "/a" }, effective: {} };
+    },
+  );
   const popup = () => (
     <ComposePopup target={target} folders={[]} close={vi.fn()} />
   );

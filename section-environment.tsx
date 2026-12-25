@@ -101,7 +101,7 @@ export function SectionEnvironmentInputs({
     () =>
       tree && projectId && hostId
         ? sectionOptions(tree, projectId, hostId).filter(
-            (o) => !isGroup(o.folder),
+            (o) => !isGroup(o.folder) && o.available,
           )
         : [],
     [tree, projectId, hostId],
@@ -402,7 +402,7 @@ export function SectionComposerAction() {
     ];
     return hosts.flatMap((hostId) =>
       sectionOptions(tree, projectId, hostId)
-        .filter((o) => !isGroup(o.folder))
+        .filter((o) => !isGroup(o.folder) && o.available)
         .map((o) => ({ ...o, hostId, many: hosts.length > 1 })),
     );
   }, [tree, projectId]);
@@ -436,12 +436,6 @@ export function SectionComposerAction() {
         worktree = false;
         execution = {};
       }
-      rememberPick({
-        composerKey: composer.key,
-        projectId,
-        hostId,
-        folderId: folder.id,
-      });
       const environmentProviderId = worktree
         ? "managed-worktree"
         : SECTION_ENVIRONMENT_ID;
@@ -456,6 +450,14 @@ export function SectionComposerAction() {
                 machine: { type: "existing", hostId },
                 inputs: { folderId: folder.id },
               },
+        });
+        // The pick is only a fact once the composer wears it: remembered
+        // earlier, a failed application would steer the next input nowhere.
+        rememberPick({
+          composerKey: composer.key,
+          projectId,
+          hostId,
+          folderId: folder.id,
         });
         reportPopupDestination?.(
           {

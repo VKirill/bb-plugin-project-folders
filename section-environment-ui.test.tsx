@@ -54,6 +54,52 @@ describe("the control BB renders for it", () => {
       ["Design", 1],
     ]);
   });
+  it("offers sections the device reaches through a bound copy", () => {
+    const boundSection = {
+      ...section,
+      paths: [
+        { hostId: "h1", path: "/work/Website" },
+        { hostId: "h2", path: "/srv/Website" },
+      ],
+    };
+    const boundNested = {
+      ...nested,
+      paths: [
+        { hostId: "h1", path: "/work/Website/Design" },
+        { hostId: "h2", path: "/srv/Design" },
+      ],
+    };
+    const options = sectionOptions(
+      { folders: [boundNested, boundSection, remote], roots: [root] },
+      "p1",
+      "h2",
+    );
+    expect(options.map((o) => [o.folder.name, o.depth])).toEqual([
+      ["Website", 0],
+      ["Design", 1],
+      ["Server", 0],
+    ]);
+    expect(options.every((o) => o.available)).toBe(true);
+  });
+  it("keeps a copyless parent only as the shape of its bound child", () => {
+    const childOnly = {
+      ...nested,
+      paths: [
+        { hostId: "h1", path: "/work/Website/Design" },
+        { hostId: "h2", path: "/srv/Design" },
+      ],
+    };
+    const options = sectionOptions(
+      { folders: [childOnly, section, remote], roots: [root] },
+      "p1",
+      "h2",
+    );
+    const website = options.find((o) => o.folder.id === "f1");
+    const design = options.find((o) => o.folder.id === "f2");
+    expect(website?.available).toBe(false);
+    expect(design?.available).toBe(true);
+    expect(design?.depth).toBe(1);
+  });
   it("submits the chosen section and leaves groups out", async () => {
     const registration = app.environmentProviderInputs.find(
       (r) => r.environmentProviderId === SECTION_ENVIRONMENT_ID,
