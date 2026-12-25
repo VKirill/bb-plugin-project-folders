@@ -102,7 +102,6 @@ Contract schemas: `server.ts:195-286`, `server.ts:357-406`; CLI equivalents call
 | BB RPC | `execution_reset_all` | Plugin settings page «Reset everywhere» | Drop every project and section model and agent pin (machine, environment and access stay); write BB remembered defaults for reset projects | BB plugin RPC |
 | BB RPC | `execution_agents` | Execution editor | List native agents for a provider | BB plugin RPC |
 | BB RPC | `session_policy_capability`, `session_policy_read`, `session_policy_save`, `session_policy_inventory` | Session-context editor and BB experimental hook | Report support, read/write rules and inventory names | BB plugin RPC |
-| BB RPC | `section_pick` | BB composer environment picker | Remember the selected section for the composer | BB plugin RPC |
 | BB RPC | `spawn` | Plugin new-chat composer | Start a thread with resolved project/section and composer values | BB plugin RPC |
 | BB RPC | `thread_section` | Thread section label | Resolve section label and path for a thread | BB plugin RPC |
 

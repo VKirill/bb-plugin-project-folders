@@ -15,8 +15,10 @@ import { USER_ERROR_MARK } from "../../../user-error-parse";
 import { registerErrorCatalog } from "../../../error-text";
 import { errorCatalog } from "../../../errors/catalog";
 import { registerI18nFetcher } from "../../../src/shared/ui/i18n-transport";
+import { currentPick, rememberPick } from "../../../section-tree";
 let props: Record<string, unknown>;
 const editor = {
+  key: "test-popup-composer",
   selection: {
     projectId: "p",
     providerId: "codex",
@@ -71,6 +73,8 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
+  rememberPick(null);
   reportDestination = null;
   modelBannerMounted = true;
   vi.clearAllMocks();
@@ -193,6 +197,26 @@ it("clears model settings when the draft is erased and ignores outside editors",
   view.rerender(<PopupModelBanner />);
   expect(readDraftModel(key)).toEqual({});
   editor.isEmpty = true;
+});
+
+it("clears the remembered section when the draft is erased", async () => {
+  const key = draftKey(target);
+  rememberPick({
+    composerKey: editor.key,
+    projectId: "p",
+    hostId: "h",
+    folderId: "f-picked",
+  });
+  editor.isEmpty = false;
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  const view = render(popup());
+  await screen.findByText(key);
+  editor.isEmpty = true;
+  view.rerender(popup());
+  expect(readDraftModel(key)).toEqual({});
+  expect(currentPick(editor.key)).toBeNull();
 });
 
 const machine = { type: "existing", hostId: "h" } as const;
@@ -1037,6 +1061,58 @@ it("restores a branch saved for the machine the launch settings chose", async ()
   }
 });
 
+it("restores a manually chosen machine and its branch without an explicit destination", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const environment = {
+    ...branchChoices[0],
+    machine: { type: "existing", hostId: "h2" },
+  } as const;
+  // The server honors an explicitly chosen host over the pinned one: asking
+  // for h2 with preferHost reads h2's place and defaults.
+  rpc.call.mockImplementation(
+    async (
+      method: string,
+      input?: { hostId?: string; preferHost?: boolean },
+    ) => {
+      if (method === "execution_launch_read") {
+        if (input?.hostId === "h2" && input?.preferHost === true)
+          return { place: { hostId: "h2", path: "/b" }, effective: {} };
+        return { place: { hostId: "h", path: "/a" }, effective: {} };
+      }
+      return { id: "new" };
+    },
+  );
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = {
+      ...initial,
+      permissionMode: "accept-edits",
+      environment,
+    };
+    view.rerender(popup());
+    view.unmount();
+    rpc.call.mockClear();
+    render(popup());
+    await screen.findByText(key);
+    expect(rpc.call).toHaveBeenCalledWith(
+      "execution_launch_read",
+      expect.objectContaining({ hostId: "h2", preferHost: true }),
+    );
+    expect(props).toMatchObject({
+      defaultPermissionMode: "accept-edits",
+      defaultEnvironment: environment,
+    });
+  } finally {
+    editor.selection = initial;
+    rpc.call.mockImplementation(defaultRpcImplementation);
+  }
+});
+
 it("restores a switched project together with its execution choices", async () => {
   const initial = editor.selection;
   const key = draftKey(target);
@@ -1273,13 +1349,32 @@ it("opens the composer when a saved destination no longer exists", async () => {
   );
   render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
   await screen.findByText(key);
-  expect(screen.queryByRole("alert")).toBeNull();
   expect(rpc.call).toHaveBeenCalledWith(
     "execution_launch_read",
     expect.objectContaining({ folderId: "missing" }),
   );
   expect(readDraftModel(key)).not.toHaveProperty("destination");
   expect(props.defaultEnvironment).toEqual(branchChoices[0]);
+  // The draft must not silently fall back to the original section: the popup
+  // warns and refuses to submit until the user explicitly picks a new place.
+  await screen.findByRole("alert");
+  rpc.call.mockClear();
+  await act(async () => {
+    await expect(send({ projectId: "p" })).rejects.toThrow();
+  });
+  expect(rpc.call).not.toHaveBeenCalledWith("spawn", expect.anything());
+  expect(spawn).not.toHaveBeenCalled();
+  await act(async () => {
+    (reportDestination as unknown as (d: unknown, opts: unknown) => void)?.(
+      { projectId: "p", hostId: "h", folderId: "root-p" },
+      { explicit: true },
+    );
+  });
+  await act(async () => send({ projectId: "p" }));
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({ projectId: "p" }),
+  );
 });
 
 it("hides an allowed error fallback while its catalog is not loaded", async () => {

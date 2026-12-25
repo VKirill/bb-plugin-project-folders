@@ -6,6 +6,8 @@ const launchScope = z.object({
   projectId: z.string().min(1),
   folderId: z.string().nullable(),
   hostId: z.string().min(1).optional(),
+  /** The host is a user's own choice, not just the target's home: it wins over a pinned machine. */
+  preferHost: z.boolean().optional(),
 });
 
 export type LaunchScope = z.infer<typeof launchScope>;

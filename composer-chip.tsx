@@ -37,7 +37,7 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import { errorText } from "./error-text";
+import { errorText, safeErrorText } from "./error-text";
 import { pfDebug } from "./src/shared/ui/debug-log";
 
 /** The class marking the span a replacement chip is portalled into. */
@@ -287,11 +287,6 @@ export function ComposerProjectChip() {
         }
       }
       if (entry.kind === "section" && folder) {
-        await rpc.call("section_pick", {
-          projectId: entry.projectId,
-          hostId,
-          folderId: folder.id,
-        });
         rememberPick({
           composerKey: composer.key,
           projectId: entry.projectId,
@@ -343,11 +338,14 @@ export function ComposerProjectChip() {
             : {}),
         });
         if (folder)
-          reportPopupDestination?.({
-            projectId: entry.projectId,
-            folderId: entry.kind === "section" ? folder.id : null,
-            ...(hostId ? { hostId } : {}),
-          });
+          reportPopupDestination?.(
+            {
+              projectId: entry.projectId,
+              folderId: entry.kind === "section" ? folder.id : null,
+              ...(hostId ? { hostId } : {}),
+            },
+            { explicit: true },
+          );
         pfDebug("composer-chip", "selection applied", {
           projectId: entry.projectId,
           environmentProviderId,
@@ -362,7 +360,11 @@ export function ComposerProjectChip() {
       }
       setChosen(entry);
     } catch (e) {
-      setError(errorText(e));
+      setError(
+        reportPopupDestination
+          ? safeErrorText(e, t("Что-то пошло не так. Повторите попытку."))
+          : errorText(e),
+      );
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { useComposer, type ComposerSelection } from "@get-bb/plugin-sdk/app";
 
 import { PERMISSION_MODES, type PermissionMode } from "../../../execution";
+import { rememberPick } from "../../../section-tree";
 import { draftBranch, environmentHostId } from "./draft-branch";
 import type { PopupDestination } from "./destination-context";
 
@@ -23,6 +24,8 @@ export type DraftModelSettings = {
 };
 export type StoredDraftModel = DraftModelSettings & {
   destination?: PopupDestination;
+  /** The machine the draft's environment really uses, even with no picked place. */
+  hostId?: string;
 };
 const DraftContext = createContext<Draft | null>(null);
 export const PopupDraftProvider = DraftContext.Provider;
@@ -44,6 +47,7 @@ export function readDraftModel(key: string, hostId?: string): StoredDraftModel {
       permissionMode,
       environment,
       destination,
+      hostId: storedHostId,
     } = JSON.parse(raw);
     const mode = PERMISSION_MODES.find((item) => item === permissionMode);
     const branch = draftBranch(environment, hostId);
@@ -82,6 +86,9 @@ export function readDraftModel(key: string, hostId?: string): StoredDraftModel {
       ...(mode ? { defaultPermissionMode: mode } : {}),
       ...(branch ? { defaultEnvironment: branch } : {}),
       ...(place ? { destination: place } : {}),
+      ...(typeof storedHostId === "string" && storedHostId
+        ? { hostId: storedHostId }
+        : {}),
     };
     if (
       typeof providerId !== "string" ||
@@ -163,6 +170,7 @@ export function draftModelValue(
     permissionMode: selection.permissionMode,
     environment: draftBranch(selection.environment),
     destination: effectiveDestination,
+    hostId: selectedHostId,
   });
 }
 
@@ -198,8 +206,12 @@ function ModelObserver({ draft }: { draft: Draft }) {
     const next = { value, empty: isEmpty };
     previous.current = next;
     observations.set(draft.key, next);
-    if (last && !last.empty && isEmpty) persist(draft.key, null);
-    else if (!isEmpty || (baseline !== undefined && baseline !== value))
+    if (last && !last.empty && isEmpty) {
+      persist(draft.key, null);
+      // The section pick belongs to this draft: erasing the draft erases it
+      // too, or it would replace the next draft's own initial section.
+      if (composer.key) rememberPick(null, composer.key);
+    } else if (!isEmpty || (baseline !== undefined && baseline !== value))
       persist(draft.key, value);
   }, [draft, selection, isEmpty, isSubmitting]);
   return null;

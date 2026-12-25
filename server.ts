@@ -670,14 +670,6 @@ export const rpcContract = defineRpcContract({
       ),
     ),
   },
-  section_pick: {
-    input: z.object({
-      projectId: z.string().min(1),
-      hostId: z.string().min(1),
-      folderId: z.string().min(1),
-    }),
-    output: z.object({ ok: z.literal(true) }),
-  },
   section_bb_id: {
     input: z.object({
       folderId: z.string().min(1),
@@ -4185,19 +4177,6 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true as const, places: reset.length };
     },
     execution_remember: ({ projectId }) => rememberInBb(projectId),
-    section_pick: ({ projectId, hostId, folderId }) => {
-      const folder = folders().find((f) => f.id === folderId);
-      if (!folder || folder.projectId !== projectId)
-        throw userError("srv_section_not_on_device", { section: folder?.name ?? folderId });
-      const bound = bindFolder(folder, hostId);
-      if (!bound)
-        throw userError("srv_section_not_on_device", { section: folder?.name ?? folderId });
-      pendingSection.set(pendingKey(projectId, hostId), {
-        folderId,
-        at: Date.now(),
-      });
-      return { ok: true as const };
-    },
     section_bb_id: async ({ folderId }) => {
       const before = bbSectionSync.listSectionIds()[folderId] ?? null;
       const bbSectionId = await bbSectionSync.mirrorFolderCreated(folderId);
@@ -5093,15 +5072,6 @@ export default async function plugin(bb: BbPluginApi) {
    * The folder belongs to the project, never to the environment: `ownsPath`
    * stays false so retiring a chat's environment never touches a section.
    */
-  /**
-   * The section is usually chosen in the control BB renders beside the
-   * provider. It can also be chosen from the composer's own action, which
-   * only switches the environment — the inputs control may never mount. That
-   * pick is remembered here for the moment between the click and the send.
-   */
-  const pendingSection = new Map<string, { folderId: string; at: number }>();
-  const pendingKey = (projectId: string, hostId: string) =>
-    `${projectId}:${hostId}`;
   registerSectionEnvironmentProvider({
     bb,
     folders,
@@ -5118,11 +5088,6 @@ export default async function plugin(bb: BbPluginApi) {
             entry.folder.projectId === projectId && entry.state !== "archived",
         ),
     sectionArchiving: (hostId, folderPath) => archives.moving(hostId, folderPath),
-    getPendingFolderId: (projectId, hostId) =>
-      pendingSection.get(pendingKey(projectId, hostId))?.folderId,
-    clearPendingFolderId: (projectId, hostId) => {
-      pendingSection.delete(pendingKey(projectId, hostId));
-    },
   });
   const resolveCliPath = (file: string, cwd?: string) =>
     isAbsoluteRemote(file) ? file : resolveRemote(cwd ?? process.cwd(), file);

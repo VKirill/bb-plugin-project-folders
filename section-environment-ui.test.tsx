@@ -6,6 +6,7 @@ import { installTestMatchMedia } from "./test-match-media";
 import {
   composerEnvironmentId,
   environmentLabel,
+  recallPick,
   rememberPick,
   sectionOptions,
   SECTION_ENVIRONMENT_ID,
@@ -184,6 +185,50 @@ describe("the control BB renders for it", () => {
     expect(changes).toEqual([]);
     view.lifecycle.unmount();
   });
+  it("drops a stale remembered pick instead of blocking the input's valid section", async () => {
+    const registration = app.environmentProviderInputs.find(
+      (r) => r.environmentProviderId === SECTION_ENVIRONMENT_ID,
+    )!;
+    const changes: { status: string }[] = [];
+    // The draft's own pick points at a section that no longer exists, while
+    // BB's input value is a valid one: the stale pick must not win or block.
+    rememberPick({
+      composerKey,
+      projectId: "p1",
+      hostId: "h1",
+      folderId: "f-gone",
+    });
+    const view = renderSlot(
+      { id: "inputs", component: registration.component },
+      {
+        projectId: "p1",
+        target: { kind: "existing-host", hostId: "h1" },
+        value: { folderId: "f1" },
+        onChange: (next: { status: string }) => changes.push(next),
+      },
+      {
+        composer: { scope: { kind: "new-thread", projectId: "p1" } },
+        rpc: {
+          list: () => ({
+            folders: [section, nested],
+            roots: [root],
+            bindings: {},
+            places: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mac", connected: true }],
+          }),
+        },
+      },
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: "Project section" }).textContent,
+      ).toContain("Website"),
+    );
+    expect(changes.some((c) => c.status === "blocked")).toBe(false);
+    expect(recallPick("p1", "h1", composerKey)).toBeNull();
+    view.lifecycle.unmount();
+  });
   it("blocks submission instead of sending a section that is gone", async () => {
     const registration = app.environmentProviderInputs.find(
       (r) => r.environmentProviderId === SECTION_ENVIRONMENT_ID,
@@ -274,7 +319,6 @@ describe("the section picker in BB's own composer", () => {
               { id: "h2", name: "OVH", connected: true },
             ],
           }),
-          section_pick: () => ({ ok: true }),
           execution_launch_read: () => ({
             place: { hostId: "h2", path: "/srv/project/Design" },
             effective: {
@@ -311,17 +355,8 @@ describe("the section picker in BB's own composer", () => {
     );
     fireEvent.click(await view.findByRole("menuitem", { name: /Design/ }));
     await waitFor(() =>
-      expect(
-        view.inspection.rpcCalls.some((c) => c.method === "section_pick"),
-      ).toBe(true),
+      expect(view.inspection.composer.selections).toHaveLength(1),
     );
-    expect(
-      view.inspection.rpcCalls.find((c) => c.method === "section_pick")!.input,
-    ).toEqual({
-      projectId: "p1",
-      hostId: "h2",
-      folderId: "f2",
-    });
     expect(
       view.inspection.rpcCalls.find((c) => c.method === "execution_launch_read")
         ?.input,

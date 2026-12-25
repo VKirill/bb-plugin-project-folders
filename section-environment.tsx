@@ -40,7 +40,7 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import { errorText } from "./error-text";
+import { errorText, safeErrorText } from "./error-text";
 import { pfDebug } from "./src/shared/ui/debug-log";
 
 export { SECTION_ENVIRONMENT_ID };
@@ -78,7 +78,14 @@ export function SectionEnvironmentInputs({
         : null,
     [listQuery.data],
   );
-  const error = listQuery.error ? errorText(listQuery.error) : "";
+  const error = listQuery.error
+    ? reportPopupDestination
+      ? safeErrorText(
+          listQuery.error,
+          t("Что-то пошло не так. Повторите попытку."),
+        )
+      : errorText(listQuery.error)
+    : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
   useSyncExternalStore(
     subscribePick,
@@ -89,7 +96,7 @@ export function SectionEnvironmentInputs({
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
       : "";
-  const chosen = recallPick(projectId, hostId, composerKey) ?? valueFolderId;
+  const recalled = recallPick(projectId, hostId, composerKey);
   const options = useMemo(
     () =>
       tree && projectId && hostId
@@ -99,6 +106,13 @@ export function SectionEnvironmentInputs({
         : [],
     [tree, projectId, hostId],
   );
+  const recalledAvailable =
+    recalled && tree ? options.some((o) => o.folder.id === recalled) : true;
+  const chosen = (recalledAvailable ? recalled : null) ?? valueFolderId;
+  useEffect(() => {
+    if (!tree || !recalled || recalledAvailable) return;
+    rememberPick(null, composerKey);
+  }, [tree, recalled, recalledAvailable, composerKey]);
   useEffect(() => {
     if (valueFolderId && emittedFolderId.current === valueFolderId)
       emittedFolderId.current = null;
@@ -174,7 +188,7 @@ export function SectionEnvironmentInputs({
     );
     if (folderId && projectId && hostId) {
       rememberPick({ composerKey, projectId, hostId, folderId });
-      reportPopupDestination?.({ projectId, hostId, folderId });
+      reportPopupDestination?.({ projectId, hostId, folderId }, { explicit: true });
     }
   };
   return (
@@ -422,11 +436,6 @@ export function SectionComposerAction() {
         worktree = false;
         execution = {};
       }
-      await rpc.call("section_pick", {
-        projectId,
-        hostId,
-        folderId: folder.id,
-      });
       rememberPick({
         composerKey: composer.key,
         projectId,
@@ -448,11 +457,14 @@ export function SectionComposerAction() {
                 inputs: { folderId: folder.id },
               },
         });
-        reportPopupDestination?.({
-          projectId,
-          hostId,
-          folderId: folder.id,
-        });
+        reportPopupDestination?.(
+          {
+            projectId,
+            hostId,
+            folderId: folder.id,
+          },
+          { explicit: true },
+        );
         pfDebug("section-environment", "selection applied", {
           projectId,
           environmentProviderId,
@@ -467,7 +479,11 @@ export function SectionComposerAction() {
       }
       setChosen(folder);
     } catch (e) {
-      setError(errorText(e));
+      setError(
+        reportPopupDestination
+          ? safeErrorText(e, t("Что-то пошло не так. Повторите попытку."))
+          : errorText(e),
+      );
     } finally {
       setBusy(false);
     }

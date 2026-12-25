@@ -9,7 +9,10 @@ export type PopupDestination = PopupDestinationPlace & {
   projectId: string;
 };
 
-export type PopupDestinationReporter = (destination: PopupDestination) => void;
+export type PopupDestinationReporter = (
+  destination: PopupDestination,
+  options?: { explicit?: boolean },
+) => void;
 
 const PopupDestinationContext = createContext<PopupDestinationReporter | null>(
   null,

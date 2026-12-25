@@ -205,6 +205,25 @@ function invalidFields(message: string): string | null {
 const stripPrefix = (raw: string) =>
   raw.replace(/^(?:[\w$.]*(?:Error|Exception):\s*)+/, "").trim();
 
+/**
+ * What a nested popup control may show: the plugin's own templated message,
+ * or the generic fallback. Never the raw text — inside the popup an internal
+ * path or error class must not leak, and a template that has not loaded yet
+ * is no excuse to show it.
+ */
+export function safeErrorText(error: unknown, fallback: string): string {
+  const raw =
+    error instanceof Error ? error.message || String(error) : String(error);
+  const own = parseRawUserError(raw);
+  if (own) {
+    const lang = language();
+    const template = lookupTemplate(own.id as ErrorId, lang);
+    if (template) return fillText(template, own.params);
+    void ensureErrorCatalogLoaded(lang);
+  }
+  return fallback;
+}
+
 export function errorText(error: unknown): string {
   const raw =
     error instanceof Error ? error.message || String(error) : String(error);

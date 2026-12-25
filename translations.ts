@@ -17,6 +17,7 @@ export const english = {
   "Создавайте чаты из дерева и панели управления без перехода. Для общего черновика выберите «Новый чат в окне».": "Start a chat from the tree or management panel without leaving the current view. For a general draft, choose “New chat in a dialog”.",
   "Черновик сохранится при закрытии. Проект можно изменить перед отправкой.": "Closing saves the draft. You can change the project before sending.",
   "Не удалось создать чат. Повторите попытку.": "Couldn't create the chat. Try again.",
+  "Что-то пошло не так. Повторите попытку.": "Something went wrong. Try again.",
   "Выберите корректный SVG или PNG размером не более 20 КБ. SVG не должен содержать скрипты или внешние ресурсы.": "Choose a valid SVG or PNG up to 20 KB. SVG files must not contain scripts or external resources.",
   "Ссылка на изображение": "Image URL",
   "Свой сервис": "Custom service",

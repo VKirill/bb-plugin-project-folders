@@ -749,6 +749,19 @@ describe("defaults from the launch destination", () => {
         place: { hostId: "h2", path: "/srv" },
         effective: expectedRemote,
       });
+      // An explicitly chosen host wins over the pin: the draft composer uses
+      // it for a machine the user picked themselves.
+      expect(
+        await call(h)("execution_launch_read", {
+          projectId: "p1",
+          folderId: null,
+          hostId: "h1",
+          preferHost: true,
+        }),
+      ).toMatchObject({
+        place: { hostId: "h1", path: "/work" },
+        effective: expectedHome,
+      });
       await save({ kind: "global" }, { hostId: "missing" });
       expect(await read(null, "h2")).toMatchObject({
         place: { hostId: "h2", path: "/srv" },

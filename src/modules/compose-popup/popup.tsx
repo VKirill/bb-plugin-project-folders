@@ -228,10 +228,22 @@ export function ComposePopup({
   const [destinationChoice, setDestinationChoice] = useState<
     PopupDestination | undefined
   >();
+  const [mustChooseDestination, setMustChooseDestination] = useState(false);
   const { folder, root, projectId } = target;
-  const reportDestination = useCallback((next: PopupDestination) => {
-    setDestinationChoice(next);
-  }, []);
+  const reportDestination = useCallback(
+    (next: PopupDestination, options?: { explicit?: boolean }) => {
+      setDestinationChoice(next);
+      if (options?.explicit) {
+        setMustChooseDestination(false);
+        setError((current) =>
+          current === t("Раздел больше не доступен здесь. Выберите другой.")
+            ? ""
+            : current,
+        );
+      }
+    },
+    [],
+  );
   const hostId = target.hostId ?? folder?.hostId;
   const key = draftKey(target);
   const folderId = root ? null : (folder?.id ?? null);
@@ -246,7 +258,7 @@ export function ComposePopup({
     ) => {
       if (!live) return;
       const stored = readDraftModel(key, launchHostId);
-      const { destination, ...settings } = stored;
+      const { destination, hostId: _storedHostId, ...settings } = stored;
       const sessionProjectId =
         typeof settings.defaultProjectId === "string"
           ? settings.defaultProjectId
@@ -296,13 +308,14 @@ export function ComposePopup({
     const launchFolderId = initialDestination
       ? initialDestination.folderId
       : folderId;
-    const launchHostId =
-      initialDestination?.hostId ?? (sameProject ? hostId : undefined);
+    const chosenHostId = initialDestination?.hostId ?? initial.hostId;
+    const launchHostId = chosenHostId ?? (sameProject ? hostId : undefined);
     rpc
       .call("execution_launch_read", {
         projectId: initialProjectId,
         folderId: launchFolderId,
         ...(launchHostId ? { hostId: launchHostId } : {}),
+        ...(chosenHostId ? { preferHost: true } : {}),
       })
       .then(({ place, effective }) => {
         if (!live) return;
@@ -347,6 +360,8 @@ export function ComposePopup({
           tagged?.id === "srv_section_or_project_missing"
         ) {
           clearDraftDestination(key);
+          setMustChooseDestination(true);
+          setError(t("Раздел больше не доступен здесь. Выберите другой."));
           ready({}, undefined, hasStoredDraft);
           return;
         }
@@ -410,6 +425,17 @@ export function ComposePopup({
                   setSending(true);
                   setError("");
                   try {
+                    if (
+                      mustChooseDestination &&
+                      request.projectId === projectId
+                    ) {
+                      const message = t(
+                        "Раздел больше не доступен здесь. Выберите другой.",
+                      );
+                      setError(message);
+                      setSending(false);
+                      throw new Error(message);
+                    }
                     const destination = spawnDestination(
                       target,
                       session.launchEnvironment,

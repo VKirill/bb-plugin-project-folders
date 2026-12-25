@@ -24,22 +24,14 @@ export function resolveSectionEnvironmentFolder(
     inputs: SectionEnvironmentInputs;
     projectId: string;
     hostId: string;
-    fallbackFolderId?: string;
     previousPath?: string | null;
     canonicalPath?: (hostId: string, path: string) => string;
   },
   deps: SectionEnvironmentResolutionDeps,
 ): SectionEnvironmentResolution {
-  const {
-    inputs,
-    projectId,
-    hostId,
-    fallbackFolderId,
-    previousPath,
-    canonicalPath,
-  } = args;
+  const { inputs, projectId, hostId, previousPath, canonicalPath } = args;
 
-  const chosen = inputs.folderId ?? fallbackFolderId;
+  const chosen = inputs.folderId;
   let folder: Folder | undefined;
 
   if (chosen) {

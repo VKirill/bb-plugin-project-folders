@@ -91,7 +91,7 @@ const renderChip = (projectId: string | null = "p1") =>
     {
       composer: { scope: { kind: "new-thread", projectId } },
       sidebarThreads: { projects: sidebarProjects, status: "ready" },
-      rpc: { list, section_pick: () => ({ ok: true }) },
+      rpc: { list },
     },
   );
 
@@ -102,7 +102,7 @@ const renderAction = (projectId: string | null = "p1") =>
     {
       composer: { scope: { kind: "new-thread", projectId } },
       sidebarThreads: { projects: sidebarProjects, status: "ready" },
-      rpc: { list, section_pick: () => ({ ok: true }) },
+      rpc: { list },
     },
   );
 
@@ -186,12 +186,6 @@ describe("the chip in BB's own New thread composer", () => {
     await openChip(view);
     fireEvent.click(await view.findByRole("menuitem", { name: /Server/ }));
     await waitFor(() =>
-      expect(
-        view.inspection.rpcCalls.find((c) => c.method === "section_pick")
-          ?.input,
-      ).toEqual({ projectId: "p1", hostId: "h2", folderId: "f3" }),
-    );
-    await waitFor(() =>
       expect(view.inspection.composer.selections).toHaveLength(1),
     );
     expect(view.inspection.composer.selections[0]).toEqual({
@@ -225,9 +219,6 @@ describe("the chip in BB's own New thread composer", () => {
         inputs: { path: "/work" },
       },
     });
-    expect(
-      view.inspection.rpcCalls.some((c) => c.method === "section_pick"),
-    ).toBe(false);
     view.lifecycle.unmount();
   });
   it("starts the chat in a managed worktree when the place pins one", async () => {
@@ -240,7 +231,6 @@ describe("the chip in BB's own New thread composer", () => {
         sidebarThreads: { projects: sidebarProjects, status: "ready" },
         rpc: {
           list,
-          section_pick: () => ({ ok: true }),
           execution_launch_read: () => ({
             place: { hostId: "h1", path: "/work" },
             effective: {
@@ -285,7 +275,6 @@ describe("the chip in BB's own New thread composer", () => {
         sidebarThreads: { projects: sidebarProjects, status: "ready" },
         rpc: {
           list,
-          section_pick: () => ({ ok: true }),
           execution_launch_read: () => ({
             place: { hostId: "h2", path: "/srv/resolved" },
             effective: {
@@ -403,7 +392,7 @@ describe("the chip in BB's own New thread composer", () => {
       {},
       {
         composer: { scope: { kind: "new-thread", projectId: "p1" } },
-        rpc: { list, section_pick: () => ({ ok: true }) },
+        rpc: { list },
       },
     );
     await waitFor(() =>
