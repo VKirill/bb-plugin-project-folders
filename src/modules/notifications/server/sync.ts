@@ -53,6 +53,7 @@ export interface FolderNotificationsSyncDeps {
   readonly log: BbPluginApi["log"];
   readonly folders: () => readonly FolderNodeRef[];
   readonly readItemStyles: () => ItemStyles;
+  readonly groupIncludes?: (groupId:string,childId:string)=>boolean;
   readonly projectGroupMembers?: () => Readonly<Record<string, string>>;
   readonly resolvePlaces: () => Readonly<Record<string, string>>;
   readonly resolveBindings: () => Promise<Readonly<Record<string, string>>>;
@@ -107,6 +108,7 @@ export function createFolderNotificationsSync(
     log,
     folders,
     readItemStyles,
+    groupIncludes = (a,b)=>a===b,
     projectGroupMembers,
     resolvePlaces,
     resolveBindings,
@@ -402,11 +404,7 @@ export function createFolderNotificationsSync(
     }
   }
 
-  /**
-   * Re-syncs every project/section that has an explicit notification rule
-   * (e.g. after importing a backup).
-   */
-  async function syncAllConfigured(): Promise<void> {
+  function configuredNotificationScopes() {
     const items = readItemStyles();
     const allFolders = folders();
     const members = projectGroupMembers?.() ?? {};
@@ -428,11 +426,31 @@ export function createFolderNotificationsSync(
 
     for (const groupId of projectGroupIds) {
       for (const [projectId, memberGroupId] of Object.entries(members)) {
-        if (memberGroupId === groupId && items[projectKey(projectId)]?.notifications === undefined) {
+        if (
+          groupIncludes(groupId, memberGroupId) &&
+          items[projectKey(projectId)]?.notifications === undefined
+        ) {
           projects.add(projectId);
         }
       }
     }
+
+    return { projects, explicitFolders };
+  }
+
+  function configuredProjectIds(): string[] {
+    return [...configuredNotificationScopes().projects];
+  }
+
+  /**
+   * Re-syncs every project/section that has an explicit notification rule
+   * (e.g. after importing a backup).
+   */
+  async function syncAllConfigured(
+    additionalProjectIds: readonly string[] = [],
+  ): Promise<void> {
+    const { projects, explicitFolders } = configuredNotificationScopes();
+    for (const projectId of additionalProjectIds) projects.add(projectId);
 
     for (const projectId of projects) {
       await syncTarget({ projectId, folderId: null }).catch(() => undefined);
@@ -458,7 +476,7 @@ export function createFolderNotificationsSync(
     const projectIds =
       explicitProjectIds ??
       Object.entries(members)
-        .filter(([, memberGroupId]) => memberGroupId === groupId)
+        .filter(([, memberGroupId]) => groupIncludes(groupId,memberGroupId))
         .map(([projectId]) => projectId);
     let available = typeof sdk.plugins?.callRpc === "function";
     let applied = 0;
@@ -485,6 +503,7 @@ export function createFolderNotificationsSync(
     syncProjectGroup,
     syncThread,
     syncAllConfigured,
+    configuredProjectIds,
     cleanupThread,
   };
 }

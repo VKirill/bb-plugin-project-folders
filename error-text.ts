@@ -26,7 +26,7 @@ const loadingByLang: Partial<
 > = {};
 
 function errorCacheKey(lang: Language): string {
-  return `${getPluginStoragePrefix()}:i18n:errors:v1:${lang}`;
+  return `${getPluginStoragePrefix()}:i18n:errors:v2:${lang}`;
 }
 
 function readCachedErrors(

@@ -1,5 +1,7 @@
 // English fallback and Russian translation catalog. User content is never translated.
 export const english = {
+  "Родительская группа": "Parent group",
+  "Группы объединяют проекты и другие группы без создания папок на диске.": "Groups can contain projects and other groups without creating folders on disk.",
   "Git-хостинги": "Git hosting services",
   "Адреса и значки репозиториев в списке проектов.": "Repository addresses and icons in the project list.",
   "Название": "Name",
@@ -763,6 +765,8 @@ export const english = {
   "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Choose a section of this project for the selected chats. Chats on other devices or in groups change only their place in the tree.",
   "Показывать метаданные чата": "Show chat metadata",
   "Строка под названием чата: статус PR, ветка и значки других плагинов BB.": "A line under the chat title: PR status, branch, and badges from other BB plugins.",
+  "Не удалось отправить сообщение из очереди": "Failed to send a queued message",
+  "Сообщение в очереди ждёт отправки": "Queued message waiting to be sent",
   "Неотправленный черновик": "Unsubmitted draft",
   "Открыто в разделённом окне": "Open in split pane",
   "Повторить загрузку чатов": "Retry loading chats",

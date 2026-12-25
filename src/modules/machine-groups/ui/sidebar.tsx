@@ -31,6 +31,7 @@ export function MachineSidebar(props: {
   isClosed: (id: string) => boolean;
   onToggle: (id: string, closed: boolean) => void;
   onConfigure: (hostId: string) => void;
+  renderStatus?: (threads: readonly PluginSidebarThread[]) => ReactNode;
   renderProject: (root: Folder, scope: Scope, machineMatched?: boolean) => ReactNode;
   filtering?: boolean;
   searchNeedle?: string;
@@ -98,6 +99,7 @@ export function MachineSidebar(props: {
             name={machine.name}
             connected={machine.connected}
             closed={closed}
+            statusIcons={closed && props.renderStatus?.(roots.flatMap(({ scope }) => scope.threads))}
             unread={unread}
             hidden={hidden}
             look={applyAutoIcon(machine.id, look(machine.id), prefs, items)}

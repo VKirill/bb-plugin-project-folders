@@ -1,4 +1,6 @@
 {
+  "Родительская группа": "Übergeordnete Gruppe",
+  "Группы объединяют проекты и другие группы без создания папок на диске.": "Gruppen können Projekte und andere Gruppen enthalten, ohne Ordner auf dem Laufwerk anzulegen.",
   "Начальная папка для новых проектов.": "Startordner für neue Projekte.",
   "Новые проекты": "Neue Projekte",
   "Начальная папка нового проекта": "Startordner für neue Projekte",
@@ -594,6 +596,8 @@
   "Выберите подраздел этого проекта для выбранных чатов. Для чатов с других устройств или в группах изменится только место в дереве.": "Wählen Sie einen Bereich dieses Projekts für die ausgewählten Chats. Bei Chats auf anderen Geräten oder in Gruppen ändert sich nur der Platz im Baum.",
   "Показывать метаданные чата": "Chat-Metadaten anzeigen",
   "Строка под названием чата: статус PR, ветка и значки других плагинов BB.": "Zeile unter dem Chat-Titel: PR-Status, Branch und Abzeichen anderer BB-Plugins.",
+  "Не удалось отправить сообщение из очереди": "Nachricht aus der Warteschlange konnte nicht gesendet werden",
+  "Сообщение в очереди ждёт отправки": "Nachricht wartet auf den Versand",
   "Неотправленный черновик": "Nicht gesendeter Entwurf",
   "Открыто в разделённом окне": "In geteilter Ansicht geöffnet",
   "Повторить загрузку чатов": "Chats erneut laden",

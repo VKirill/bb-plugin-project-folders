@@ -361,6 +361,43 @@ describe("hierarchical folder notifications server sync", () => {
     });
   });
 
+  it("restores chats when a backup import removes their project group rule", async () => {
+    const h = await setupWithNotifications({
+      threads: [
+        { id: "t1", projectId: "p1", environmentId: "e_root", parentThreadId: null, archivedAt: null },
+      ],
+      environments: [
+        { id: "e_root", projectId: "p1", hostId: "h1", path: "/work" },
+      ],
+    });
+    const call = h.harness.behavior.callRpc;
+
+    const child = (await call("project_group_create", {
+      name: "Clients",
+    })) as { id: string };
+    await call("project_group_assign", { projectId: "p1", groupId: child.id });
+    const beforeRule = await call("backup_export", null);
+
+    const parent = (await call("project_group_create", {
+      name: "Work",
+    })) as { id: string };
+    await call("project_group_rename", {
+      groupId: child.id,
+      parentId: parent.id,
+      name: "Clients",
+    });
+    await call("project_group_notifications_set", {
+      groupId: parent.id,
+      level: "muted",
+    });
+    expect(h.ownLevels.get("t1")).toBe("muted");
+
+    await call("backup_import", { backup: beforeRule, mode: "replace" });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(h.ownLevels.has("t1")).toBe(false);
+  });
+
   it("degrades gracefully when push-notifications plugin is unavailable", async () => {
     const h = await setupWithNotifications({
       pushAvailable: false,

@@ -1093,3 +1093,72 @@ it("displays bb harness chats (projectId: null) inside their bound section in bo
     view.lifecycle.unmount();
   }
 });
+
+it.each([false, true])("rolls up distinct chat icons through closed ancestors (compact %s)", async (compact) => {
+  setCompactViewport(compact);
+  const threads: PluginSidebarThread[] = [
+    { ...thread, isUnread: true },
+    { ...thread, id: "t2", isUnread: true },
+    { ...thread, id: "t3", indicator: "runtime" },
+    { ...thread, id: "t4", hasPendingInteraction: true },
+    { ...thread, id: "t5", indicator: "unread-error", isArchived: true },
+    { ...thread, id: "t6", indicator: "queued-failed" },
+    { ...thread, id: "t7", indicator: "queued-waiting" },
+    { ...thread, id: "t8", indicator: "runtime", queuedWork: "waiting" },
+    { ...thread, id: "t9" },
+  ];
+  const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
+    sidebarThreads: { threads, projects: [] },
+    sidebarDraftThreadIds: ["t1", "t2"],
+    rpc: {
+      thread_flags_get: () => ({ t9: 1 }),
+      list: () => ({
+        folders: [folder, { ...folder, id: "f2", parentId: folder.id, name: "Leaf" }],
+        roots: [root],
+        bindings: { e1: "f2" },
+        errors: [],
+        projectGroups: [
+          { id: "g1", name: "Outer", sort: 0 },
+        ],
+        projectGroupMembers: { p1: "g1" },
+      }),
+    },
+  });
+  const icons = (button: Element) =>
+    Array.from(button.querySelectorAll("[data-status-icon]"), el => el.getAttribute("data-status-icon"));
+  const overflow = (button: Element) =>
+    button.querySelector("[data-status-overflow]")?.textContent ?? null;
+  const statusLabel = (button: Element) =>
+    button.querySelector(".pf-collapsed-status")?.getAttribute("aria-label") ?? "";
+  for (const name of ["Leaf", "Section", "Project", "Outer"]) {
+    const button = (await view.findByText(name)).closest("button")!;
+    expect(icons(button)).toEqual([]);
+    fireEvent.click(button);
+    await waitFor(() => expect(icons(button)).toEqual(["queued-failed", "waiting"]));
+    expect(overflow(button)).toBe("+5");
+    expect(statusLabel(button).split(" · ")).toHaveLength(7);
+  }
+  fireEvent.click(view.getByText("Outer"));
+  expect(icons(view.getByText("Outer").closest("button")!)).toEqual([]);
+  const projectBtn = view.getByText("Project").closest("button")!;
+  expect(icons(projectBtn)).toEqual(["queued-failed", "waiting"]);
+  expect(overflow(projectBtn)).toBe("+5");
+  expect(statusLabel(projectBtn).split(" · ")).toHaveLength(7);
+  view.lifecycle.unmount();
+});
+
+it("shows a pencil for an otherwise inactive chat only in its own collapsed project", async () => {
+  const view = renderSlot(app.threadLists[0]!, { activeThreadId: null, onNavigate() {} }, {
+    sidebarThreads: { threads: [thread], projects: [] },
+    sidebarDraftThreadIds: [thread.id],
+    rpc: {
+      list: () => ({ folders: [], roots: [root], bindings: {}, errors: [] }),
+    },
+  });
+  const button = (await view.findByText("Project")).closest("button")!;
+  fireEvent.click(button);
+  await waitFor(() => expect(button.querySelector('[data-status-icon="draft"]')).toBeTruthy());
+  fireEvent.click(button);
+  expect(button.querySelector('[data-status-icon="draft"]')).toBeNull();
+  view.lifecycle.unmount();
+});
