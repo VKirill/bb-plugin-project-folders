@@ -12,6 +12,7 @@ type Draft = {
   sent: boolean;
   destination?: PopupDestination;
   initialValue?: string;
+  composerKey?: string;
 };
 export type DraftModelSettings = {
   defaultProjectId?: string;
@@ -120,23 +121,11 @@ function persist(key: string, value: string | null) {
   }
 }
 
-export function clearDraftDestination(key: string) {
-  try {
-    const raw = localStorage.getItem(storageKey(key));
-    if (!raw) return;
-    const data = JSON.parse(raw) as { destination?: unknown } | null;
-    if (!data || typeof data !== "object" || Array.isArray(data)) return;
-    if (!Object.hasOwn(data, "destination")) return;
-    const next = { ...data };
-    delete next.destination;
-    persist(key, Object.keys(next).length > 0 ? JSON.stringify(next) : null);
-  } catch {}
-}
-
 export function finishDraft(draft: Draft) {
   draft.sent = true;
   persist(draft.key, null);
   observations.delete(draft.key);
+  if (draft.composerKey) rememberPick(null, draft.composerKey);
 }
 
 export function draftModelValue(
@@ -196,6 +185,8 @@ function ModelObserver({ draft }: { draft: Draft }) {
   );
   useLayoutEffect(() => {
     if (draft.sent || isSubmitting || !selection) return;
+    if (composer.key && draft.composerKey !== composer.key)
+      draft.composerKey = composer.key;
     const value = draftModelValue(
       selection,
       draft.projectId,

@@ -219,6 +219,23 @@ it("clears the remembered section when the draft is erased", async () => {
   expect(currentPick(editor.key)).toBeNull();
 });
 
+it("clears the remembered section after a successful submission", async () => {
+  const key = draftKey(target);
+  rememberPick({
+    composerKey: editor.key,
+    projectId: "p",
+    hostId: "h",
+    folderId: "f-picked",
+  });
+  editor.isEmpty = false;
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  await act(async () => send({ projectId: "p" }));
+  expect(readDraftModel(key)).toEqual({});
+  expect(currentPick(editor.key)).toBeNull();
+  editor.isEmpty = true;
+});
+
 const machine = { type: "existing", hostId: "h" } as const;
 const branchChoices: NonNullable<ComposerSelection["environment"]>[] = [
   {
@@ -1347,18 +1364,33 @@ it("opens the composer when a saved destination no longer exists", async () => {
       return defaultRpcImplementation(method);
     },
   );
-  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  const view = render(popup());
   await screen.findByText(key);
   expect(rpc.call).toHaveBeenCalledWith(
     "execution_launch_read",
     expect.objectContaining({ folderId: "missing" }),
   );
-  expect(readDraftModel(key)).not.toHaveProperty("destination");
   expect(props.defaultEnvironment).toEqual(branchChoices[0]);
   // The draft must not silently fall back to the original section: the popup
   // warns and refuses to submit until the user explicitly picks a new place.
   await screen.findByRole("alert");
   rpc.call.mockClear();
+  await act(async () => {
+    await expect(send({ projectId: "p" })).rejects.toThrow(
+      "That section is no longer available here. Choose another.",
+    );
+  });
+  expect(rpc.call).not.toHaveBeenCalledWith("spawn", expect.anything());
+  expect(spawn).not.toHaveBeenCalled();
+  // Closing without choosing must not lift the block: the destination stays
+  // in the draft and the next open warns and blocks again.
+  view.unmount();
+  render(popup());
+  await screen.findByText(key);
+  await screen.findByRole("alert");
   await act(async () => {
     await expect(send({ projectId: "p" })).rejects.toThrow();
   });
@@ -1374,6 +1406,55 @@ it("opens the composer when a saved destination no longer exists", async () => {
   expect(rpc.call).toHaveBeenCalledWith(
     "spawn",
     expect.objectContaining({ projectId: "p" }),
+  );
+});
+
+it("blocks a foreign project's missing destination until an explicit choice", async () => {
+  const key = draftKey(target);
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "other",
+      destination: { projectId: "other", hostId: "h2", folderId: "missing" },
+      environment: branchChoices[0],
+    }),
+  );
+  rpc.call.mockImplementation(
+    async (method: string, input?: { folderId?: string | null }) => {
+      if (method === "execution_launch_read" && input?.folderId === "missing")
+        throw new Error(
+          "missing section" +
+            USER_ERROR_MARK +
+            JSON.stringify({
+              id: "srv_section_or_project_missing",
+              params: {},
+            }),
+        );
+      return defaultRpcImplementation(method);
+    },
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  await screen.findByRole("alert");
+  rpc.call.mockClear();
+  spawn.mockClear();
+  // The restored draft belongs to another project, but its missing place
+  // must still block the submission: direct sdk.threads.spawn is no excuse.
+  await act(async () => {
+    await expect(send({ projectId: "other" })).rejects.toThrow();
+  });
+  expect(rpc.call).not.toHaveBeenCalledWith("spawn", expect.anything());
+  expect(spawn).not.toHaveBeenCalled();
+  await act(async () => {
+    (reportDestination as unknown as (d: unknown, opts: unknown) => void)?.(
+      { projectId: "other", hostId: "h2", folderId: "f-new" },
+      { explicit: true },
+    );
+  });
+  await act(async () => send({ projectId: "other" }));
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({ projectId: "other", folderId: "f-new" }),
   );
 });
 

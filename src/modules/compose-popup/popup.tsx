@@ -28,7 +28,6 @@ import { anchorOf, isGroupFolder } from "../tree-data";
 
 import { environmentHostId } from "./draft-branch";
 import {
-  clearDraftDestination,
   draftModelValue,
   finishDraft,
   forgetDraftObservation,
@@ -228,13 +227,15 @@ export function ComposePopup({
   const [destinationChoice, setDestinationChoice] = useState<
     PopupDestination | undefined
   >();
-  const [mustChooseDestination, setMustChooseDestination] = useState(false);
+  const [missingDestinationProject, setMissingDestinationProject] = useState<
+    string | null
+  >(null);
   const { folder, root, projectId } = target;
   const reportDestination = useCallback(
     (next: PopupDestination, options?: { explicit?: boolean }) => {
       setDestinationChoice(next);
       if (options?.explicit) {
-        setMustChooseDestination(false);
+        setMissingDestinationProject(null);
         setError((current) =>
           current === t("Раздел больше не доступен здесь. Выберите другой.")
             ? ""
@@ -359,8 +360,7 @@ export function ComposePopup({
           initialDestination &&
           tagged?.id === "srv_section_or_project_missing"
         ) {
-          clearDraftDestination(key);
-          setMustChooseDestination(true);
+          setMissingDestinationProject(initialProjectId);
           setError(t("Раздел больше не доступен здесь. Выберите другой."));
           ready({}, undefined, hasStoredDraft);
           return;
@@ -424,18 +424,18 @@ export function ComposePopup({
                 onSubmit={async (request) => {
                   setSending(true);
                   setError("");
+                  if (
+                    missingDestinationProject &&
+                    request.projectId === missingDestinationProject
+                  ) {
+                    const message = t(
+                      "Раздел больше не доступен здесь. Выберите другой.",
+                    );
+                    setError(message);
+                    setSending(false);
+                    throw new Error(message);
+                  }
                   try {
-                    if (
-                      mustChooseDestination &&
-                      request.projectId === projectId
-                    ) {
-                      const message = t(
-                        "Раздел больше не доступен здесь. Выберите другой.",
-                      );
-                      setError(message);
-                      setSending(false);
-                      throw new Error(message);
-                    }
                     const destination = spawnDestination(
                       target,
                       session.launchEnvironment,
