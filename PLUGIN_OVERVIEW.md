@@ -11,7 +11,7 @@ Group BB projects, map sections to real folders, and inherit rules, models, perm
 - **Footer Needs attention tray:** A live urgency-colored bell badge in BB's footer opens a dropdown of failed, waiting, and unread finished chats with project/section paths and **Mark all as read**.
 - **Multi-select & drag-and-drop:** Select chats (`Shift + click` / `Shift + Cmd/Ctrl + click`), drag 1 or N chats into sections or out to splits/composer, and use BB's native menu with **Bulk Reply**, **Copy `@thread:ID`**, and **Insert into current chat**.
 - **Chat flags:** Mark one or more chats for later review. The sidebar highlights them, and full backups keep the flags.
-- **Native BB indicators:** PR/branch metadata, context rings, draft dots, command pills, and split mini-maps on all row styles.
+- **Native BB indicators:** PR/branch metadata, context rings, drafts, queue & collapsed-row status icons, pills, and split maps.
 - **Message timestamps:** Optionally show local times above user or agent messages, with seconds and 12/24-hour clock choices.
 
 ## Per-section AGENTS.md rules & defaults

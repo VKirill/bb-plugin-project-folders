@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0
+
+- Show compact status icons on collapsed sections, projects, project groups, and machines for failed, queued, waiting, working, unread, unsent-draft, and flagged chats, plus queue status indicators on chat rows. Collapsed rows cap the visible strip to keep narrow titles readable (folding extra statuses into a `+N` counter while keeping the full list in tooltips and accessible labels) and scope rollups strictly to visible projects rendered inside each group or machine. Thanks to @Karatt for [#47](https://github.com/VKirill/bb-plugin-project-folders/pull/47).
+
 ## 0.24.0
 
 - Organize sidebar project groups into nested subgroups without moving folders on disk. Subgroups inherit visibility and notification rules unless explicitly overridden, prevent circular nesting, promote child groups when a parent is deleted, and persist across version-2 full backups (while keeping version-1 backups readable). Thanks to @Karatt for [#46](https://github.com/VKirill/bb-plugin-project-folders/pull/46).
