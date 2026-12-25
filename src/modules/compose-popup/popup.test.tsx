@@ -10,6 +10,7 @@ import { it, expect, vi, afterEach } from "vitest";
 import type { ComposerSelection } from "@get-bb/plugin-sdk/app";
 import { ComposePopup, draftKey, popupHostId } from "./popup";
 import { PopupModelBanner, readDraftModel } from "./draft-model";
+import { rememberPick } from "../../../section-tree";
 let props: Record<string, unknown>;
 const editor = {
   selection: {
@@ -53,6 +54,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  rememberPick(null);
   vi.clearAllMocks();
 });
 const target = {
@@ -427,6 +429,77 @@ it("uses the project root after a restored branch when the dialog chooses it", a
   );
 });
 
+
+it("submits a picked section even when its launch settings use a worktree", async () => {
+  render(
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText("project-folders:f-old");
+  rpc.call.mockClear();
+  rememberPick({ projectId: "p", hostId: "h2", folderId: "f-new" });
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: {
+        type: "host",
+        hostId: "h2",
+        workspace: {
+          type: "managed-worktree",
+          baseBranch: { kind: "default" },
+        },
+      },
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "f-new",
+      hostId: "h2",
+    }),
+  );
+});
+
+
+it("submits a picked section with a worktree provider environment", async () => {
+  render(
+    <ComposePopup
+      target={sectionTarget}
+      folders={[sectionTarget.folder]}
+      close={vi.fn()}
+    />,
+  );
+  await screen.findByText("project-folders:f-old");
+  rpc.call.mockClear();
+  rememberPick({ projectId: "p", hostId: "h2", folderId: "f-new" });
+  await act(async () =>
+    send({
+      projectId: "p",
+      environment: {
+        type: "provider",
+        environmentProviderId: "git-worktree",
+        machine: { type: "existing", hostId: "h2" },
+        inputs: {
+          branch: { kind: "named", name: "origin/develop" },
+          folders: [],
+        },
+      },
+    }),
+  );
+  expect(rpc.call).toHaveBeenCalledWith(
+    "spawn",
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "f-new",
+      hostId: "h2",
+    }),
+  );
+});
+
 it("keeps an unchanged group as the filing target", async () => {
   const anchor = {
     id: "f-anchor",
@@ -464,6 +537,65 @@ it("keeps an unchanged group as the filing target", async () => {
     "spawn",
     expect.objectContaining({ projectId: "p", folderId: "g" }),
   );
+});
+
+
+it("uses the launch target rather than a restored branch for a group", async () => {
+  const initial = editor.selection;
+  const anchor = {
+    id: "f-anchor",
+    projectId: "p",
+    name: "Anchor",
+    path: "/a/anchor",
+    parentId: null,
+    hostId: "h",
+  };
+  const group = {
+    id: "g",
+    projectId: "p",
+    name: "Group",
+    path: "@group/g",
+    parentId: "f-anchor",
+    hostId: "h",
+    kind: "group" as const,
+  };
+  const popup = () => (
+    <ComposePopup
+      target={{ projectId: "p", folder: group }}
+      folders={[group, anchor]}
+      close={vi.fn()}
+    />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText("project-folders:g");
+    editor.selection = { ...initial, environment: branchChoices[0] };
+    view.rerender(popup());
+    view.unmount();
+    render(popup());
+    await screen.findByText("project-folders:g");
+    expect(props.defaultEnvironment).toMatchObject({
+      inputs: { branch: { kind: "existing", name: "feature/search" } },
+    });
+    rpc.call.mockClear();
+    await act(async () =>
+      send({
+        projectId: "p",
+        environment: {
+          type: "provider",
+          environmentProviderId: "project-checkout",
+          machine: { type: "existing", hostId: "h" },
+          inputs: { path: "/a" },
+        },
+      }),
+    );
+    expect(rpc.call).toHaveBeenCalledWith(
+      "spawn",
+      expect.objectContaining({ projectId: "p", folderId: null }),
+    );
+  } finally {
+    editor.selection = initial;
+  }
 });
 
 it("restores a branch saved for the machine the launch settings chose", async () => {
@@ -536,6 +668,62 @@ it("restores a switched project together with its execution choices", async () =
       defaultPermissionMode: "full",
       defaultEnvironment: branchChoices[0],
     });
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+
+it("restores a switched project's branch on its own machine", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const environment = {
+    ...branchChoices[0],
+    machine: { type: "existing", hostId: "h2" },
+  } as const;
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = {
+      ...initial,
+      projectId: "other",
+      permissionMode: "full",
+      environment,
+    };
+    view.rerender(popup());
+    view.unmount();
+    render(popup());
+    await screen.findByText(key);
+    expect(props).toMatchObject({
+      defaultProjectId: "other",
+      defaultPermissionMode: "full",
+      defaultEnvironment: environment,
+    });
+  } finally {
+    editor.selection = initial;
+  }
+});
+
+
+it("does not carry the original launch environment into a switched project", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    editor.selection = { ...initial, projectId: "other" };
+    view.rerender(popup());
+    view.unmount();
+    render(popup());
+    await screen.findByText(key);
+    expect(props.defaultProjectId).toBe("other");
+    expect(props.defaultEnvironment).toBeUndefined();
   } finally {
     editor.selection = initial;
   }

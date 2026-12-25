@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import {
   experimental_NewThreadComposer as Composer,
   useRpc,
@@ -12,7 +18,7 @@ import {
   DialogDescription,
 } from "../../../components/ui/dialog";
 import { managedWorktreeEnvironment } from "../../../execution";
-import { SECTION_ENVIRONMENT_ID } from "../../../section-tree";
+import { SECTION_ENVIRONMENT_ID, currentPick } from "../../../section-tree";
 import { t, direction } from "../../../i18n";
 import { errorText } from "../../../error-text";
 import { parseRawUserError } from "../../../user-error-parse";
@@ -32,6 +38,7 @@ type Session = {
   seeds: Seeds;
   settings: ReturnType<typeof readDraftModel>;
   projectId: string;
+  launchEnvironment: Seeds["defaultEnvironment"];
 };
 
 export function popupHostId(
@@ -106,6 +113,7 @@ function spawnDestination(
   target: PopupTarget,
   initialEnvironment: NewThreadRequest["environment"] | undefined,
   anchorId: string | undefined,
+  openingPick: ReturnType<typeof currentPick>,
   request: NewThreadRequest,
 ) {
   const originalFolderId = target.root ? null : (target.folder?.id ?? null);
@@ -120,18 +128,33 @@ function spawnDestination(
       (selectedSection === originalFolderId ||
         (isGroupFolder(target.folder) && selectedSection === anchorId));
     if (!unchanged) folderId = selectedSection;
-  } else if (
-    environment?.type === "provider" &&
-    environment.environmentProviderId === "project-checkout" &&
-    (!(
-      initialEnvironment?.type === "provider" &&
-      initialEnvironment.environmentProviderId === "project-checkout"
-    ) ||
-      (originalFolderId !== null &&
-        !isGroupFolder(target.folder) &&
-        projectCheckoutPath(environment) !== null))
-  ) {
-    folderId = null;
+  } else {
+    const picked = currentPick();
+    if (
+      picked &&
+      picked !== openingPick &&
+      picked.projectId === target.projectId &&
+      !(
+        environment?.type === "provider" &&
+        environment.environmentProviderId === "project-checkout"
+      )
+    )
+      return {
+        folderId: picked.folderId,
+        hostId: hostOfEnvironment(environment) ?? picked.hostId,
+      };
+    if (
+      environment?.type === "provider" &&
+      environment.environmentProviderId === "project-checkout" &&
+      (!(
+        initialEnvironment?.type === "provider" &&
+        initialEnvironment.environmentProviderId === "project-checkout"
+      ) ||
+        (originalFolderId !== null &&
+          !isGroupFolder(target.folder) &&
+          projectCheckoutPath(environment) !== null))
+    )
+      folderId = null;
   }
   return {
     folderId,
@@ -156,6 +179,7 @@ export function ComposePopup({
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
+  const openingPick = useRef(currentPick());
   const { folder, root, projectId } = target;
   const hostId = target.hostId ?? folder?.hostId;
   const key = draftKey(target);
@@ -165,14 +189,16 @@ export function ComposePopup({
   useEffect(() => {
     let live = true;
     const ready = (seeds: Seeds, launchHostId?: string) => {
-      const settings = readDraftModel(key, launchHostId);
+      const settings = readDraftModel(key, launchHostId, projectId);
+      const sessionProjectId =
+        typeof settings.defaultProjectId === "string"
+          ? settings.defaultProjectId
+          : projectId;
       setSession({
-        seeds,
+        seeds: sessionProjectId === projectId ? seeds : {},
         settings,
-        projectId:
-          typeof settings.defaultProjectId === "string"
-            ? settings.defaultProjectId
-            : projectId,
+        projectId: sessionProjectId,
+        launchEnvironment: seeds.defaultEnvironment,
       });
     };
     if (!folder) {
@@ -270,9 +296,9 @@ export function ComposePopup({
                   if (folder && request.projectId === projectId) {
                     const destination = spawnDestination(
                       target,
-                      session.settings.defaultEnvironment ??
-                        session.seeds.defaultEnvironment,
+                      session.launchEnvironment,
                       sectionId,
+                      openingPick.current,
                       request,
                     );
                     await rpc.call("spawn", {

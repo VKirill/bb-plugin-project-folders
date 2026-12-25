@@ -24,6 +24,7 @@ function storageKey(key: string) {
 export function readDraftModel(
   key: string,
   hostId?: string,
+  targetProjectId?: string,
 ): DraftModelSettings {
   try {
     const raw = localStorage.getItem(storageKey(key));
@@ -38,7 +39,15 @@ export function readDraftModel(
       environment,
     } = JSON.parse(raw);
     const mode = PERMISSION_MODES.find((item) => item === permissionMode);
-    const branch = draftBranch(environment, hostId);
+    const foreignProject =
+      typeof projectId === "string" &&
+      projectId !== "" &&
+      typeof targetProjectId === "string" &&
+      projectId !== targetProjectId;
+    const branch = draftBranch(
+      environment,
+      foreignProject ? undefined : hostId,
+    );
     const defaults: DraftModelSettings = {
       ...(typeof projectId === "string" && projectId
         ? { defaultProjectId: projectId }
