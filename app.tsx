@@ -165,6 +165,7 @@ import {
 import {
   buildProjectGroupNameMap,
   chatMatchesSearch,
+  CollapsedStatus,
   computeShownThreads,
   computeSidebarBulkState,
   computeSubtreeCollapseTargets,
@@ -181,6 +182,7 @@ import {
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  useCollapsedStatuses,
   usePinnedFilter,
   useSidebarCollapse,
   viewPatchForMode,
@@ -326,6 +328,7 @@ function FolderHeading({
   root,
   closed,
   unread = false,
+  statusIcons,
   highlighted,
   refused = false,
   look,
@@ -365,6 +368,7 @@ function FolderHeading({
   onToggleHidden?: () => void;
   closed: boolean;
   unread?: boolean;
+  statusIcons?: React.ReactNode;
   highlighted: boolean;
   /** The highlighted row refuses this chat: shown, but not as a promise. */
   refused?: boolean;
@@ -452,6 +456,7 @@ function FolderHeading({
             className="pf-folder-split-rollup"
           />
         )}
+        {closed && statusIcons}
       </button>
       {!group && !compact && <RepoLink folder={folder} />}
       {!compact && (
@@ -1194,6 +1199,15 @@ function Tree(props: PluginThreadListProps) {
           data.projectGroupMembers,
         )
       : null;
+  const { statuses, scopedStatuses } = useCollapsedStatuses({
+    threads: viewListed,
+    data,
+    otherProjects,
+    visibleRoots,
+    chatsView,
+    machinesView,
+    threadFlags,
+  });
   const hasPersonalOther = otherProjects.some((p) => p.isPersonal);
   const unplacedBucketThreads =
     !chatsView && !hasPersonalOther
@@ -1587,6 +1601,7 @@ function Tree(props: PluginThreadListProps) {
       if (!hasShownChat && renderedChildren.length === 0 && !keepMatchedFolder)
         return null;
     }
+    const summary = folderClosed && scope ? scopedStatuses(scope.threads) : statuses;
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
@@ -1672,6 +1687,7 @@ function Tree(props: PluginThreadListProps) {
           hidden={isHidden(f, root)}
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
+          statusIcons={<CollapsedStatus statuses={root ? summary.project(f.projectId) : summary.section(f.id)} />}
           unread={folderUnread && listSettings.boldUnread}
           splitRollupPanes={splitRollupPanes}
           notifications={folderNotifications}
@@ -2080,6 +2096,7 @@ function Tree(props: PluginThreadListProps) {
                         name={projectClosed ? "ChevronRight" : "ChevronDown"}
                       />
                       <span>{syntheticRoot.name}</span>
+                      {projectClosed && <CollapsedStatus statuses={statuses.project(p.id)} />}
                     </button>
                     <button
                       className="pf-icon"
@@ -2173,6 +2190,7 @@ function Tree(props: PluginThreadListProps) {
                       name={bucketClosed ? "ChevronRight" : "ChevronDown"}
                     />
                     <span>{label}</span>
+                    {bucketClosed && <CollapsedStatus statuses={statuses.project("")} />}
                   </button>
                 </div>
                 {!bucketClosed && (
@@ -2188,6 +2206,7 @@ function Tree(props: PluginThreadListProps) {
             return (
               <>
                 <MachineSidebar
+                  renderStatus={(list) => <CollapsedStatus statuses={scopedStatuses(list).all} />}
                   roots={allVisibleRoots}
                   machines={data.machines}
                   folders={data.folders}
@@ -2299,6 +2318,7 @@ function Tree(props: PluginThreadListProps) {
                   <ProjectGroupHeading
                     name={group.name}
                     closed={closed}
+                    statusIcons={<CollapsedStatus statuses={statuses.group(group.id)} />}
                     unread={groupUnread}
                     hidden={hidden}
                     look={resolveProjectGroupStyle(group.id, items)}
