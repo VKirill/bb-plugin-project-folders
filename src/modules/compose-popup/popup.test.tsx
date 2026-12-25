@@ -14,6 +14,7 @@ import { usePopupDestinationReporter } from "./destination-context";
 import { USER_ERROR_MARK } from "../../../user-error-parse";
 import { registerErrorCatalog } from "../../../error-text";
 import { errorCatalog } from "../../../errors/catalog";
+import { registerI18nFetcher } from "../../../src/shared/ui/i18n-transport";
 let props: Record<string, unknown>;
 const editor = {
   selection: {
@@ -826,7 +827,15 @@ it("keeps an unchanged group as the filing target", async () => {
   );
   expect(rpc.call).toHaveBeenCalledWith(
     "spawn",
-    expect.objectContaining({ projectId: "p", folderId: "g" }),
+    expect.objectContaining({
+      projectId: "p",
+      folderId: "g",
+      request: expect.objectContaining({
+        environment: expect.objectContaining({
+          inputs: { folderId: "f-anchor" },
+        }),
+      }),
+    }),
   );
 });
 
@@ -938,6 +947,52 @@ it("restores a project root chosen from a group separately from its branch", asy
     );
   } finally {
     editor.selection = initial;
+  }
+});
+
+it("saves the machine that will submit with a moved destination", async () => {
+  const initial = editor.selection;
+  const key = draftKey(target);
+  const environment = {
+    ...branchChoices[0],
+    machine: { type: "existing", hostId: "h2" },
+  } as const;
+  rpc.call.mockImplementation(
+    async (method: string, input?: { hostId?: string }) =>
+      method === "execution_launch_read"
+        ? {
+            place: { hostId: input?.hostId ?? "h", path: "/a" },
+            effective: {},
+          }
+        : { id: "new" },
+  );
+  const popup = () => (
+    <ComposePopup target={target} folders={[]} close={vi.fn()} />
+  );
+  try {
+    const view = render(popup());
+    await screen.findByText(key);
+    await act(async () =>
+      reportDestination?.({ projectId: "p", hostId: "h", folderId: null }),
+    );
+    editor.selection = { ...initial, environment };
+    view.rerender(popup());
+    expect(readDraftModel(key)).toMatchObject({
+      destination: { folderId: null, hostId: "h2" },
+      defaultEnvironment: environment,
+    });
+    view.unmount();
+    rpc.call.mockClear();
+    render(popup());
+    await screen.findByText(key);
+    expect(rpc.call).toHaveBeenCalledWith(
+      "execution_launch_read",
+      expect.objectContaining({ folderId: null, hostId: "h2" }),
+    );
+    expect(props.defaultEnvironment).toEqual(environment);
+  } finally {
+    editor.selection = initial;
+    rpc.call.mockImplementation(defaultRpcImplementation);
   }
 });
 
@@ -1192,6 +1247,41 @@ it("saves a project switch when BB remounts the model observer", async () => {
   }
 });
 
+it("opens the composer when a saved destination no longer exists", async () => {
+  const key = draftKey(target);
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({
+      projectId: "p",
+      destination: { projectId: "p", hostId: "h", folderId: "missing" },
+      environment: branchChoices[0],
+    }),
+  );
+  rpc.call.mockImplementation(
+    async (method: string, input?: { folderId?: string | null }) => {
+      if (method === "execution_launch_read" && input?.folderId === "missing")
+        throw new Error(
+          "missing section" +
+            USER_ERROR_MARK +
+            JSON.stringify({
+              id: "srv_section_or_project_missing",
+              params: {},
+            }),
+        );
+      return defaultRpcImplementation(method);
+    },
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  await screen.findByText(key);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(rpc.call).toHaveBeenCalledWith(
+    "execution_launch_read",
+    expect.objectContaining({ folderId: "missing" }),
+  );
+  expect(readDraftModel(key)).not.toHaveProperty("destination");
+  expect(props.defaultEnvironment).toEqual(branchChoices[0]);
+});
+
 it("hides an allowed error fallback while its catalog is not loaded", async () => {
   registerErrorCatalog(null);
   try {
@@ -1208,6 +1298,39 @@ it("hides an allowed error fallback while its catalog is not loaded", async () =
     expect(text).toBe("Couldn't create the chat. Try again.");
     expect(text).not.toContain("/secret/path");
   } finally {
+    registerErrorCatalog(errorCatalog);
+  }
+});
+
+it("formats the error template in the language it loaded", async () => {
+  registerErrorCatalog(null);
+  localStorage.setItem("project-folders:language", "en");
+  registerI18nFetcher(async ({ lang, kind }) => {
+    expect(lang).toBe("en");
+    expect(kind).toBe("errors");
+    return {
+      entries: {
+        srv_workspace_mismatch: "Safe English template for {section}",
+      },
+    };
+  });
+  try {
+    const textPromise = popupErrorText(
+      new Error(
+        "internal fallback with /secret/path" +
+          USER_ERROR_MARK +
+          JSON.stringify({
+            id: "srv_workspace_mismatch",
+            params: { section: "Website" },
+          }),
+      ),
+    );
+    localStorage.setItem("project-folders:language", "ru");
+    const text = await textPromise;
+    expect(text).toBe("Safe English template for Website");
+    expect(text).not.toContain("/secret/path");
+  } finally {
+    registerI18nFetcher(null);
     registerErrorCatalog(errorCatalog);
   }
 });

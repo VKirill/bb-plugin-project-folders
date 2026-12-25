@@ -21,15 +21,14 @@ import {
 import { managedWorktreeEnvironment } from "../../../execution";
 import { SECTION_ENVIRONMENT_ID } from "../../../section-tree";
 import { t, direction } from "../../../i18n";
-import {
-  ensureErrorCatalogLoaded,
-  errorText,
-} from "../../../error-text";
-import { parseRawUserError } from "../../../user-error-parse";
+import { ensureErrorCatalogLoaded } from "../../../error-text";
+import { fillText, parseRawUserError } from "../../../user-error-parse";
 import type { ComposerRequest, rpcContract, Folder } from "../../../server";
 import { anchorOf, isGroupFolder } from "../tree-data";
 
+import { environmentHostId } from "./draft-branch";
 import {
+  clearDraftDestination,
   draftModelValue,
   finishDraft,
   forgetDraftObservation,
@@ -61,6 +60,7 @@ type SpawnDestination = {
   projectId: string;
   folderId: string | null;
   hostId?: string;
+  syncSectionInputs?: boolean;
 };
 
 export function popupHostId(
@@ -103,22 +103,11 @@ export async function popupErrorText(error: unknown): Promise<string> {
     } catch {
       entries = null;
     }
-    if (entries && Object.hasOwn(entries, tagged.id)) return errorText(error);
+    const template = entries?.[tagged.id];
+    if (typeof template === "string" && template)
+      return fillText(template, tagged.params);
   }
   return t("Не удалось создать чат. Повторите попытку.");
-}
-
-function hostOfEnvironment(
-  environment: NewThreadRequest["environment"] | undefined,
-) {
-  if (!environment) return undefined;
-  if (environment.type === "host") return environment.hostId;
-  if (
-    environment.type === "provider" &&
-    environment.machine?.type === "existing"
-  )
-    return environment.machine.hostId;
-  return undefined;
 }
 
 function sectionOfEnvironment(
@@ -154,8 +143,9 @@ function spawnDestination(
     return {
       projectId: requestProjectId,
       folderId: activeChoice.folderId,
+      syncSectionInputs: true,
       hostId:
-        hostOfEnvironment(environment) ??
+        environmentHostId(environment) ??
         activeChoice.hostId ??
         (requestProjectId === target.projectId
           ? (target.hostId ?? target.folder?.hostId)
@@ -172,7 +162,7 @@ function spawnDestination(
     projectId: requestProjectId,
     folderId,
     hostId:
-      hostOfEnvironment(environment) ?? target.hostId ?? target.folder.hostId,
+      environmentHostId(environment) ?? target.hostId ?? target.folder.hostId,
   };
 }
 
@@ -183,6 +173,7 @@ function requestWithDestination(
   const environment = request.environment as
     NewThreadRequest["environment"] | undefined;
   if (
+    !destination.syncSectionInputs ||
     !destination.folderId ||
     !environment ||
     environment.type !== "provider" ||
@@ -348,6 +339,17 @@ export function ComposePopup({
       })
       .catch((e) => {
         if (!live) return;
+        const raw =
+          e instanceof Error ? e.message || String(e) : String(e);
+        const tagged = parseRawUserError(raw);
+        if (
+          initialDestination &&
+          tagged?.id === "srv_section_or_project_missing"
+        ) {
+          clearDraftDestination(key);
+          ready({}, undefined, hasStoredDraft);
+          return;
+        }
         void popupErrorText(e).then((safe) => {
           if (live) setError(safe);
         });

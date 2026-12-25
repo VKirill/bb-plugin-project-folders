@@ -40,6 +40,19 @@ const branchEnvironment = z.union([
   }),
 ]);
 
+export function environmentHostId(
+  environment: ComposerSelection["environment"] | undefined,
+) {
+  if (!environment) return undefined;
+  if (environment.type === "host") return environment.hostId;
+  if (
+    environment.type === "provider" &&
+    environment.machine?.type === "existing"
+  )
+    return environment.machine.hostId;
+  return undefined;
+}
+
 export function draftBranch(
   value: unknown,
   hostId?: string,

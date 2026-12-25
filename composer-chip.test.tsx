@@ -31,6 +31,7 @@ const remote = {
 };
 const otherRoot = { ...root, hostId: "h2", path: "/srv/project" };
 const tree = { folders: [section, nested, group, remote], roots: [root] };
+const composerKey = "test-composer:new-thread:p1";
 
 const list = () => ({
   folders: [section, nested, group, remote],
@@ -335,10 +336,10 @@ describe("the chip in BB's own New thread composer", () => {
   });
   it("still names the section after applying it remounted the composer", async () => {
     nativeChip();
-    // No project yet: choosing a section is what sets one, and that is the
-    // switch which remounts every plugin surface in the composer.
-    const chip = renderChip(null);
-    const action = renderAction(null);
+    // The host keeps one composer key across the remount; the harness key is
+    // scope-derived, so this test remounts the same project scope.
+    const chip = renderChip("p1");
+    const action = renderAction("p1");
     await openChip(chip);
     fireEvent.click(await chip.findByRole("menuitem", { name: /Design/ }));
     await waitFor(() =>
@@ -363,7 +364,14 @@ describe("the chip in BB's own New thread composer", () => {
       view.getByRole("button", { name: "Projects & Sections" }),
     );
     // The action lives in another React tree; the pick is what they share.
-    act(() => rememberPick({ projectId: "p1", hostId: "h1", folderId: "f2" }));
+    act(() =>
+      rememberPick({
+        composerKey,
+        projectId: "p1",
+        hostId: "h1",
+        folderId: "f2",
+      }),
+    );
     await waitFor(() =>
       expect(
         view.getByRole("button", { name: "Projects & Sections" }).textContent,

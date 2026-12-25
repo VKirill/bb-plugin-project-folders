@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef } from "react";
 import { useComposer, type ComposerSelection } from "@get-bb/plugin-sdk/app";
 
 import { PERMISSION_MODES, type PermissionMode } from "../../../execution";
-import { draftBranch } from "./draft-branch";
+import { draftBranch, environmentHostId } from "./draft-branch";
 import type { PopupDestination } from "./destination-context";
 
 type Draft = {
@@ -113,6 +113,19 @@ function persist(key: string, value: string | null) {
   }
 }
 
+export function clearDraftDestination(key: string) {
+  try {
+    const raw = localStorage.getItem(storageKey(key));
+    if (!raw) return;
+    const data = JSON.parse(raw) as { destination?: unknown } | null;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+    if (!Object.hasOwn(data, "destination")) return;
+    const next = { ...data };
+    delete next.destination;
+    persist(key, Object.keys(next).length > 0 ? JSON.stringify(next) : null);
+  } catch {}
+}
+
 export function finishDraft(draft: Draft) {
   draft.sent = true;
   persist(draft.key, null);
@@ -133,6 +146,14 @@ export function draftModelValue(
   destination?: PopupDestination,
 ) {
   const projectId = selection.projectId ?? fallbackProjectId;
+  const selectedHostId = environmentHostId(selection.environment);
+  const effectiveDestination =
+    destination?.projectId === projectId
+      ? {
+          ...destination,
+          ...(selectedHostId ? { hostId: selectedHostId } : {}),
+        }
+      : undefined;
   return JSON.stringify({
     projectId,
     providerId: selection.providerId,
@@ -141,7 +162,7 @@ export function draftModelValue(
     serviceTier: selection.serviceTier,
     permissionMode: selection.permissionMode,
     environment: draftBranch(selection.environment),
-    destination: destination?.projectId === projectId ? destination : undefined,
+    destination: effectiveDestination,
   });
 }
 

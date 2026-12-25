@@ -61,6 +61,8 @@ export function SectionEnvironmentInputs({
 }: PluginEnvironmentProviderInputsProps) {
   useLanguage();
   const nav = useBbNavigate();
+  const composer = useComposer();
+  const composerKey = composer.key;
   const reportPopupDestination = usePopupDestinationReporter();
   const rootRef = useRef<HTMLDivElement>(null);
   const emittedFolderId = useRef<string | null>(null);
@@ -78,12 +80,16 @@ export function SectionEnvironmentInputs({
   );
   const error = listQuery.error ? errorText(listQuery.error) : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
-  useSyncExternalStore(subscribePick, currentPick, currentPick);
+  useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composerKey),
+    () => currentPick(composerKey),
+  );
   const valueFolderId =
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
       : "";
-  const chosen = recallPick(projectId, hostId) ?? valueFolderId;
+  const chosen = recallPick(projectId, hostId, composerKey) ?? valueFolderId;
   const options = useMemo(
     () =>
       tree && projectId && hostId
@@ -97,6 +103,20 @@ export function SectionEnvironmentInputs({
     if (valueFolderId && emittedFolderId.current === valueFolderId)
       emittedFolderId.current = null;
   }, [valueFolderId]);
+  useEffect(() => {
+    if (
+      valueFolderId &&
+      projectId &&
+      hostId &&
+      !recallPick(projectId, hostId, composerKey)
+    )
+      rememberPick({
+        composerKey,
+        projectId,
+        hostId,
+        folderId: valueFolderId,
+      });
+  }, [composerKey, projectId, hostId, valueFolderId]);
   // Keep BB's inputs state synchronized with the tree: block a removed section
   // and mark a recalled pick ready so submission is never stuck on "Configure".
   useEffect(() => {
@@ -153,7 +173,7 @@ export function SectionEnvironmentInputs({
         : { status: "blocked", reason: t("Выберите раздел проекта.") },
     );
     if (folderId && projectId && hostId) {
-      rememberPick({ projectId, hostId, folderId });
+      rememberPick({ composerKey, projectId, hostId, folderId });
       reportPopupDestination?.({ projectId, hostId, folderId });
     }
   };
@@ -219,7 +239,11 @@ export function ComposerSectionBanner() {
   const composer = useComposer();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
-  const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
+  const pick = useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composer.key),
+    () => currentPick(composer.key),
+  );
   useEffect(() => {
     setInsideNativeCompose(Boolean(marker.current?.closest(".pf-native-compose")));
   }, []);
@@ -340,7 +364,7 @@ export function SectionComposerAction() {
     () =>
       composer.onSubmitted(() => {
         setChosen(null);
-        rememberPick(null);
+        rememberPick(null, composer.key);
       }),
     [composer],
   );
@@ -349,9 +373,10 @@ export function SectionComposerAction() {
   // the chip applies the section's project — and has to survive it.
   useEffect(() => {
     setChosen(null);
-    const pick = currentPick();
-    if (pick && pick.projectId !== projectId) rememberPick(null);
-  }, [projectId]);
+    const pick = currentPick(composer.key);
+    if (pick && pick.projectId !== projectId)
+      rememberPick(null, composer.key);
+  }, [composer.key, projectId]);
   const options = useMemo(() => {
     if (!tree || !projectId) return [];
     const hosts = [
@@ -402,7 +427,12 @@ export function SectionComposerAction() {
         hostId,
         folderId: folder.id,
       });
-      rememberPick({ projectId, hostId, folderId: folder.id });
+      rememberPick({
+        composerKey: composer.key,
+        projectId,
+        hostId,
+        folderId: folder.id,
+      });
       const environmentProviderId = worktree
         ? "managed-worktree"
         : SECTION_ENVIRONMENT_ID;

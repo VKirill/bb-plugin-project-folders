@@ -29,6 +29,7 @@ const nested = {
 };
 const group = { ...root, id: "g1", name: "Group", kind: "group" as const };
 const remote = { ...root, id: "f3", hostId: "h2", name: "Server" };
+const composerKey = "test-composer:new-thread:p1";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -108,6 +109,7 @@ describe("the control BB renders for it", () => {
         onChange: (next: unknown) => changes.push(next),
       },
       {
+        composer: { scope: { kind: "new-thread", projectId: "p1" } },
         rpc: {
           list: () => ({
             folders: [section, nested, group, remote],
@@ -125,13 +127,61 @@ describe("the control BB renders for it", () => {
         view.getByRole("button", { name: "Project section" }),
       ).toBeTruthy(),
     );
-    act(() => rememberPick({ projectId: "p1", hostId: "h1", folderId: "f2" }));
+    act(() =>
+      rememberPick({
+        composerKey,
+        projectId: "p1",
+        hostId: "h1",
+        folderId: "f2",
+      }),
+    );
     await waitFor(() =>
       expect(changes).toContainEqual({
         status: "ready",
         value: { folderId: "f2" },
       }),
     );
+    view.lifecycle.unmount();
+  });
+  it("ignores a section picked in another composer draft", async () => {
+    const registration = app.environmentProviderInputs.find(
+      (r) => r.environmentProviderId === SECTION_ENVIRONMENT_ID,
+    )!;
+    const changes: unknown[] = [];
+    rememberPick({
+      composerKey: "test-composer:new-thread:other-draft",
+      projectId: "p1",
+      hostId: "h1",
+      folderId: "f2",
+    });
+    const view = renderSlot(
+      { id: "inputs", component: registration.component },
+      {
+        projectId: "p1",
+        target: { kind: "existing-host", hostId: "h1" },
+        value: { folderId: "f1" },
+        onChange: (next: unknown) => changes.push(next),
+      },
+      {
+        composer: { scope: { kind: "new-thread", projectId: "p1" } },
+        rpc: {
+          list: () => ({
+            folders: [section, nested, group, remote],
+            roots: [root],
+            bindings: {},
+            places: {},
+            errors: [],
+            machines: [{ id: "h1", name: "Mac", connected: true }],
+          }),
+        },
+      },
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: "Project section" }).textContent,
+      ).toContain("Website"),
+    );
+    expect(changes).toEqual([]);
     view.lifecycle.unmount();
   });
   it("blocks submission instead of sending a section that is gone", async () => {

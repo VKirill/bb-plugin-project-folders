@@ -186,7 +186,11 @@ export function ComposerProjectChip() {
   // A pick made here remounts this component (it applies a project), and a
   // pick made in the composer's own Section action happens elsewhere entirely,
   // so the chip follows the store rather than its own state alone.
-  const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
+  const pick = useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composer.key),
+    () => currentPick(composer.key),
+  );
   // Take over the chip, and hand it back exactly as it was on the way out.
   useEffect(() => {
     const anchor = marker.current;
@@ -236,7 +240,7 @@ export function ComposerProjectChip() {
       composer.onSubmitted(() => {
         setChosen(null);
         setError("");
-        rememberPick(null);
+        rememberPick(null, composer.key);
       }),
     [composer],
   );
@@ -289,11 +293,12 @@ export function ComposerProjectChip() {
           folderId: folder.id,
         });
         rememberPick({
+          composerKey: composer.key,
           projectId: entry.projectId,
           hostId,
           folderId: folder.id,
         });
-      } else rememberPick(null);
+      } else rememberPick(null, composer.key);
       const environmentProviderId = !folder
         ? null
         : worktree
