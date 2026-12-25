@@ -49,3 +49,22 @@ export {
 export { createdFolderParentKeys, movedFolderKeys } from "./models/folder-reveal";
 export { useSidebarCollapse } from "./ui/use-sidebar-collapse";
 export { usePinnedFilter } from "./ui/use-pinned-filter";
+export {
+  branchStatuses,
+  COLLAPSED_STATUS_LABELS,
+  COLLAPSED_STATUS_ORDER,
+  MAX_COLLAPSED_STATUS_SLOTS,
+  partitionCollapsedStatuses,
+  type BranchStatusesOptions,
+  type CollapsedBranchStatuses,
+  type CollapsedStatusKind,
+  type CollapsedStatusSummary,
+  type CollapsedStatusTreeData,
+  type PartitionedCollapsedStatuses,
+} from "./models/collapsed-status";
+export { CollapsedStatus } from "./ui/collapsed-status";
+export {
+  useCollapsedStatuses,
+  type UseCollapsedStatusesParams,
+  type UseCollapsedStatusesResult,
+} from "./ui/use-collapsed-statuses";

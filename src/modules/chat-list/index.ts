@@ -1,4 +1,13 @@
-export { ThreadStatusIcon } from "./ui/thread-status-icon";
+export {
+  ThreadStatusGlyph,
+  ThreadStatusIcon,
+} from "./ui/thread-status-icon";
+export {
+  queueLabels,
+  queuedStatus,
+  type QueuedStatus,
+} from "./models/queued-status";
+export { QueueGlyph } from "./ui/queued-status";
 export { ThreadRow, type ThreadRowProps } from "./ui/thread-row";
 export {
   registerThreadFlagIcon,

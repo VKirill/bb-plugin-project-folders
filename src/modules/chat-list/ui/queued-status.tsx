@@ -1,26 +1,30 @@
-import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { Icon } from "../../../../components/ui/icon";
 import { t } from "../../../../i18n";
+import {
+  queueLabels,
+  queuedStatus,
+  type QueuedStatus,
+} from "../models/queued-status";
 
-export const queueLabels = {
-  "queued-failed": "Не удалось отправить сообщение из очереди",
-  "queued-waiting": "Сообщение в очереди ждёт отправки",
-} as const;
+export { queueLabels, queuedStatus, type QueuedStatus };
 
-export function queuedStatus(thread: PluginSidebarThread) {
-  // A running turn or an unread reply can take precedence over the queue indicator.
-  if (thread.queuedWork === "failed" || thread.indicator === "queued-failed")
-    return "queued-failed";
-  if (thread.queuedWork === "waiting" || thread.indicator === "queued-waiting")
-    return "queued-waiting";
-  return null;
-}
-
-export function QueueGlyph({ status }: { status: keyof typeof queueLabels }) {
+export function QueueGlyph({
+  status,
+  decorative = false,
+}: {
+  status: QueuedStatus;
+  decorative?: boolean;
+}) {
   const failed = status === "queued-failed";
   const label = t(queueLabels[status]);
   return (
-    <span role="img" aria-label={label} title={label} className="pf-draft-dot">
+    <span
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : label}
+      aria-hidden={decorative ? "true" : undefined}
+      title={decorative ? undefined : label}
+      className="pf-draft-dot"
+    >
       <Icon
         name={failed ? "AlertTriangle" : "Clock"}
         className={failed ? "pf-draft-icon pf-state-failed" : "pf-draft-icon"}

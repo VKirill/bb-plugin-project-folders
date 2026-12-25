@@ -1126,15 +1126,24 @@ it.each([false, true])("rolls up distinct chat icons through closed ancestors (c
   });
   const icons = (button: Element) =>
     Array.from(button.querySelectorAll("[data-status-icon]"), el => el.getAttribute("data-status-icon"));
+  const overflow = (button: Element) =>
+    button.querySelector("[data-status-overflow]")?.textContent ?? null;
+  const statusLabel = (button: Element) =>
+    button.querySelector(".pf-collapsed-status")?.getAttribute("aria-label") ?? "";
   for (const name of ["Leaf", "Section", "Project", "Outer"]) {
     const button = (await view.findByText(name)).closest("button")!;
     expect(icons(button)).toEqual([]);
     fireEvent.click(button);
-    await waitFor(() => expect(icons(button)).toEqual(["queued-failed", "waiting", "working", "unread", "queued-waiting", "draft", "flag"]));
+    await waitFor(() => expect(icons(button)).toEqual(["queued-failed", "waiting"]));
+    expect(overflow(button)).toBe("+5");
+    expect(statusLabel(button).split(" · ")).toHaveLength(7);
   }
   fireEvent.click(view.getByText("Outer"));
   expect(icons(view.getByText("Outer").closest("button")!)).toEqual([]);
-  expect(icons(view.getByText("Project").closest("button")!)).toContain("unread");
+  const projectBtn = view.getByText("Project").closest("button")!;
+  expect(icons(projectBtn)).toEqual(["queued-failed", "waiting"]);
+  expect(overflow(projectBtn)).toBe("+5");
+  expect(statusLabel(projectBtn).split(" · ")).toHaveLength(7);
   view.lifecycle.unmount();
 });
 

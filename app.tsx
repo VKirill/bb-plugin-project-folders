@@ -50,7 +50,6 @@ import {
   useBbNavigate,
   experimental_useProviders,
   useSidebarSplitLayout,
-  useSidebarThreadDraftIds,
   type PluginSidebarSplitPane,
   type PluginThreadListProps,
   type PluginSidebarThread,
@@ -147,7 +146,6 @@ import {
   resolveProjectGroupStyle,
   type ProjectGroup,
 } from "./src/modules/project-groups";
-import { branchStatuses, CollapsedStatus } from "./src/modules/sidebar-view/ui/collapsed-status";
 import {
   ProjectGroupHeading,
   ProjectGroupTree,
@@ -167,6 +165,7 @@ import {
 import {
   buildProjectGroupNameMap,
   chatMatchesSearch,
+  CollapsedStatus,
   computeShownThreads,
   computeSidebarBulkState,
   computeSubtreeCollapseTargets,
@@ -183,6 +182,7 @@ import {
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  useCollapsedStatuses,
   usePinnedFilter,
   useSidebarCollapse,
   viewPatchForMode,
@@ -1199,27 +1199,15 @@ function Tree(props: PluginThreadListProps) {
           data.projectGroupMembers,
         )
       : null;
-  const personalId = projects.find((p) => p.isPersonal)?.id;
-  const summaryThreads = chatsView ? [] : viewListed;
-  const draftIds = hasRuntimeMember("useSidebarThreadDraftIds")
-    ? useSidebarThreadDraftIds(summaryThreads)
-    : undefined;
-  const statuses = branchStatuses(summaryThreads, data, personalId, draftIds, threadFlags);
-  const visibleIds = machinesView ? new Set(viewListed.map((t) => t.id)) : null;
-  const scopeSummaries = new Map<readonly PluginSidebarThread[], typeof statuses>();
-  const scopedStatuses = (list: readonly PluginSidebarThread[]) => {
-    const cached = scopeSummaries.get(list);
-    if (cached) return cached;
-    const summary = branchStatuses(
-      list.filter((t) => visibleIds?.has(t.id)),
-      data,
-      personalId,
-      draftIds,
-      threadFlags,
-    );
-    scopeSummaries.set(list, summary);
-    return summary;
-  };
+  const { statuses, scopedStatuses } = useCollapsedStatuses({
+    threads: viewListed,
+    data,
+    otherProjects,
+    visibleRoots,
+    chatsView,
+    machinesView,
+    threadFlags,
+  });
   const hasPersonalOther = otherProjects.some((p) => p.isPersonal);
   const unplacedBucketThreads =
     !chatsView && !hasPersonalOther
