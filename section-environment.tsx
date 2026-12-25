@@ -541,7 +541,7 @@ export function SectionComposerAction() {
           >
             <Icon name="Folder" />
             {folder.name}
-            {many && <span className="pf-menu-host">· {folder.hostId}</span>}
+            {many && <span className="pf-menu-host">· {hostId}</span>}
             {chosen?.id === folder.id ? " ✓" : ""}
           </DropdownMenuItem>
         ))}
