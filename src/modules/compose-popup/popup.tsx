@@ -360,6 +360,13 @@ export function ComposePopup({
       })
       .catch((e) => {
         if (!live) return;
+        // The foreign-machine read is only a best-effort restoration: when
+        // it fails the draft still has to open, or a deleted foreign project
+        // would lock the user out of their own text.
+        if (foreignMachine && !initialDestination) {
+          ready({}, undefined, hasStoredDraft);
+          return;
+        }
         const raw =
           e instanceof Error ? e.message || String(e) : String(e);
         const tagged = parseRawUserError(raw);

@@ -1130,6 +1130,22 @@ it("restores a manually chosen machine and its branch without an explicit destin
   }
 });
 
+it("still opens the draft when the foreign machine read fails", async () => {
+  const key = draftKey(target);
+  rpc.call.mockImplementation(async (method: string) => {
+    if (method === "execution_launch_read")
+      throw new Error("srv_section_or_project_missing: gone");
+    return { id: "new" };
+  });
+  localStorage.setItem(
+    key + ":model:v1",
+    JSON.stringify({ projectId: "other", hostId: "h2" }),
+  );
+  render(<ComposePopup target={target} folders={[]} close={vi.fn()} />);
+  expect(await screen.findByText(key)).toBeTruthy();
+  expect(props).toBeTruthy();
+});
+
 it("restores a machine chosen for a foreign project without a picked place", async () => {
   const key = draftKey(target);
   // The foreign project really has a copy on h2, so the launch read resolves
