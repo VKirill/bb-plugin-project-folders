@@ -144,6 +144,7 @@ export const prefsSchema = z.object({
     treeGeometry: z.number().int().min(1).optional(),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
+    composePopup: z.boolean().optional(),
     /** Group sidebar projects under collapsible device (machine) headers. */
     groupByMachine: z.boolean().default(false),
     /** Show a quick view switcher (Tree / Machines / Chats) below New project. */

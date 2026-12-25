@@ -3,6 +3,7 @@ import {
   ensureErrorCatalogLoaded,
   errorText,
   registerErrorCatalog,
+  safeErrorText,
 } from "./error-text";
 import { errorCatalog } from "./errors/catalog";
 import { getI18nBundle } from "./src/modules/i18n/server/bundle";
@@ -94,6 +95,49 @@ describe("errorText", () => {
       );
     } finally {
       registerI18nFetcher(null);
+      registerErrorCatalog(errorCatalog);
+    }
+  });
+});
+
+describe("safeErrorText", () => {
+  beforeAll(() => {
+    registerErrorCatalog(errorCatalog);
+  });
+
+  it("shows the templated message of the plugin's own tagged errors", () => {
+    setLanguage("ru");
+    const error = userError("device_offline", { device: "MAC Mini" });
+    const wrapped = new Error("experimental_PluginRpcCallError: " + error.message);
+    expect(safeErrorText(wrapped, "generic")).toBe(
+      "Устройство «MAC Mini» сейчас не в сети. Включите его или запустите на нём BB и повторите.",
+    );
+  });
+
+  it("never leaks the raw text of unknown or internal errors", () => {
+    setLanguage("ru");
+    expect(
+      safeErrorText(
+        new Error("TypeError: Cannot read properties of undefined at /secret/path/index.js:42"),
+        "generic",
+      ),
+    ).toBe("generic");
+    expect(
+      safeErrorText(new Error("EACCES: permission denied, mkdir '/private/root'"), "generic"),
+    ).toBe("generic");
+  });
+
+  it("never leaks the raw fallback of a tagged error whose template is not loaded", () => {
+    registerErrorCatalog(null);
+    try {
+      const error = userError("srv_workspace_mismatch", { section: "Website" });
+      const wrapped = new Error(
+        "experimental_PluginRpcCallError: internal detail /secret/path " + error.message,
+      );
+      const text = safeErrorText(wrapped, "generic");
+      expect(text).toBe("generic");
+      expect(text).not.toContain("/secret/path");
+    } finally {
       registerErrorCatalog(errorCatalog);
     }
   });

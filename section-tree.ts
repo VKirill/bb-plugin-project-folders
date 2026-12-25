@@ -15,15 +15,31 @@ export function sectionOptions(
   projectId: string,
   hostId: string,
 ) {
-  const all = tree.folders.filter(
-    (f) => f.projectId === projectId && f.hostId === hostId,
-  );
-  const out: { folder: Folder; depth: number }[] = [];
+  const projectFolders = tree.folders.filter((f) => f.projectId === projectId);
+  // A section reaches the device through a copy of its own folder, not only
+  // when the device is its home host. Ancestors without a copy come along so
+  // the tree keeps its shape, but they are not places to choose.
+  const availableOn = (folder: Folder) =>
+    folder.hostId === hostId ||
+    (folder.paths ?? []).some((p) => p.hostId === hostId);
+  const byId = new Map(projectFolders.map((f) => [f.id, f]));
+  const include = new Set<string>();
+  for (const folder of projectFolders) {
+    if (!availableOn(folder)) continue;
+    for (
+      let cur: Folder | undefined = folder;
+      cur && !include.has(cur.id);
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined
+    )
+      include.add(cur.id);
+  }
+  const all = projectFolders.filter((f) => include.has(f.id));
+  const out: { folder: Folder; depth: number; available: boolean }[] = [];
   const walk = (parentId: string | null, depth: number) => {
     for (const folder of all
       .filter((f) => (f.parentId ?? null) === parentId)
       .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
-      out.push({ folder, depth });
+      out.push({ folder, depth, available: availableOn(folder) });
       walk(folder.id, depth + 1);
     }
   };
@@ -95,9 +111,14 @@ export function composerEnvironmentId(
  * pick has just been made — a choice kept only in a component would be
  * forgotten by the act of applying it.
  */
-type ComposerPick = { projectId: string; hostId: string; folderId: string };
-const PICK_KEY = "pf.composer.pick";
-let picked: ComposerPick | null = null;
+export type ComposerPick = {
+  composerKey: string;
+  projectId: string;
+  hostId: string;
+  folderId: string;
+};
+const PICK_KEY = "pf.composer.pick.v2";
+const picks = new Map<string, ComposerPick>();
 let loaded = false;
 const pickWatchers = new Set<() => void>();
 const tabStorage = () => {
@@ -107,16 +128,32 @@ const tabStorage = () => {
     return null;
   }
 };
-export const rememberPick = (next: ComposerPick | null) => {
-  picked = next;
-  loaded = true;
+const writePicks = () => {
   try {
-    if (next) tabStorage()?.setItem(PICK_KEY, JSON.stringify(next));
-    else tabStorage()?.removeItem(PICK_KEY);
+    if (picks.size === 0) tabStorage()?.removeItem(PICK_KEY);
+    else
+      tabStorage()?.setItem(
+        PICK_KEY,
+        JSON.stringify(Object.fromEntries(picks)),
+      );
   } catch {
     // A tab that refuses storage still has the value for this page's life.
   }
+};
+const notifyPicks = () => {
   for (const fn of Array.from(pickWatchers)) fn();
+};
+export const rememberPick = (
+  next: ComposerPick | null,
+  composerKey?: string,
+) => {
+  const key = next?.composerKey ?? composerKey;
+  if (!key) picks.clear();
+  else if (next) picks.set(key, next);
+  else picks.delete(key);
+  loaded = true;
+  writePicks();
+  notifyPicks();
 };
 /**
  * The pick as a store, because every surface that shows it is somewhere else:
@@ -127,22 +164,30 @@ export const rememberPick = (next: ComposerPick | null) => {
  * made. Hence the tab's storage underneath, read once and then kept, so the
  * snapshot stays the same object between renders.
  */
-export const currentPick = (): ComposerPick | null => {
-  if (picked || loaded) return picked;
-  loaded = true;
-  try {
-    const raw = tabStorage()?.getItem(PICK_KEY);
-    const value = raw ? (JSON.parse(raw) as Partial<ComposerPick>) : null;
-    picked =
-      typeof value?.projectId === "string" &&
-      typeof value?.hostId === "string" &&
-      typeof value?.folderId === "string"
-        ? (value as ComposerPick)
+export const currentPick = (composerKey: string): ComposerPick | null => {
+  if (!loaded) {
+    loaded = true;
+    try {
+      const raw = tabStorage()?.getItem(PICK_KEY);
+      const values = raw
+        ? (JSON.parse(raw) as Record<string, Partial<ComposerPick>>)
         : null;
-  } catch {
-    picked = null;
+      if (values && typeof values === "object" && !Array.isArray(values)) {
+        for (const [key, value] of Object.entries(values)) {
+          if (
+            value?.composerKey === key &&
+            typeof value.projectId === "string" &&
+            typeof value.hostId === "string" &&
+            typeof value.folderId === "string"
+          )
+            picks.set(key, value as ComposerPick);
+        }
+      }
+    } catch {
+      picks.clear();
+    }
   }
-  return picked;
+  return picks.get(composerKey) ?? null;
 };
 export const subscribePick = (onChange: () => void) => {
   pickWatchers.add(onChange);
@@ -150,8 +195,12 @@ export const subscribePick = (onChange: () => void) => {
     pickWatchers.delete(onChange);
   };
 };
-export const recallPick = (projectId: string | null, hostId: string | null) => {
-  const pick = currentPick();
+export const recallPick = (
+  projectId: string | null,
+  hostId: string | null,
+  composerKey: string,
+) => {
+  const pick = currentPick(composerKey);
   return pick && pick.projectId === projectId && pick.hostId === hostId
     ? pick.folderId
     : null;

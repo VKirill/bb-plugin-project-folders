@@ -618,6 +618,64 @@ describe("project folder boundaries", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+  it("accepts a group filing with its nearest section as the working folder", async () => {
+    const h = await setup();
+    try {
+      const f = (await h.harness.behavior.callRpc("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Nested",
+        relativePath: "nested",
+      })) as { id: string };
+      const g = (await h.harness.behavior.callRpc("group_create", {
+        projectId: "p1",
+        folderId: f.id,
+        name: "Group",
+      })) as { id: string };
+      h.harness.inspection.sdk.stub("threads.spawn", async () =>
+        makeThreadResponse({ id: "group-section-chat", projectId: "p1" }),
+      );
+      h.harness.inspection.sdk.stub("threads.get", async () =>
+        makeThreadResponse({
+          id: "group-section-chat",
+          projectId: "p1",
+          environmentId: null,
+        }),
+      );
+      await h.harness.behavior.callRpc("spawn", {
+        projectId: "p1",
+        folderId: g.id,
+        request: {
+          projectId: "p1",
+          providerId: "codex",
+          model: "selected-model",
+          reasoningLevel: "medium",
+          permissionMode: "full",
+          environment: {
+            type: "provider",
+            environmentProviderId: "section",
+            machine: { type: "existing", hostId: "h1" },
+            inputs: { folderId: f.id },
+          },
+          executionInputSources: { model: "explicit" },
+          input: [{ type: "text", text: "hello" }],
+        },
+      });
+      const spawned = h.harness.inspection.sdk.callsTo("threads.spawn")[0]?.[0];
+      expect(spawned).toMatchObject({
+        environment: {
+          environmentProviderId: "section",
+          inputs: { folderId: f.id },
+        },
+      });
+      const list = (await h.harness.behavior.callRpc("list", null)) as {
+        places: Record<string, string>;
+      };
+      expect(list.places).toEqual({ "group-section-chat": g.id });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it.each([
     ["number", { option: 1 }],
     ["nested object", { option: { enabled: true } }],

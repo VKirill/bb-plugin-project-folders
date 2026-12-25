@@ -31,6 +31,7 @@ const remote = {
 };
 const otherRoot = { ...root, hostId: "h2", path: "/srv/project" };
 const tree = { folders: [section, nested, group, remote], roots: [root] };
+const composerKey = "test-composer:new-thread:p1";
 
 const list = () => ({
   folders: [section, nested, group, remote],
@@ -90,7 +91,7 @@ const renderChip = (projectId: string | null = "p1") =>
     {
       composer: { scope: { kind: "new-thread", projectId } },
       sidebarThreads: { projects: sidebarProjects, status: "ready" },
-      rpc: { list, section_pick: () => ({ ok: true }) },
+      rpc: { list },
     },
   );
 
@@ -101,7 +102,7 @@ const renderAction = (projectId: string | null = "p1") =>
     {
       composer: { scope: { kind: "new-thread", projectId } },
       sidebarThreads: { projects: sidebarProjects, status: "ready" },
-      rpc: { list, section_pick: () => ({ ok: true }) },
+      rpc: { list },
     },
   );
 
@@ -185,12 +186,6 @@ describe("the chip in BB's own New thread composer", () => {
     await openChip(view);
     fireEvent.click(await view.findByRole("menuitem", { name: /Server/ }));
     await waitFor(() =>
-      expect(
-        view.inspection.rpcCalls.find((c) => c.method === "section_pick")
-          ?.input,
-      ).toEqual({ projectId: "p1", hostId: "h2", folderId: "f3" }),
-    );
-    await waitFor(() =>
       expect(view.inspection.composer.selections).toHaveLength(1),
     );
     expect(view.inspection.composer.selections[0]).toEqual({
@@ -224,9 +219,6 @@ describe("the chip in BB's own New thread composer", () => {
         inputs: { path: "/work" },
       },
     });
-    expect(
-      view.inspection.rpcCalls.some((c) => c.method === "section_pick"),
-    ).toBe(false);
     view.lifecycle.unmount();
   });
   it("starts the chat in a managed worktree when the place pins one", async () => {
@@ -239,7 +231,6 @@ describe("the chip in BB's own New thread composer", () => {
         sidebarThreads: { projects: sidebarProjects, status: "ready" },
         rpc: {
           list,
-          section_pick: () => ({ ok: true }),
           execution_launch_read: () => ({
             place: { hostId: "h1", path: "/work" },
             effective: {
@@ -284,7 +275,6 @@ describe("the chip in BB's own New thread composer", () => {
         sidebarThreads: { projects: sidebarProjects, status: "ready" },
         rpc: {
           list,
-          section_pick: () => ({ ok: true }),
           execution_launch_read: () => ({
             place: { hostId: "h2", path: "/srv/resolved" },
             effective: {
@@ -335,10 +325,10 @@ describe("the chip in BB's own New thread composer", () => {
   });
   it("still names the section after applying it remounted the composer", async () => {
     nativeChip();
-    // No project yet: choosing a section is what sets one, and that is the
-    // switch which remounts every plugin surface in the composer.
-    const chip = renderChip(null);
-    const action = renderAction(null);
+    // The host keeps one composer key across the remount; the harness key is
+    // scope-derived, so this test remounts the same project scope.
+    const chip = renderChip("p1");
+    const action = renderAction("p1");
     await openChip(chip);
     fireEvent.click(await chip.findByRole("menuitem", { name: /Design/ }));
     await waitFor(() =>
@@ -363,7 +353,14 @@ describe("the chip in BB's own New thread composer", () => {
       view.getByRole("button", { name: "Projects & Sections" }),
     );
     // The action lives in another React tree; the pick is what they share.
-    act(() => rememberPick({ projectId: "p1", hostId: "h1", folderId: "f2" }));
+    act(() =>
+      rememberPick({
+        composerKey,
+        projectId: "p1",
+        hostId: "h1",
+        folderId: "f2",
+      }),
+    );
     await waitFor(() =>
       expect(
         view.getByRole("button", { name: "Projects & Sections" }).textContent,
@@ -395,7 +392,7 @@ describe("the chip in BB's own New thread composer", () => {
       {},
       {
         composer: { scope: { kind: "new-thread", projectId: "p1" } },
-        rpc: { list, section_pick: () => ({ ok: true }) },
+        rpc: { list },
       },
     );
     await waitFor(() =>

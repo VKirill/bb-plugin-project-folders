@@ -6,6 +6,7 @@ import {
   useState,
   type DragEventHandler,
 } from "react";
+import { ComposePopup, type PopupTarget } from "../../compose-popup";
 import { createPortal } from "react-dom";
 import {
   experimental_NewThreadComposer as NewThreadComposer,
@@ -264,6 +265,7 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   useLanguage();
   const threadActions = useThreadCommands();
   const [modal, setModal] = useState<Modal | null>(null);
+  const [popup, setPopup] = useState<PopupTarget | null>(null);
   const [newProject, setNewProject] = useState(false);
   const [movingProject, setMovingProject] = useState<Folder | null>(null);
   const [movingSection, setMovingSection] = useState<Folder | null>(null);
@@ -858,7 +860,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
               )}
               <DropdownMenuItem
                 onSelect={() =>
-                  nav.toPluginPanel("folders", {
+                  prefs.view.composePopup
+                    ? setPopup({ projectId: f.projectId, folder: f, root })
+                    : nav.toPluginPanel("folders", {
                     subPath: `chat/${f.projectId}/${
                       root ? `root:${f.hostId}` : f.id
                     }`,
@@ -1503,7 +1507,13 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  nav.toPluginPanel("folders", {
+                  prefs.view.composePopup
+                    ? setPopup({
+                        projectId: sel.projectId,
+                        folder: selRoot ? cardCopy ?? sel : sel,
+                        root: selRoot,
+                      })
+                    : nav.toPluginPanel("folders", {
                     // Follow the open device tab: the copy you are looking at.
                     subPath: `chat/${sel.projectId}/${
                       selRoot ? `root:${cardCopy?.hostId ?? sel.hostId}` : sel.id
@@ -2429,6 +2439,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           })}
         </main>
       </div>
+      {popup && (
+        <ComposePopup target={popup} folders={data.folders} close={() => setPopup(null)} />
+      )}
       <MoveDialog
         folder={movingProject}
         onClose={() => setMovingProject(null)}

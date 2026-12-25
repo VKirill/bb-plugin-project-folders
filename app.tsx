@@ -1,4 +1,10 @@
 import { ThreadSectionLabel } from "./thread-section-label";
+import {
+  ComposePopup,
+  PopupModelBanner,
+  popupHostId,
+  type PopupTarget,
+} from "./src/modules/compose-popup";
 import { useChatSettings } from "./chat-settings-hook";
 import { MessageTime } from "./src/modules/message-time";
 import {
@@ -261,6 +267,7 @@ const LazyComposerSectionBanner = lazyComponent(() =>
 
 // Composer surfaces catch their own crashes: the composer works without them,
 // and the crash goes to the plugin log instead of a "crashed" badge.
+const GuardedPopupModel = guardSlot("composer:popup-model", PopupModelBanner);
 const GuardedDropAnchor = guardSlot("composer:drop-anchor", ComposerDropAnchor);
 const GuardedProjectChip = guardSlot(
   "composer:project-chip",
@@ -834,6 +841,7 @@ function Tree(props: PluginThreadListProps) {
     selectionStore.prune(new Set(getVisibleOrder()));
   });
   const [modal, setModal] = useState<Modal | null>(null);
+  const [popup, setPopup] = useState<PopupTarget | null>(null);
   const [newProject, setNewProject] = useState(false);
   const [projectGroupForm, setProjectGroupForm] =
     useState<ProjectGroupFormTarget | null>(null);
@@ -1088,7 +1096,17 @@ function Tree(props: PluginThreadListProps) {
       autoCollapseInactive: listSettings.autoCollapseInactive,
       thresholdMs: listSettings.inactiveHours * 60 * 60 * 1000,
     });
+  const personalProject = projects.find((p) => p.isPersonal);
   const open = (f: Folder, root: boolean, hostScope?: string) => {
+    if (prefs.view.composePopup) {
+      setPopup({
+        projectId: f.projectId,
+        folder: f,
+        root,
+        hostId: popupHostId(f, root, hostScope),
+      });
+      return;
+    }
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
       actions.openNewThread({
         projectId: f.projectId,
@@ -1911,6 +1929,14 @@ function Tree(props: PluginThreadListProps) {
         onNewProject={() => setNewProject(true)}
         onNewProjectGroup={openNewProjectGroup}
       />
+      {prefs.view.composePopup && personalProject && (
+        <button type="button" className="pf-label mb-2" onClick={() => setPopup({ projectId: personalProject.id })}>
+          <Icon name="MessageCirclePlus" /> {t("Новый чат в окне")}
+        </button>
+      )}
+      {popup && (
+        <ComposePopup target={popup} folders={data.folders} close={() => setPopup(null)} />
+      )}
       {prefs.view.showViewSwitcher ? (
         <>
           {searchBox}
@@ -2102,6 +2128,10 @@ function Tree(props: PluginThreadListProps) {
                       className="pf-icon"
                       aria-label={t("Новый чат без проекта")}
                       onClick={() => {
+                        if (prefs.view.composePopup) {
+                          setPopup({ projectId: p.id });
+                          return;
+                        }
                         actions.openNewThread({
                           projectId: p.id,
                           focusPrompt: true,
@@ -2706,6 +2736,7 @@ export default definePluginApp((app) => {
     // action still takes a plugin slot and can leave BB's action overflow
     // menu open on nothing.
     banners: [
+      { id: "popup-model", chrome: "bare", component: GuardedPopupModel },
       // Renders nothing of its own: it puts the tree into BB's project chip,
       // where the choice of place belongs.
       { id: "project-chip", chrome: "bare", component: GuardedProjectChip },

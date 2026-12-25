@@ -13,6 +13,7 @@ import {
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { usePopupDestinationReporter } from "./src/modules/compose-popup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +37,7 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import { errorText } from "./error-text";
+import { errorText, safeErrorText } from "./error-text";
 import { pfDebug } from "./src/shared/ui/debug-log";
 
 /** The class marking the span a replacement chip is portalled into. */
@@ -158,6 +159,7 @@ export function ComposerProjectChip() {
   useLanguage();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
+  const reportPopupDestination = usePopupDestinationReporter();
   const marker = useRef<HTMLSpanElement>(null);
   const [slot, setSlot] = useState<{
     node: HTMLElement;
@@ -184,7 +186,11 @@ export function ComposerProjectChip() {
   // A pick made here remounts this component (it applies a project), and a
   // pick made in the composer's own Section action happens elsewhere entirely,
   // so the chip follows the store rather than its own state alone.
-  const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
+  const pick = useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composer.key),
+    () => currentPick(composer.key),
+  );
   // Take over the chip, and hand it back exactly as it was on the way out.
   useEffect(() => {
     const anchor = marker.current;
@@ -234,7 +240,7 @@ export function ComposerProjectChip() {
       composer.onSubmitted(() => {
         setChosen(null);
         setError("");
-        rememberPick(null);
+        rememberPick(null, composer.key);
       }),
     [composer],
   );
@@ -280,18 +286,6 @@ export function ComposerProjectChip() {
           execution = {};
         }
       }
-      if (entry.kind === "section" && folder) {
-        await rpc.call("section_pick", {
-          projectId: entry.projectId,
-          hostId,
-          folderId: folder.id,
-        });
-        rememberPick({
-          projectId: entry.projectId,
-          hostId,
-          folderId: folder.id,
-        });
-      } else rememberPick(null);
       const environmentProviderId = !folder
         ? null
         : worktree
@@ -335,6 +329,25 @@ export function ComposerProjectChip() {
               }
             : {}),
         });
+        // The pick is only a fact once the composer wears it: remembered
+        // earlier, a failed application would steer the next input nowhere.
+        if (entry.kind === "section" && folder) {
+          rememberPick({
+            composerKey: composer.key,
+            projectId: entry.projectId,
+            hostId,
+            folderId: folder.id,
+          });
+        } else rememberPick(null, composer.key);
+        if (folder)
+          reportPopupDestination?.(
+            {
+              projectId: entry.projectId,
+              folderId: entry.kind === "section" ? folder.id : null,
+              ...(hostId ? { hostId } : {}),
+            },
+            { explicit: true },
+          );
         pfDebug("composer-chip", "selection applied", {
           projectId: entry.projectId,
           environmentProviderId,
@@ -349,7 +362,11 @@ export function ComposerProjectChip() {
       }
       setChosen(entry);
     } catch (e) {
-      setError(errorText(e));
+      setError(
+        reportPopupDestination
+          ? safeErrorText(e, t("Что-то пошло не так. Повторите попытку."))
+          : errorText(e),
+      );
     } finally {
       setBusy(false);
     }

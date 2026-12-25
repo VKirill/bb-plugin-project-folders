@@ -123,10 +123,17 @@ export function makeMachineExecution<F extends Node>(deps: Dependencies<F>) {
     const { node, base, copyOn } = await launchBase(scope, false);
     const local = localLayers(scope.folderId ? node : null, scope.projectId);
     const global = globalLayer();
-    // Only place pins can pick a host. A machine's defaults belong to it and
-    // must not be read until a real folder on the launch host has been found.
+    // A host the user chose themselves wins over a pin while the place really
+    // has a copy there. Otherwise only place pins can pick a host. A machine's
+    // defaults belong to it and must not be read until a real folder on the
+    // launch host has been found.
     const pin = resolveMachinePin([...local, global]);
-    const { hostId, path } = (await copyOn(pin?.hostId)) ?? base;
+    const chosen =
+      scope.preferHost && scope.hostId && base.hostId === scope.hostId
+        ? base
+        : null;
+    const { hostId, path } =
+      chosen ?? (await copyOn(pin?.hostId)) ?? base;
     return {
       place: { hostId, path },
       effective: resolveExecution([...local, machineLayer(hostId), global]),

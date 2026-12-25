@@ -16,11 +16,6 @@ export interface RegisterSectionEnvironmentDeps {
   readonly projectMoving: (projectId: string) => boolean;
   readonly projectArchiving: (projectId: string) => boolean;
   readonly sectionArchiving: (hostId: string, path: string) => boolean;
-  readonly getPendingFolderId: (
-    projectId: string,
-    hostId: string,
-  ) => string | undefined;
-  readonly clearPendingFolderId: (projectId: string, hostId: string) => void;
 }
 
 export function registerSectionEnvironmentProvider(
@@ -69,7 +64,6 @@ export function registerSectionEnvironmentProvider(
           inputs,
           projectId: project.id,
           hostId: host.id,
-          fallbackFolderId: deps.getPendingFolderId(project.id, host.id),
         },
         resolutionDeps,
       );
@@ -140,7 +134,6 @@ export function registerSectionEnvironmentProvider(
           inputs,
           projectId: project.id,
           hostId: host.id,
-          fallbackFolderId: deps.getPendingFolderId(project.id, host.id),
         },
         resolutionDeps,
       );
@@ -155,7 +148,6 @@ export function registerSectionEnvironmentProvider(
         );
         return { status: "failed" as const, message: found.message };
       }
-      deps.clearPendingFolderId(project.id, host.id);
       bb.log.debug(
         `section-env create ${JSON.stringify({
           projectId: project.id,

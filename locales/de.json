@@ -13,6 +13,11 @@
   "Переименовать": "Umbenennen",
   "Архивировать раздел": "Bereich archivieren",
   "Устройство": "Gerät",
+  "Новый чат в окне": "Neuer Chat im Dialogfenster",
+  "Создавать чат в окне поверх текущего": "Chats in einem Dialogfenster erstellen",
+  "Создавайте чаты из дерева и панели управления без перехода. Для общего черновика выберите «Новый чат в окне».": "Erstelle Chats im Projektbaum oder in der Verwaltung, ohne die Ansicht zu wechseln. Wähle für einen allgemeinen Entwurf „Neuer Chat im Dialogfenster“.",
+  "Черновик сохранится при закрытии. Проект можно изменить перед отправкой.": "Beim Schließen wird der Entwurf gespeichert. Vor dem Senden kannst du das Projekt wechseln.",
+  "Не удалось создать чат. Повторите попытку.": "Der Chat konnte nicht erstellt werden. Versuche es erneut.",
   "Загрузка устройств…": "Geräte werden geladen…",
   "Выберите устройство": "Gerät auswählen",
   "На уровень выше": "Eine Ebene höher",
@@ -734,5 +739,6 @@
   "Ничего не нашлось": "Nichts gefunden",
   "Флажок: вернуться к этому": "Markiert zum Zurückkehren",
   "Поставить флажок": "Markieren",
-  "Снять флажок": "Markierung entfernen"
+  "Снять флажок": "Markierung entfernen",
+  "Что-то пошло не так. Повторите попытку.": "Etwas ist schiefgegangen. Versuchen Sie es erneut."
 }
