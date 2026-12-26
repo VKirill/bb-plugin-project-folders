@@ -63,6 +63,231 @@ async function setAgents(
   await call("agents_config_save", config);
 }
 describe("project folder boundaries", () => {
+  it("rejects paths BB would trim before creating a project or a copy", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const input = { hostId: "h1", path: "/dest/Work " };
+      await expect(
+        call("project_create", { ...input, name: "Work" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      await expect(
+        call("project_create", { hostId: "h1", path: " /dest/Work", name: "Work" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      await expect(
+        call("copy_add", { ...input, projectId: "p1" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      expect(h.writes).toEqual([]);
+      expect(h.harness.inspection.sdk.callsTo("projects.create")).toEqual([]);
+      expect(h.harness.inspection.sdk.callsTo("projects.sources.add")).toEqual([]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("rebases sections, folder_paths, exports and archives across trailing slashes and Windows drive roots", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      let currentRoot = "C:\\old\\";
+      h.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          id: "p1",
+          name: "Demo",
+          sources: [
+            {
+              id: "s1",
+              type: "local_path",
+              hostId: "h1",
+              path: currentRoot,
+              isDefault: true,
+            },
+          ],
+        },
+      ]);
+      h.harness.inspection.sdk.stub("projects.sources.update", async (args) => {
+        currentRoot = args.path!;
+        return {};
+      });
+      const db = h.bb.storage.database();
+      db.prepare(
+        "INSERT INTO folders (id, projectId, hostId, parentId, name, path, sort) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run("f1", "p1", "h1", null, "Docs", "C:\\old\\docs", 0);
+      db.prepare(
+        "INSERT INTO folder_paths (folderId, hostId, path) VALUES (?, ?, ?)",
+      ).run("f1", "h1", "C:\\old\\docs");
+      db.prepare(
+        "INSERT INTO exports (threadId, path, error, updatedAt) VALUES (?, ?, ?, ?)",
+      ).run("t1", "C:\\old\\docs\\.bb\\chats\\t1", null, 1);
+      db.prepare(
+        "INSERT INTO folder_archives (id, createdAt, data) VALUES (?, ?, ?)",
+      ).run(
+        "a1",
+        1,
+        JSON.stringify({
+          id: "a1",
+          rootPath: "C:\\old\\",
+          archivePath: "C:\\old\\.bb\\archive\\sections\\a1\\folder",
+          folder: { id: "f2", projectId: "p1", hostId: "h1", path: "C:\\old\\oldsec" },
+          members: [{ id: "f2", path: "C:\\old\\oldsec" }],
+        }),
+      );
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "D:\\new\\" });
+      expect(currentRoot).toBe("D:\\new");
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "D:\\new\\docs",
+      });
+      expect(
+        db
+          .prepare("SELECT path FROM folder_paths WHERE folderId=? AND hostId=?")
+          .get("f1", "h1"),
+      ).toEqual({ path: "D:\\new\\docs" });
+      expect(
+        db.prepare("SELECT path FROM exports WHERE threadId=?").get("t1"),
+      ).toEqual({ path: "D:\\new\\docs\\.bb\\chats\\t1" });
+      expect(
+        JSON.parse(
+          (
+            db
+              .prepare("SELECT data FROM folder_archives WHERE id=?")
+              .get("a1") as { data: string }
+          ).data,
+        ),
+      ).toMatchObject({
+        rootPath: "D:\\new",
+        archivePath: "D:\\new\\.bb\\archive\\sections\\a1\\folder",
+        folder: { path: "D:\\new\\oldsec" },
+        members: [{ path: "D:\\new\\oldsec" }],
+      });
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "E:\\" });
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "E:\\docs",
+      });
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "F:\\proj" });
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "F:\\proj\\docs",
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("preserves leading spaces and 999-char relative paths on create without binding a space folder to its parent", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const spaced = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Work",
+        relativePath: " Work",
+      })) as { path: string };
+      expect(spaced.path).toBe("/work/ Work");
+
+      const longRel = "a".repeat(999);
+      const longSection = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Long",
+        relativePath: longRel,
+      })) as { path: string };
+      expect(longSection.path).toBe("/work/" + longRel);
+
+      await expect(
+        call("create", {
+          projectId: "p1",
+          folderId: null,
+          name: "Blank",
+          relativePath: " ",
+        }),
+      ).rejects.toThrow();
+
+      const spaceDir = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "SpaceDir",
+        relativePath: "/work/ ",
+      })) as { path: string };
+      expect(spaceDir.path).toBe("/work/ ");
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("resolves a relative child path against the parent section's bound folder on a second device", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      h.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          ...root,
+          sources: [
+            ...root.sources,
+            {
+              id: "s2",
+              type: "local_path",
+              hostId: "win",
+              path: "C:\\work",
+              isDefault: false,
+            },
+          ],
+        },
+      ]);
+      h.harness.inspection.sdk.stub("hosts.list", async () => [
+        { id: "h1", name: "Mac", status: "connected" },
+        { id: "win", name: "Windows", status: "connected" },
+      ]);
+      const parent = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        hostId: "h1",
+        name: "Area",
+        relativePath: "Area",
+      })) as { id: string };
+      h.bb.storage
+        .database()
+        .prepare("INSERT INTO folder_paths (folderId, hostId, path) VALUES (?, ?, ?)")
+        .run(parent.id, "win", "C:\\work\\Area");
+      const locations = (await call("locations", {
+        projectId: "p1",
+        folderId: parent.id,
+      })) as { locations: { hostId: string; path: string | null }[] };
+      expect(locations.locations.find((l) => l.hostId === "win")?.path).toBe(
+        "C:\\work\\Area",
+      );
+      const child = (await call("create", {
+        projectId: "p1",
+        folderId: parent.id,
+        hostId: "win",
+        name: "Child",
+        relativePath: "Child",
+      })) as { hostId: string; path: string; parentId: string };
+      expect(child).toMatchObject({
+        hostId: "win",
+        path: "C:\\work\\Area\\Child",
+        parentId: parent.id,
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("passes the selected host's drive roots through project_browse", async () => {
+    const h = await setup();
+    try {
+      const roots = ["C:\\", "H:\\"];
+      h.harness.inspection.sdk.stub("hosts.directory", async () => ({
+        directory: "H:\\",
+        parent: null,
+        entries: [],
+        roots,
+      }));
+      expect(
+        await h.harness.behavior.callRpc("project_browse", {
+          hostId: "h1",
+          path: "H:\\",
+        }),
+      ).toEqual({ path: "H:\\", parent: null, directories: [], roots });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("accepts nested relative paths and rejects escapes or reserved directories", () => {
     expect(resolveFolderPath("/work", "Мои проекты/Selfy")).toBe(
       "/work/Мои проекты/Selfy",

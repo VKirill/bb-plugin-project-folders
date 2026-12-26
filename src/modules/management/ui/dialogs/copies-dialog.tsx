@@ -18,7 +18,7 @@ import {
 import { Icon } from "../../../../../components/ui/icon";
 import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
-import { FolderBrowser } from "../../../../../folder-browser";
+import { FolderBrowser, type FolderListing } from "../../../../../folder-browser";
 import { direction, t } from "../../../../../i18n";
 import type { Folder, rpcContract } from "../../../../../server";
 
@@ -46,11 +46,7 @@ export function CopiesDialog({
   const [base, setBase] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [browse, setBrowse] = useState(false);
-  const [listing, setListing] = useState<{
-    path: string;
-    parent: string | null;
-    directories: { name: string; path: string }[];
-  } | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -181,9 +177,7 @@ export function CopiesDialog({
               <FolderBrowser
                 key={hostId + listing.path}
                 hostId={hostId}
-                path={listing.path}
-                parent={listing.parent}
-                directories={listing.directories}
+                {...listing}
                 loading={loading || busy}
                 navigate={(p) => void enter(p)}
                 refresh={() => void enter(listing.path)}

@@ -6,12 +6,21 @@ import { Input } from "./components/ui/input";
 import { Icon } from "./components/ui/icon";
 import { DialogFooter } from "./components/ui/dialog";
 import { t } from "./i18n";
+import { DrivePicker } from "./src/shared/ui/drive-picker";
 import { errorText } from "./error-text";
+
+export type FolderListing = {
+  path: string;
+  parent: string | null;
+  directories: { name: string; path: string }[];
+  roots?: string[];
+};
 
 export function FolderBrowser({
   hostId,
   path,
   parent,
+  roots,
   directories,
   loading,
   navigate,
@@ -20,11 +29,8 @@ export function FolderBrowser({
   onBack,
   onChoose,
   chooseDisabled = false,
-}: {
+}: FolderListing & {
   hostId: string;
-  path: string;
-  parent: string | null;
-  directories: { name: string; path: string }[];
   loading: boolean;
   navigate: (path: string) => void;
   refresh: () => void;
@@ -89,7 +95,10 @@ export function FolderBrowser({
   /** A name typed but not confirmed still means "this new folder". */
   const choose = async () => {
     const draft = creating ? name.trim() : "";
-    if (!draft) return onChoose(path.replace(/\/$/, "") || "/");
+    if (!draft) {
+      const isDriveRoot = /^[a-z]:\/$/i.test(path);
+      return onChoose(isDriveRoot ? path : path.replace(/\/$/, "") || "/");
+    }
     const existing = directories.find((d) => d.name === draft);
     if (existing) return onChoose(existing.path);
     const made = await create(draft);
@@ -98,6 +107,12 @@ export function FolderBrowser({
   return (
     <div className="pf-native-browser">
       <div className="pf-browser-toolbar">
+        <DrivePicker
+          roots={roots}
+          path={path}
+          disabled={disabled}
+          navigate={navigate}
+        />
         <Button
           type="button"
           variant="ghost"

@@ -61,6 +61,17 @@ export const withinRemote = (p: string, root: string): boolean => {
   return p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
 };
 
+/** Rebase a path inside `fromRoot` onto `toRoot`, preserving separators across trailing slashes and drive roots. */
+export const rebaseRemotePath = (
+  p: string,
+  fromRoot: string,
+  toRoot: string,
+): string => {
+  if (!withinRemote(p, fromRoot)) return p;
+  const rel = relativeRemote(fromRoot, p);
+  return rel ? joinRemote(toRoot, rel) : toRoot;
+};
+
 /**
  * The same containment, but two Windows paths match by normalized components.
  * Used by session policy resolution. Relocation keeps the strict matcher,

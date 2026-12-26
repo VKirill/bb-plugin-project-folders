@@ -24,16 +24,20 @@ async function setup() {
   const root = path.join(base, "project");
   await mkdir(root);
   let current = root;
+  const updates: string[] = [];
+  const hostCalls: string[] = [];
   let failUpdate = false;
   let active = false;
   const h = createFakePluginHost({
     pluginId: "project-folders",
     agentSkillIds: ["project-folders"],
     experimental_hostEntry: true,
-    experimental_callHostRpc: async (call) =>
-      call.method === "inspect"
+    experimental_callHostRpc: async (call) => {
+      hostCalls.push(call.method);
+      return call.method === "inspect"
         ? inspectMove(call.input as never)
-        : moveDirectory(call.input as never),
+        : moveDirectory(call.input as never);
+    },
     sdk: {
       projects: {
         list: async () =>
@@ -55,7 +59,8 @@ async function setup() {
         sources: {
           update: async (args) => {
             if (failUpdate) throw new Error("Simulated source update failure");
-            current = args.path!;
+            updates.push(args.path!);
+            current = args.path!.trim();
             return {} as never;
           },
         },
@@ -128,6 +133,8 @@ async function setup() {
     h,
     base,
     root,
+    updates,
+    hostCalls,
     dest: path.join(base, "relocated"),
     fail: (v: boolean) => {
       failUpdate = v;
@@ -141,6 +148,67 @@ async function setup() {
     },
   };
 }
+it.each(["copy_edit", "project_move"])(
+  "rejects a destination BB would trim before %s changes files, sources or sections",
+  async (method) => {
+    const f = await setup();
+    try {
+      const call = f.h.harness.behavior.callRpc;
+      const target = { projectId: "p1", hostId: "h1" };
+      const section = (await call("create", {
+        ...target,
+        folderId: null,
+        name: "Section",
+        relativePath: "work",
+      })) as { id: string };
+      const dest = path.join(f.base, "Work ");
+      for (const candidate of [dest, dest + path.sep]) {
+        await expect(
+          call(method, {
+            ...target,
+            ...(method === "copy_edit"
+              ? { path: candidate }
+              : { destination: candidate }),
+          }),
+        ).rejects.toThrow("srv_project_path_whitespace");
+      }
+      expect(f.updates).toEqual([]);
+      expect(f.hostCalls).not.toContain("inspect");
+      expect(f.hostCalls).not.toContain("move");
+      expect(await call("pending_moves")).toEqual([]);
+      expect((await lstat(f.root)).isDirectory()).toBe(true);
+      expect(await call("list", null)).toMatchObject({
+        roots: [{ path: f.root }],
+        folders: [{ id: section.id, path: path.join(f.root, "work") }],
+      });
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+it("keeps the BB source and section together when the folder name starts with a space", async () => {
+  const f = await setup();
+  try {
+    const call = f.h.harness.behavior.callRpc;
+    await call("create", {
+      projectId: "p1",
+      folderId: null,
+      name: "Section",
+      relativePath: "work",
+    });
+    const dest = path.join(f.base, " Work");
+    await call("copy_edit", { projectId: "p1", hostId: "h1", path: dest });
+    expect(f.updates).toEqual([dest]);
+    expect(await call("list", null)).toMatchObject({
+      roots: [{ path: dest }],
+      folders: [{ path: path.join(dest, "work") }],
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 it.skipIf(process.platform === "win32")("moves files including dotfiles, rebases sections, and preserves old environment bindings", async () => {
   const f = await setup();
   try {

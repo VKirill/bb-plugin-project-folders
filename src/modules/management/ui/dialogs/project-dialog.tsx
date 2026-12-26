@@ -18,7 +18,8 @@ import {
 import { Icon } from "../../../../../components/ui/icon";
 import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
-import { FolderBrowser } from "../../../../../folder-browser";
+import { FolderBrowser, type FolderListing } from "../../../../../folder-browser";
+import { folderPrefix, pathBasename } from "../../../../shared/paths";
 import { direction, t } from "../../../../../i18n";
 import { usePrefs } from "../../../../../prefs-store";
 import type { rpcContract } from "../../../../../server";
@@ -52,11 +53,7 @@ export function ProjectDialog({
   const [chosen, setChosen] = useState<string | null>(null);
   /** Open folder browser: null = closed, copyHost = picking for that copy's row. */
   const [browse, setBrowse] = useState(false);
-  const [listing, setListing] = useState<{
-    path: string;
-    parent: string | null;
-    directories: { name: string; path: string }[];
-  } | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -150,6 +147,7 @@ export function ProjectDialog({
       if (request === browseRequest.current) setLoading(false);
     }
   };
+  const projectPath = chosen ?? (base ? folderPrefix(base) + name : "");
   const save = async () => {
     if (busy || loading || !hostId || !base) return;
     setBusy(true);
@@ -158,7 +156,7 @@ export function ProjectDialog({
       await rpc.call("project_create", {
         hostId,
         name,
-        path: chosen ?? base.replace(/\/$/, "") + "/" + name,
+        path: projectPath,
       });
       onCreated();
       onClose();
@@ -232,9 +230,7 @@ export function ProjectDialog({
               <FolderBrowser
                 key={hostId + listing.path}
                 hostId={hostId}
-                path={listing.path}
-                parent={listing.parent}
-                directories={listing.directories}
+                {...listing}
                 loading={loading || busy}
                 navigate={(p) => void enter(p)}
                 refresh={() => void enter(listing.path)}
@@ -242,7 +238,7 @@ export function ProjectDialog({
                 onBack={() => setBrowse(false)}
                 onChoose={(picked) => {
                   setChosen(picked);
-                  if (!name) setName(picked.split("/").at(-1) ?? "");
+                  if (!name) setName(pathBasename(picked, ""));
                   setBrowse(false);
                 }}
               />
@@ -272,9 +268,7 @@ export function ProjectDialog({
                   aria-label={t("Папка проекта")}
                   required
                   disabled={loading || busy}
-                  value={
-                    chosen ?? (base ? base.replace(/\/$/, "") + "/" + name : "")
-                  }
+                  value={projectPath}
                   onChange={(e) => setChosen(e.target.value)}
                 />
                 <Button

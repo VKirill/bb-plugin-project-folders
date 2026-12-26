@@ -9,7 +9,7 @@ import { t } from "../../../../i18n";
 import { usePrefs } from "../../../../prefs-store";
 import type { Folder, rpcContract } from "../../../../server";
 import { machineGlyphClass, type MachineLook } from "../models/appearance";
-import { joinMachinePath, pathBasename } from "../models/paths";
+import { joinMachinePath, pathBasename } from "../../../shared/paths";
 import { groupRootsByMachine, type MachineInfo } from "../models/tree";
 
 export function MachineProjectsTab({
@@ -85,8 +85,8 @@ export function MachineProjectsTab({
     baseDir ? joinMachinePath(baseDir, pathBasename(r.path, r.name)) : "";
 
   const connect = async (r: Folder) => {
-    const targetPath = (paths[r.projectId] ?? suggestedPath(r)).trim();
-    if (!targetPath) return;
+    const targetPath = paths[r.projectId] ?? suggestedPath(r);
+    if (!targetPath.trim()) return;
     setBusyId(r.projectId);
     setError("");
     try {

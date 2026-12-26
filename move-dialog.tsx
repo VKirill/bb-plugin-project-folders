@@ -19,7 +19,9 @@ import {
   DropdownMenuItem,
 } from "./components/ui/dropdown-menu";
 import { t, direction } from "./i18n";
-import { FolderBrowser } from "./folder-browser";
+import { FolderBrowser, type FolderListing } from "./folder-browser";
+import { joinMachinePath, pathBasename } from "./src/shared/paths";
+import { DrivePicker } from "./src/shared/ui/drive-picker";
 import { errorText } from "./error-text";
 export function MoveDialog({
   folder,
@@ -37,11 +39,7 @@ export function MoveDialog({
   const [leaveSymlink, setLeaveSymlink] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [listing, setListing] = useState<{
-    path: string;
-    parent: string | null;
-    directories: { name: string; path: string }[];
-  } | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
   useEffect(() => {
     setDestination("");
     setAdopt(false);
@@ -114,6 +112,12 @@ export function MoveDialog({
         <p className="pf-folder-path">{folder?.path}</p>
         {listing ? (
           <>
+            <DrivePicker
+              roots={listing.roots}
+              path={listing.path}
+              disabled={busy}
+              navigate={browse}
+            />
             <p className="pf-folder-path">{listing.path}</p>
             <div className="pf-folder-picker">
               {listing.parent && (
@@ -147,9 +151,12 @@ export function MoveDialog({
               <Button
                 disabled={busy}
                 onClick={() => {
-                  const name = folder!.path.split("/").filter(Boolean).at(-1)!;
-                  setDestination(listing.path.replace(/\/$/, "") + "/" + name);
-                  setAdopt(listing.directories.some((d) => d.name === name));
+                  const name = pathBasename(folder!.path, folder!.name);
+                  const match = listing.directories.find((d) => d.name === name);
+                  setDestination(
+                    match?.path ?? joinMachinePath(listing.path, name),
+                  );
+                  setAdopt(!!match);
                   setListing(null);
                 }}
               >
@@ -272,11 +279,7 @@ export function SectionMoveDialog({
   const [machines, setMachines] = useState<
     { id: string; name: string; connected: boolean }[]
   >([]);
-  const [listing, setListing] = useState<{
-    path: string;
-    parent: string | null;
-    directories: { name: string; path: string }[];
-  } | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
   useEffect(() => {
     setDestination("");
     setAdopt(false);
@@ -404,10 +407,9 @@ export function SectionMoveDialog({
         {listing ? (
           <>
             <FolderBrowser
+              key={hostId + listing.path}
               hostId={hostId}
-              path={listing.path}
-              parent={listing.parent}
-              directories={listing.directories}
+              {...listing}
               loading={busy}
               navigate={(p) => void browse(p)}
               refresh={() => void browse(listing.path)}

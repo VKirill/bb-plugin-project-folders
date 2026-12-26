@@ -20,7 +20,8 @@ import { Icon } from "../../../../../components/ui/icon";
 import { Input } from "../../../../../components/ui/input";
 import { errorText } from "../../../../../error-text";
 import { clientUserError } from "../../../../../user-error-parse";
-import { FolderBrowser } from "../../../../../folder-browser";
+import { FolderBrowser, type FolderListing } from "../../../../../folder-browser";
+import { folderPrefix, isWindowsPath, pathBasename } from "../../../../shared/paths";
 import { direction, t } from "../../../../../i18n";
 import type { Archive } from "../../../../../archive";
 import type { Folder, rpcContract } from "../../../../../server";
@@ -58,11 +59,7 @@ export function FolderDialog({
   const [picked, setPicked] = useState(false);
   /** The absolute folder open in the picker; null while the form is shown. */
   const [browse, setBrowse] = useState<string | null>(null);
-  const [listing, setListing] = useState<{
-    path: string;
-    parent: string | null;
-    directories: { name: string; path: string }[];
-  } | null>(null);
+  const [listing, setListing] = useState<FolderListing | null>(null);
   const [content, setContent] = useState("");
   const [claude, setClaude] = useState<string | null>(null);
   const [sha, setSha] = useState<string | null>(null);
@@ -188,14 +185,17 @@ export function FolderDialog({
       live = false;
     };
   }, [browse, modal, rpc, hostId]);
-  const base = (folderPath ?? "").replace(/\/$/, "");
+  const base = folderPath ?? "";
+  const prefix = folderPrefix(base);
   /** A picked folder inside the parent is kept relative; any other is absolute. */
   const pickedPath = (p: string) =>
-    p.startsWith(base + "/") ? p.slice(base.length + 1) : p;
+    p.startsWith(prefix) && p.length > prefix.length
+      ? p.slice(prefix.length)
+      : p;
   const sectionPath =
-    picked && relative.startsWith("/")
+    picked && (relative.startsWith("/") || isWindowsPath(relative))
       ? relative
-      : base + "/" + (picked ? relative : name);
+      : prefix + (picked ? relative : name);
   const save = async (allowFresh = false) => {
     if (!modal) return;
     setBusy(true);
@@ -203,12 +203,13 @@ export function FolderDialog({
     try {
       let created: Folder | undefined;
       if (modal.action === "create") {
+        const relativePath = picked ? relative : name.trim();
         if (!allowFresh) {
           const found = await rpc.call("archive_matches", {
             ...modal.target,
             hostId,
             name,
-            relativePath: picked ? relative : name,
+            relativePath,
           });
           if (found.archives.length) {
             setMatches(found.archives);
@@ -219,7 +220,7 @@ export function FolderDialog({
           ...modal.target,
           hostId,
           name,
-          relativePath: picked ? relative : name,
+          relativePath,
           allowFresh,
         });
       } else if (modal.action === "group")
@@ -390,6 +391,7 @@ export function FolderDialog({
                   : browse.replace(/\/[^/]*\/?$/, "") ||
                     (browse === "/" ? null : "/")
               }
+              roots={listing?.roots}
               directories={listing?.directories ?? []}
               loading={loading || busy}
               navigate={setBrowse}
@@ -406,7 +408,7 @@ export function FolderDialog({
               onChoose={(picked) => {
                 setRelative(pickedPath(picked));
                 setPicked(true);
-                if (!name) setName(picked.split("/").at(-1) || "");
+                if (!name) setName(pathBasename(picked, ""));
                 setBrowse(null);
               }}
             />

@@ -113,6 +113,7 @@ export const english = {
   Устройство: "Device",
   "Загрузка устройств…": "Loading devices…",
   "Выберите устройство": "Choose device",
+  "Диск": "Drive",
   "На уровень выше": "Up one level",
   "Загрузка…": "Loading…",
   "Нет вложенных папок": "No subfolders",

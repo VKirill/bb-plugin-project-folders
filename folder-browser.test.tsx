@@ -31,6 +31,7 @@ it("creates on the chosen host, opens the new folder and requires confirmation b
       onChoose={vi.fn()}
     />,
   );
+  expect(view.queryByRole("combobox", { name: "Drive" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "New folder" }));
   fireEvent.change(view.getByRole("textbox", { name: "Folder name" }), {
     target: { value: "New" },
@@ -58,6 +59,97 @@ it("creates on the chosen host, opens the new folder and requires confirmation b
     action: "delete",
   });
 });
+it("keeps a drive root absolute and disables drive changes while loading", () => {
+  const props = {
+    hostId: "desktop",
+    path: "d:/",
+    parent: null,
+    roots: ["C:\\", "D:\\", "C:\\Users", "/"],
+    directories: [],
+    navigate: vi.fn(),
+    refresh: vi.fn(),
+    onBusyChange: vi.fn(),
+    onBack: vi.fn(),
+    onChoose: vi.fn(),
+  };
+  const view = render(<FolderBrowser {...props} loading />);
+  const select = view.getByRole("combobox", { name: "Drive" }) as HTMLSelectElement;
+  expect(select.disabled).toBe(true);
+  expect(select.value).toBe("D:\\");
+  expect(select.options).toHaveLength(2);
+  view.rerender(<FolderBrowser {...props} loading={false} />);
+  fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+  expect(props.onChoose).toHaveBeenCalledWith("d:/");
+});
+
+it.each([
+  {
+    action: "adopts the exact sibling",
+    source: "/src/ Work",
+    parent: "/dest",
+    directories: [
+      { name: "Work", path: "/dest/Work" },
+      { name: " Work", path: "/dest/ Work" },
+    ],
+    expected: { path: "/dest/ Work" },
+  },
+  {
+    action: "adopts the full path returned by the host",
+    source: "C:\\src\\Work",
+    parent: "D:/dest",
+    directories: [{ name: "Work", path: "D:\\dest\\Work" }],
+    expected: { path: "D:\\dest\\Work" },
+  },
+  {
+    action: "keeps spaces and literal backslashes in a new POSIX destination",
+    source: "/src/ A\\B /",
+    parent: "/dest/",
+    directories: [],
+    expected: { destination: "/dest/ A\\B " },
+  },
+  {
+    action: "joins a Windows basename to the chosen drive root",
+    source: "D:\\src\\ Work",
+    parent: "D:\\",
+    directories: [],
+    expected: { destination: "D:\\ Work" },
+  },
+  {
+    action: "falls back to the project name when moving from a Windows drive root",
+    source: "C:\\",
+    parent: "D:\\dest",
+    directories: [],
+    expected: { destination: "D:\\dest\\Project" },
+  },
+])("$action", async ({ source, parent, directories, expected }) => {
+  const { MoveDialog } = await import("./move-dialog");
+  call.mockResolvedValueOnce({ path: parent, parent: null, directories });
+  const view = render(
+    <MoveDialog
+      folder={
+        { projectId: "p", hostId: "h", path: source, name: "Project" } as never
+      }
+      onClose={vi.fn()}
+      onMoved={vi.fn()}
+    />,
+  );
+  const choose = () => view.getByRole("button", { name: "Choose folder" });
+  fireEvent.click(choose());
+  await view.findByText(parent);
+  fireEvent.click(choose());
+  const adopt = "path" in expected;
+  fireEvent.click(
+    view.getByRole("button", { name: adopt ? "Use this folder" : "Move" }),
+  );
+  await waitFor(() =>
+    expect(call).toHaveBeenLastCalledWith(adopt ? "copy_edit" : "project_move", {
+      projectId: "p",
+      hostId: "h",
+      ...expected,
+    }),
+  );
+});
+
 it("lets the section path dialog create folders on the picked device", async () => {
   const { SectionMoveDialog } = await import("./move-dialog");
   call.mockImplementation(async (method: string) =>
@@ -129,3 +221,101 @@ it("chooses a folder typed but not confirmed: creates it, or takes the existing 
   await waitFor(() => expect(onChoose).toHaveBeenLastCalledWith("/work/Child"));
   expect(call).not.toHaveBeenCalled();
 });
+
+it.each([
+  {
+    title: "keeps relative path with leading space on Windows",
+    base: "C:\\work",
+    childName: " Work",
+    pickedPath: "C:\\work\\ Work",
+    buttonName: "Work",
+    expectedRelative: " Work",
+  },
+  {
+    title: "keeps 999-char nested path relative so it stays within the 1000-char limit",
+    base: "/work",
+    childName: "deep-leaf",
+    pickedPath: "/work/" + "a/".repeat(495) + "deep-leaf",
+    buttonName: "deep-leaf",
+    expectedRelative: "a/".repeat(495) + "deep-leaf",
+  },
+])(
+  "FolderDialog $title",
+  async ({ base, childName, pickedPath, buttonName, expectedRelative }) => {
+    const { FolderDialog } = await import(
+      "./src/modules/management/ui/dialogs/folder-dialog"
+    );
+    call.mockImplementation(async (method: string, input: any) => {
+      if (method === "locations")
+        return {
+          locations: [
+            {
+              hostId: "win",
+              name: "Host",
+              path: base,
+              available: true,
+              reason: null,
+            },
+          ],
+        };
+      if (method === "project_browse")
+        return {
+          path: input.path,
+          parent: null,
+          roots: base.includes("\\") ? ["C:\\", "D:\\"] : ["/"],
+          directories:
+            input.path === base
+              ? [{ name: childName, path: pickedPath }]
+              : [],
+        };
+      if (method === "archive_matches") return { archives: [] };
+      if (method === "create")
+        return {
+          id: "sec1",
+          projectId: "p1",
+          hostId: "win",
+          parentId: "parent-1",
+          name: input.name,
+          path: pickedPath,
+        };
+      return {};
+    });
+    const view = render(
+      <FolderDialog
+        modal={{
+          action: "create",
+          target: { projectId: "p1", folderId: "parent-1" },
+          folder: {
+            id: "parent-1",
+            projectId: "p1",
+            hostId: "win",
+            parentId: null,
+            name: "Area",
+            path: base,
+          } as never,
+        }}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+      />,
+    );
+    const pickBtn = view.getByRole("button", { name: "Choose folder" });
+    await waitFor(() =>
+      expect((pickBtn as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(pickBtn);
+    fireEvent.click(await view.findByRole("button", { name: buttonName }));
+    await view.findByText(pickedPath);
+    fireEvent.click(view.getByRole("button", { name: "Choose folder" }));
+    fireEvent.click(view.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("create", {
+        projectId: "p1",
+        folderId: "parent-1",
+        hostId: "win",
+        name: childName,
+        relativePath: expectedRelative,
+        allowFresh: false,
+      }),
+    );
+  },
+);
