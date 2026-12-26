@@ -37,6 +37,7 @@ async function setup(model: typeof pin | null = null) {
       chat.title = "Named by BB";
       return thread();
     }),
+    models: vi.fn(async () => ({ models: [{ id: "small", model: "small" }], selectedOnlyModels: [] as {id:string;model:string}[] })),
     spawn: vi.fn(async () => helper()),
     remove: vi.fn(async () => ({}) as never),
     update: vi.fn(async (a: { title?: string | null }) => {
@@ -56,7 +57,7 @@ async function setup(model: typeof pin | null = null) {
       hosts: { list: async () => [] },
       environments: { list: async () => [] },
       providers: {
-        models: async () => ({ models: [{ id: "small", model: "small" }] }) as never,
+        models: sdk.models as never,
       },
       threads: {
         list: async () => [],
@@ -65,7 +66,7 @@ async function setup(model: typeof pin | null = null) {
         conversationOutline: async () =>
           ({ items: [{ role: "user", preview: "Fix login" }], maxSeq: 1 }) as never,
         output: async () => {
-          sdk.beforeOutput();
+          await sdk.beforeOutput();
           return { output: chat.output } as never;
         },
         stop: async () => ({}) as never,
@@ -82,7 +83,7 @@ async function setup(model: typeof pin | null = null) {
   await call("chat_titles_save", { enabled: true, model });
   return {
     chat, sdk, call, helper,
-    state: () => call("chat_titles_get") as Promise<State>,
+    state: () => call("chat_titles_get", { threadIds: ["t1"] }) as Promise<State>,
     create: () => emitThreadEvent("thread.created", { thread: thread() }),
     seen: () =>
       emitThreadEvent("experimental_thread.events", { thread: thread(), sequence: 1 }),
@@ -99,12 +100,12 @@ afterEach(async () => {
   await host.harness.lifecycle.dispose();
 });
 
-it("names a new chat once with BB's service and takes the name back", async () => {
+it("manually names a chat with BB's service and takes the name back", async () => {
   const s = await setup();
   await s.create();
   s.chat.title = "First by BB";
   await s.seen();
-  await s.reply();
+  await s.call("chat_title_generate", {threadId:"t1"});
   await s.reply();
   expect(s.sdk.regenerate).toHaveBeenCalledTimes(1);
   expect((await s.state()).undo).toEqual({ t1: "Named by BB" });
@@ -116,12 +117,13 @@ it("names a new chat once with BB's service and takes the name back", async () =
 });
 
 it("leaves alone a name typed before the first reply", async () => {
-  const s = await setup();
+  const s = await setup(pin);
   await s.create();
   s.chat.title = "First by BB";
   await s.seen();
   s.chat.title = "Mine";
   await s.reply();
+  expect(s.sdk.spawn).not.toHaveBeenCalled();
   expect(s.sdk.regenerate).not.toHaveBeenCalled();
 });
 
@@ -131,6 +133,7 @@ it("leaves alone a name typed in the sidebar before BB named the chat", async ()
   s.chat.title = "Mine";
   await s.call("chat_title_typed", { threadId: "t1", title: "Mine" });
   await s.reply();
+  expect(s.sdk.spawn).not.toHaveBeenCalled();
   expect(s.sdk.regenerate).not.toHaveBeenCalled();
 });
 
@@ -141,27 +144,30 @@ it("ignores chats created before naming was turned on, and unanswered ones", asy
   await s.emit("thread.idle", {
     thread: makeThreadResponse({ id: "t1" }), lastAssistantText: null,
   });
+  expect(s.sdk.spawn).not.toHaveBeenCalled();
   expect(s.sdk.regenerate).not.toHaveBeenCalled();
 });
 
 it("stops after three failures, keeps the reason and starts over with another model", async () => {
-  const s = await setup();
-  s.sdk.regenerate.mockRejectedValue(new Error("daily limit reached"));
+  const s = await setup(pin);
+  const warn = vi.spyOn(host.bb.log, "warn");
+  s.sdk.spawn.mockRejectedValue(new Error("daily limit reached"));
   await s.create();
   const start = Date.now();
   const now = vi.spyOn(Date, "now");
   await s.reply();
   await s.reply();
-  expect(s.sdk.regenerate).toHaveBeenCalledTimes(1);
+  expect(s.sdk.spawn).toHaveBeenCalledTimes(1);
   for (const minutes of [6, 40, 500, 900]) {
     now.mockReturnValue(start + minutes * 60_000);
     await s.reply();
   }
-  expect(s.sdk.regenerate).toHaveBeenCalledTimes(3);
+  expect(s.sdk.spawn).toHaveBeenCalledTimes(3);
   const [failure] = (await s.state()).failures;
   expect(failure).toMatchObject({ threadId: "t1", attempts: 3 });
-  expect(failure!.error).toContain("daily limit reached");
-  await s.call("chat_titles_save", { enabled: true, model: pin });
+  expect(failure!.error).toContain("could not write");
+  expect(JSON.stringify([await s.state(), warn.mock.calls, host.bb.storage.database().prepare("SELECT lastError FROM chat_titles").all()])).not.toContain("daily limit reached");
+  await s.call("chat_titles_save", { enabled: true, model: null });
   expect((await s.state()).failures).toEqual([]);
 });
 
@@ -193,7 +199,7 @@ it("reports why the helper failed", async () => {
   const s = await setup(pin);
   s.chat.helperStatus = "error";
   const run = s.call("chat_title_generate", { threadId: "t1" });
-  const rejected = expect(run).rejects.toThrow(/not signed in/);
+  const rejected = expect(run).rejects.toThrow(/could not write/);
   await new Promise((r) => setTimeout(r, 30));
   await s.emit("thread.failed", { thread: s.helper(), error: "not signed in" });
   await rejected;
@@ -205,7 +211,7 @@ it("stops a helper that asks to use a tool", async () => {
   s.chat.helperStatus = "active";
   const rejected = expect(
     s.call("chat_title_generate", { threadId: "t1" }),
-  ).rejects.toThrow(/tried to use a tool/);
+  ).rejects.toThrow(/could not write/);
   await new Promise((r) => setTimeout(r, 30));
   await s.emit("interaction.pending", { thread: s.helper(), interaction: {} as never });
   await rejected;
@@ -232,4 +238,75 @@ it("refuses to undo a name changed since, and keeps no history of the helper", a
     .prepare("SELECT threadId FROM thread_export_snapshots WHERE threadId='h1' UNION ALL SELECT threadId FROM pending_exports WHERE threadId='h1'")
     .all();
   expect(rows).toEqual([]);
+});
+
+it("preserves a first header edit without any earlier BB title", async () => {
+  const s = await setup(pin);
+  await s.create();
+  s.chat.title = "My header";
+  await s.reply();
+  expect(s.sdk.spawn).not.toHaveBeenCalled();
+  expect(s.chat.title).toBe("My header");
+});
+
+it.each(["sidebar", "header"])("never dispatches BB automatically and honors %s edits during manual generation", async (source) => {
+  const s = await setup();
+  await s.create();
+  await s.reply();
+  expect(s.sdk.regenerate).not.toHaveBeenCalled();
+  const original = s.sdk.regenerate.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  s.sdk.regenerate.mockImplementation(async () => {
+    await gate;
+    const generated = await original();
+    await s.seen();
+    return generated;
+  });
+  const run = s.call("chat_title_generate", { threadId: "t1" });
+  await vi.waitFor(() => expect(s.sdk.regenerate).toHaveBeenCalled());
+  s.chat.title = "Mine";
+  if (source === "header") await s.seen();
+  else await s.call("chat_title_typed", { threadId: "t1", title: "Mine" });
+  release();
+  await run;
+  expect(s.chat.title).toBe("Mine");
+  expect((await s.state()).undo).toEqual({});
+});
+
+it.each([true, false])("ignores late helper results after configuration change (failure %s)", async (fail) => {
+  const s = await setup(pin);
+  await s.create();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  s.sdk.beforeOutput = async () => {
+    await gate;
+    if (fail) throw new Error("internal");
+  };
+  await s.reply();
+  expect(s.sdk.spawn).toHaveBeenCalled();
+  await s.call("chat_titles_save", fail ? {enabled:true, model:{...pin, model:"other"}} : {enabled:false, model:pin});
+  release();
+  await vi.waitFor(() => expect(s.sdk.remove).toHaveBeenCalled());
+  expect(s.sdk.update).not.toHaveBeenCalled();
+  expect((await s.state()).failures).toEqual([]);
+});
+
+it("accepts a selected-only pin from More", async () => {
+  const s = await setup({...pin, model:"more"});
+  s.sdk.models.mockResolvedValue({models:[{id:"other", model:"other"}], selectedOnlyModels:[{id:"more",model:"more"}]});
+  await s.create();
+  await s.reply();
+  expect(s.sdk.models).toHaveBeenCalledWith(expect.objectContaining({selectedModel:"more"}));
+  expect(s.sdk.spawn).toHaveBeenCalled();
+});
+
+it("can restore the oldest of 501 unchanged titles", async () => {
+  const s = await setup();
+  await s.call("chat_title_generate", {threadId:"t1"});
+  const insert = host.bb.storage.database().prepare("INSERT INTO chat_titles SELECT ?, observed, manual, done, written, previous, attempts, nextAttemptAt, lastError, failedAt FROM chat_titles WHERE threadId='t1'");
+  for(let i=2;i<=501;i++) insert.run("t"+i);
+  expect((await s.state()).undo).toEqual({t1:"Named by BB"});
+  await s.call("chat_title_restore", {threadId:"t1"});
+  expect(s.chat.title).toBeNull();
 });

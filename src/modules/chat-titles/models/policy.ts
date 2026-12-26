@@ -2,9 +2,6 @@ export const MAX_ATTEMPTS = 3;
 const MINUTE = 60_000;
 /** Pause after the first and the second failure. The third one is final. */
 const RETRY_DELAYS_MS = [5 * MINUTE, 30 * MINUTE];
-/** BB writes its own first title within this time, or not at all. */
-const BB_TITLE_WINDOW_MS = MINUTE;
-
 /** What the plugin remembers about the title of one chat. */
 export interface TitleRecord {
   threadId: string;
@@ -36,19 +33,13 @@ export const newTitleRecord = (threadId: string): TitleRecord => ({
   failedAt: 0,
 });
 
-/**
- * Take in the title a chat has now. BB fills an empty title once, soon after
- * the chat is created, and never replaces one. So any other change is the
- * user's. `emptyForMs` is the age at which the title was last seen empty.
- */
+/** BB exposes no author for a first title, including header edits. */
 export function observeTitle(
   record: TitleRecord,
   title: string | null,
-  emptyForMs: number,
 ): TitleRecord {
   if (record.manual || !title || title === record.observed) return record;
-  const byUser = record.observed !== null || emptyForMs > BB_TITLE_WINDOW_MS;
-  return { ...record, observed: title, manual: byUser };
+  return { ...record, observed: title, manual: true };
 }
 
 export function mayRename(record: TitleRecord, now: number): boolean {

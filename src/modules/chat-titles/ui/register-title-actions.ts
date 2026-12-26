@@ -29,7 +29,7 @@ function useTitleData(): TitleActionData {
   const { data } = experimental_useRpcQuery({
     contract: chatTitlesRpc,
     method: "chat_titles_get",
-    input: null,
+    input: { threadIds: threads.map(({ id }) => id) },
   });
   const titles = useMemo(
     () => new Map(threads.map((thread) => [thread.id, thread.title])),

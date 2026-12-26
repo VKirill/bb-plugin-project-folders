@@ -8,8 +8,6 @@ import type { TitleRecord } from "../models/policy";
 
 export const CHAT_TITLES_MIGRATION = `CREATE TABLE IF NOT EXISTS chat_titles (threadId TEXT PRIMARY KEY, observed TEXT, manual INTEGER NOT NULL, done INTEGER NOT NULL, written TEXT, previous TEXT, attempts INTEGER NOT NULL, nextAttemptAt INTEGER NOT NULL, lastError TEXT, failedAt INTEGER NOT NULL)`;
 
-/** Enough for the menus and the settings page; older entries stay in the table. */
-const LIST_LIMIT = 500;
 const FAILURE_LIMIT = 10;
 
 type Row = Omit<TitleRecord, "manual" | "done"> & {
@@ -63,12 +61,16 @@ export function makeChatTitlesRepository(db: Database.Database) {
         "UPDATE chat_titles SET attempts=0, nextAttemptAt=0, lastError=NULL, failedAt=0 WHERE lastError IS NOT NULL",
       ).run();
     },
-    undo(): Record<string, string> {
+    undo(threadIds: string[]): Record<string, string> {
+      if (!threadIds.length) return {};
       const rows = db
         .prepare(
-          "SELECT threadId, written FROM chat_titles WHERE written IS NOT NULL ORDER BY rowid DESC LIMIT ?",
+          "SELECT threadId, written FROM chat_titles WHERE written IS NOT NULL AND threadId IN (SELECT value FROM json_each(?))",
         )
-        .all(LIST_LIMIT) as { threadId: string; written: string }[];
+        .all(JSON.stringify(threadIds)) as {
+        threadId: string;
+        written: string;
+      }[];
       return Object.fromEntries(rows.map((r) => [r.threadId, r.written]));
     },
     failures() {

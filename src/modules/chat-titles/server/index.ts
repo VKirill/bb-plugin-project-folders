@@ -13,7 +13,7 @@ import {
   recordFailure,
   recordSuccess,
 } from "../models/policy";
-import { makeTitleHelper } from "./helper";
+import { failureMessage, TitleFailure, makeTitleHelper } from "./helper";
 import { makeChatTitlesRepository } from "./repository";
 
 export { chatTitlesRpc } from "../contract";
@@ -22,62 +22,85 @@ export { CHAT_TITLES_MIGRATION } from "./repository";
 type Thread = PluginThreadEventPayloads["thread.created"]["thread"];
 type Result = { title: string | null; changed: boolean };
 
-export function createChatTitlesModule(
-  bb: BbPluginApi,
-  db: Database.Database,
-) {
+export function createChatTitlesModule(bb: BbPluginApi, db: Database.Database) {
   const repo = makeChatTitlesRepository(db);
   const helper = makeTitleHelper(bb);
   const running = new Map<string, Promise<Result>>();
-  /** Chat id -> its age when its title was last seen empty. */
-  const emptyFor = new Map<string, number>();
+  let epoch = 0;
+  const typedDuringRun = new Map<string, string>();
+  // BB may emit the generated title before its RPC resolves. Retain the
+  // preceding distinct value too, so we can distinguish a header edit.
+  const observedDuringWrite = new Map<string, (string | null)[]>();
   const changed = () => bb.rpc.experimental_invalidate([chatTitlesTag]);
 
   function observe(thread: Thread) {
-    // Our own write is on its way; `generate` settles the record itself.
-    if (running.has(thread.id)) return;
-    const record = repo.get(thread.id);
-    if (!record || record.manual) return;
-    if (!thread.title) {
-      emptyFor.set(thread.id, Date.now() - thread.createdAt);
+    if (running.has(thread.id)) {
+      const values = observedDuringWrite.get(thread.id);
+      if (values && values.at(-1) !== thread.title) {
+        values.push(thread.title);
+        if (values.length > 2) values.shift();
+      }
       return;
     }
-    const next = observeTitle(
-      record,
-      thread.title,
-      emptyFor.get(thread.id) ?? 0,
-    );
-    emptyFor.delete(thread.id);
+    const record = repo.get(thread.id);
+    if (!record || record.manual) return;
+    const next = observeTitle(record, thread.title);
     if (next !== record) repo.put(next);
   }
 
-  async function generate(threadId: string): Promise<Result> {
+  async function generate(
+    threadId: string,
+    automatic?: () => boolean,
+  ): Promise<Result> {
     const before = await bb.sdk.threads.get({ threadId });
     const { model } = repo.config();
+    const current = () =>
+      !typedDuringRun.has(threadId) && (!automatic || automatic());
+    const skipped = { title: before.title, changed: false };
+    if (
+      !current() ||
+      (automatic &&
+        (!model ||
+          before.title ||
+          before.deletedAt !== null ||
+          before.archivedAt !== null))
+    )
+      return skipped;
+    const values = [before.title];
+    observedDuringWrite.set(threadId, values);
     let title: string | null;
     if (model) {
-      title = await helper.generate(before, model);
+      title = await helper.generate(before, model, current);
+      if (!title || !current()) return skipped;
       const now = await bb.sdk.threads.get({ threadId });
+      if (!current() || (automatic && now.archivedAt !== null)) return skipped;
       if (now.title !== before.title || now.deletedAt !== null) {
-        // Renamed or deleted while the model was thinking: that wins.
         if (now.deletedAt === null) markTyped(threadId, now.title);
         return { title: now.title, changed: false };
       }
       if (title !== before.title)
         await bb.sdk.threads.update({ threadId, title });
     } else {
-      try {
-        const after = await bb.sdk.threads.experimental_regenerateTitle({
-          threadId,
-        });
-        title = after.title;
-      } catch (error) {
-        throw userError("title_service_failed", {
-          detail: error instanceof Error ? error.message : String(error),
-        });
-      }
+      // This API writes before returning and has no precondition. Manual only.
+      title = (await bb.sdk.threads.experimental_regenerateTitle({ threadId }))
+        .title;
     }
-    if (title)
+    const headerEdit = () =>
+      values
+        .slice()
+        .reverse()
+        .find((value) => value !== title && value !== before.title);
+    const typed = typedDuringRun.get(threadId) ?? headerEdit();
+    if (typed !== undefined) {
+      const now = await bb.sdk.threads.get({ threadId });
+      const latest = typedDuringRun.get(threadId) ?? headerEdit() ?? typed;
+      if (now.deletedAt === null && now.title === title && title !== latest)
+        await bb.sdk.threads.update({ threadId, title: latest });
+      if (now.deletedAt === null)
+        markTyped(threadId, now.title === title ? latest : now.title);
+      return { title: latest, changed: false };
+    }
+    if (title && current())
       repo.put(
         recordSuccess(
           repo.get(threadId) ?? newTitleRecord(threadId),
@@ -89,40 +112,56 @@ export function createChatTitlesModule(
     return { title, changed: title !== before.title };
   }
 
-  /** One request at a time per chat; a second one joins the first. */
-  function generateOnce(threadId: string): Promise<Result> {
+  function generateOnce(
+    threadId: string,
+    automatic?: () => boolean,
+  ): Promise<Result> {
     const current = running.get(threadId);
     if (current) return current;
-    const run = generate(threadId).finally(() => running.delete(threadId));
+    const run = generate(threadId, automatic).finally(() => {
+      running.delete(threadId);
+      typedDuringRun.delete(threadId);
+      observedDuringWrite.delete(threadId);
+    });
     running.set(threadId, run);
     return run;
   }
 
   async function autoName(threadId: string) {
-    if (!repo.get(threadId) || running.has(threadId)) return;
+    const config = repo.config();
+    if (!config.enabled || !config.model || running.has(threadId)) return;
+    const start = epoch;
+    const current = () => {
+      if (
+        epoch !== start ||
+        JSON.stringify(config) !== JSON.stringify(repo.config())
+      )
+        return false;
+      const record = repo.get(threadId);
+      return !!record && mayRename(record, Date.now());
+    };
+    if (!current()) return;
     const thread = await bb.sdk.threads.get({ threadId });
     observe(thread);
-    const record = repo.get(threadId);
     if (
-      !record ||
+      !current() ||
       running.has(threadId) ||
+      thread.title ||
       thread.archivedAt !== null ||
-      thread.deletedAt !== null ||
-      !mayRename(record, Date.now())
+      thread.deletedAt !== null
     )
       return;
     try {
-      await generateOnce(threadId);
+      await generateOnce(threadId, current);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       const latest = repo.get(threadId);
-      if (!latest) return;
-      const failed = recordFailure(latest, message, Date.now());
+      if (!latest || !current()) return;
+      const code =
+        error instanceof TitleFailure ? error.code : "title_provider_failed";
+      const failed = recordFailure(latest, code, Date.now());
       repo.put(failed);
       changed();
-      bb.log.warn(
-        `chat title for ${threadId} failed (attempt ${failed.attempts}): ${message}`,
-      );
+      bb.log.warn(`Chat title failed (attempt ${failed.attempts}): ${code}`);
     }
   }
 
@@ -159,34 +198,49 @@ export function createChatTitlesModule(
   bb.events.on("experimental_thread.events", ({ thread }) => observe(thread));
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
     if (!repo.config().enabled || !lastAssistantText) return;
-    void autoName(thread.id).catch((error: unknown) =>
-      bb.log.warn(`chat title for ${thread.id} skipped: ${String(error)}`),
-    );
+    void autoName(thread.id).catch(() => bb.log.warn("Chat title skipped"));
   });
   bb.events.on("thread.failed", ({ thread, error }) =>
     helper.noteFailure(thread.id, error),
   );
   bb.events.on("thread.deleted", ({ thread }) => {
-    emptyFor.delete(thread.id);
     if (repo.remove(thread.id)) changed();
   });
   bb.onDispose(() => helper.dispose());
 
   const handlers: PluginRpcHandlers<typeof chatTitlesRpc> = {
-    chat_titles_get: () => ({
+    chat_titles_get: (input) => ({
       config: repo.config(),
-      undo: repo.undo(),
-      failures: repo.failures(),
+      undo: repo.undo(input?.threadIds ?? []),
+      failures: repo.failures().map((row) => ({
+        ...row,
+        error: failureMessage(row.error, repo.config().model).message,
+      })),
     }),
     chat_titles_save: (config) => {
       const modelChanged =
         JSON.stringify(repo.config().model) !== JSON.stringify(config.model);
+      if (modelChanged || repo.config().enabled !== config.enabled) epoch++;
       repo.saveConfig(config);
       if (modelChanged) repo.resetFailures();
       changed();
       return config;
     },
-    chat_title_generate: ({ threadId }) => generateOnce(threadId),
+    chat_title_generate: async ({ threadId }) => {
+      const { model } = repo.config();
+      try {
+        return await generateOnce(threadId);
+      } catch (error) {
+        throw failureMessage(
+          error instanceof TitleFailure
+            ? error.code
+            : model
+              ? "title_provider_failed"
+              : "title_service_failed",
+          model,
+        );
+      }
+    },
     chat_title_restore: async ({ threadId }) => {
       const record = repo.get(threadId);
       const thread = await bb.sdk.threads.get({ threadId });
@@ -205,6 +259,7 @@ export function createChatTitlesModule(
       return { title: record.previous };
     },
     chat_title_typed: ({ threadId, title }) => {
+      if (running.has(threadId)) typedDuringRun.set(threadId, title);
       markTyped(threadId, title);
       return { ok: true };
     },

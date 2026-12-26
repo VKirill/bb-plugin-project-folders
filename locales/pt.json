@@ -749,7 +749,7 @@
   "Автоматические названия": "Nomes automáticos",
   "Один раз после первого ответа, только в чатах, созданных после включения. Введённые вами названия не меняются.": "Uma vez, após a primeira resposta, e só em chats criados depois de ativar. Os nomes que você digita não são alterados.",
   "Своя модель для названий": "Modelo próprio para nomes",
-  "Выключено — название пишет сервис BB. Включено — скрытый чат на выбранной модели, он расходует её лимит.": "Desativado: o serviço de títulos do BB escreve o nome. Ativado: um chat oculto no modelo escolhido o escreve e consome o limite dele.",
+  "Сервис BB доступен только из меню чата. Для автоматического названия нового чата без имени сохраните модель. Скрытый чат расходует её лимит.": "O serviço do BB só funciona pelo menu do chat. Salve um modelo para nomear automaticamente novos chats sem título. Um chat oculto usa a cota do modelo.",
   "Последние ошибки": "Erros recentes",
   "До трёх попыток на чат: после ответа агента, с паузой 5 и 30 минут. Смена модели сбрасывает счётчик.": "Até três tentativas por chat, cada uma após uma resposta do agente, com pausas de 5 e 30 minutos. Trocar o modelo zera a contagem.",
   "Попытки остановлены": "Tentativas encerradas",

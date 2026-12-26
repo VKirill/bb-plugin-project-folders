@@ -25,11 +25,13 @@ export function ChatTitlesSettings() {
   const [draft, setDraft] = useState<ChatTitlesConfig | null>(null);
   /** On before a model is picked: nothing to save yet. */
   const [picking, setPicking] = useState(false);
+  const [candidate, setCandidate] = useState<ChatTitlesConfig["model"]>(null);
   const [error, setError] = useState("");
   const saved = data?.config;
   useEffect(() => setDraft(null), [saved]);
 
   const config = draft ?? saved ?? defaultChatTitlesConfig;
+  const selection = candidate ?? config.model;
   const ownModel = config.model !== null || picking;
   const save = async (next: ChatTitlesConfig) => {
     if (!data) return;
@@ -62,18 +64,18 @@ export function ChatTitlesSettings() {
         <SettingRow
           label={t("Своя модель для названий")}
           hint={t(
-            "Выключено — название пишет сервис BB. Включено — скрытый чат на выбранной модели, он расходует её лимит.",
+            "Сервис BB доступен только из меню чата. Для автоматического названия нового чата без имени сохраните модель. Скрытый чат расходует её лимит.",
           )}
           disabled={!config.enabled}
         >
           {ownModel && (
             <ProviderModelPicker
               value={{
-                providerId: config.model?.providerId ?? "",
-                model: config.model?.model ?? "",
-                reasoningLevel: config.model?.reasoningLevel ?? "low",
-                ...(config.model?.serviceTier
-                  ? { serviceTier: config.model.serviceTier }
+                providerId: selection?.providerId ?? "",
+                model: selection?.model ?? "",
+                reasoningLevel: selection?.reasoningLevel ?? "low",
+                ...(selection?.serviceTier
+                  ? { serviceTier: selection.serviceTier }
                   : {}),
               }}
               disabled={!config.enabled}
@@ -92,17 +94,31 @@ export function ChatTitlesSettings() {
                     ? { serviceTier: value.serviceTier }
                     : {}),
                 };
-                if (JSON.stringify(model) === JSON.stringify(config.model))
-                  return;
-                void save({ ...config, model });
+                setCandidate((old) =>
+                  JSON.stringify(model) === JSON.stringify(old) ? old : model,
+                );
               }}
             />
           )}
+          {candidate &&
+            JSON.stringify(candidate) !== JSON.stringify(config.model) && (
+              <button
+                type="button"
+                disabled={!config.enabled}
+                onClick={() => {
+                  setCandidate(null);
+                  void save({ ...config, model: candidate });
+                }}
+              >
+                {t("Сохранить")}
+              </button>
+            )}
           <Switch
             label={t("Своя модель для названий")}
             checked={ownModel}
             onChange={(on) => {
               if (!config.enabled) return;
+              setCandidate(null);
               setPicking(on);
               if (!on && config.model) void save({ ...config, model: null });
             }}

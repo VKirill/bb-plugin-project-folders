@@ -65,3 +65,26 @@ it("turns naming on and shows why it stopped", async () => {
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0]![0]).toEqual({ enabled: true, model: null });
 });
+
+vi.mock("@get-bb/plugin-sdk/app", async (load) => {
+  const React = await import("react");
+  return {
+    ...(await load<typeof import("@get-bb/plugin-sdk/app")>()),
+    experimental_ProviderModelPicker: ({onChange}: {onChange: (value: object) => void}) => {
+      React.useEffect(() => { onChange({providerId:"p", model:"fallback"}); }, []);
+      return null;
+    },
+  };
+});
+
+it("keeps the picker fallback as a draft until confirmed", async () => {
+  const save = vi.fn((value: unknown) => value);
+  const view = renderSlot({component: ChatTitlesSettings}, {}, {rpc:{
+    chat_titles_get: () => ({config:{enabled:true, model:{providerId:"p",model:"missing"}},undo:{},failures:[]}),
+    chat_titles_save: save,
+  }});
+  const button = await view.findByRole("button", { name: "Сохранить" });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(save.mock.calls[0]?.[0]).toEqual({enabled:true,model:{providerId:"p",model:"fallback"}}));
+});

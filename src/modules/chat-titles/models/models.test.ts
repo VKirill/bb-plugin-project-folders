@@ -12,18 +12,9 @@ const fresh = newTitleRecord("t1");
 const MIN = 60_000;
 
 describe("who owns the title", () => {
-  it("takes BB's first title and treats the next change as typed", () => {
-    const named = observeTitle(fresh, "By BB", 2_000);
-    expect(named).toMatchObject({ observed: "By BB", manual: false });
-    expect(observeTitle(named, "By BB", 0)).toBe(named);
-    expect(observeTitle(named, "Mine", 0).manual).toBe(true);
-  });
-  it("treats a first title that comes long after creation as typed", () => {
-    expect(observeTitle(fresh, "Mine", 5 * MIN).manual).toBe(true);
-  });
-  it("ignores an empty title", () => {
-    const named = observeTitle(fresh, "By BB", 0);
-    expect(observeTitle(named, null, 0)).toBe(named);
+  it("preserves even the first nonempty title", () => {
+    expect(observeTitle(fresh, "Mine").manual).toBe(true);
+    expect(observeTitle(fresh, null)).toBe(fresh);
   });
 });
 

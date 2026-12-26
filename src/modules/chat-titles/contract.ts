@@ -7,7 +7,7 @@ const threadInput = z.object({ threadId: z.string().min(1) });
 
 export const chatTitlesRpc = defineRpcContract({
   chat_titles_get: {
-    input: z.null(),
+    input: z.object({ threadIds: z.array(z.string()) }).nullable(),
     output: z.object({
       config: chatTitlesConfigSchema,
       /** Thread id -> the title the plugin wrote and can take back. */

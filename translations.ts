@@ -928,7 +928,7 @@ export const english = {
   "Автоматические названия": "Automatic names",
   "Один раз после первого ответа, только в чатах, созданных после включения. Введённые вами названия не меняются.": "Once, after the first reply, and only in chats created after you turn this on. Names you type are never changed.",
   "Своя модель для названий": "Own model for names",
-  "Выключено — название пишет сервис BB. Включено — скрытый чат на выбранной модели, он расходует её лимит.": "Off: BB’s title service writes the name. On: a hidden chat on the chosen model writes it and uses that model’s limit.",
+  "Сервис BB доступен только из меню чата. Для автоматического названия нового чата без имени сохраните модель. Скрытый чат расходует её лимит.": "BB’s service runs only from the chat menu. Save a model to automatically name new untitled chats. A hidden chat uses its quota.",
   "Последние ошибки": "Recent errors",
   "До трёх попыток на чат: после ответа агента, с паузой 5 и 30 минут. Смена модели сбрасывает счётчик.": "Up to three attempts per chat, each after an agent reply, with pauses of 5 and 30 minutes. Changing the model resets the count.",
   "Попытки остановлены": "Attempts stopped",
