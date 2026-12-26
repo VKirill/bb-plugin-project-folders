@@ -15,10 +15,17 @@ import {
   sharedFilesSignal,
   type sharedFilesRpc,
 } from "../contract";
+import { setBounded } from "../models/bounded-map";
+
+const PENDING_REMOVAL_LIMIT = 200;
 
 interface PaneState {
   keys: string[];
   paths: Map<string, string>;
+  /** Tabs removed while the initial watch or a pull was still pending. */
+  pendingRemoved: Map<string, string | null>;
+  watchDone: boolean;
+  pendingPulls: number;
   pullRequested: boolean;
   /** Identifies this mounted pane, whose reports reach the server in order. */
   paneId: string;
@@ -111,6 +118,9 @@ function Panel({ project, id }: { project: string; id: string }) {
     stateRef.current = {
       keys: JSON.parse(signature) as string[],
       paths: tabPaths,
+      pendingRemoved: new Map(),
+      watchDone: false,
+      pendingPulls: 0,
       pullRequested: false,
       // randomUUID needs https, which BB on a local network may not have.
       paneId: `${Date.now()}-${Math.random()}`,
@@ -131,9 +141,14 @@ function Panel({ project, id }: { project: string; id: string }) {
   useEffect(() => {
     const state = stateRef.current;
     if (!state || !active || !connected) return;
-    enqueue(state, () =>
-      rpc.call("project_file_tabs_watch", { projectId: project, threadId: id }),
-    );
+    enqueue(state, async () => {
+      const result = await rpc.call("project_file_tabs_watch", {
+        projectId: project,
+        threadId: id,
+      });
+      state.watchDone = true;
+      return result;
+    });
   }, [active, connected, project, id, rpc]);
 
   useEffect(() => {
@@ -154,16 +169,17 @@ function Panel({ project, id }: { project: string; id: string }) {
     }
     if (!active || state.pullRequested) return;
     state.pullRequested = true;
-    // A close may already be saved before watch gets its first snapshot.
-    const initial = state.keys;
-    const initialPaths = new Map(state.paths);
+    state.pendingPulls += 1;
+    // A close may already be saved before watch gets its first snapshot,
+    // including tabs opened and closed across intermediate renders.
     enqueue(state, () => {
-      const removed = initial.filter((key) => !state.keys.includes(key));
+      state.pendingPulls = Math.max(0, state.pendingPulls - 1);
+      const removed = Array.from(state.pendingRemoved.keys());
       const pathEntries: [string, string][] = [];
-      for (const key of removed) {
-        const path = initialPaths.get(key);
+      for (const [key, path] of state.pendingRemoved) {
         if (path) pathEntries.push([key, path]);
       }
+      if (state.pendingPulls === 0) state.pendingRemoved.clear();
       return rpc.call("project_file_tabs_pull", {
         projectId: project,
         threadId: id,
@@ -189,6 +205,31 @@ function Panel({ project, id }: { project: string; id: string }) {
     if (!added.length && !removed.length) {
       state.paths = tabPaths;
       return;
+    }
+    if (!state.watchDone || state.pendingPulls > 0) {
+      for (const key of removed) {
+        setBounded(
+          state.pendingRemoved,
+          key,
+          state.paths.get(key) ?? null,
+          PENDING_REMOVAL_LIMIT,
+        );
+      }
+    }
+    if (added.length && state.pendingRemoved.size > 0) {
+      const addedPaths = new Set<string>();
+      for (const key of added) {
+        state.pendingRemoved.delete(key);
+        const path = tabPaths.get(key);
+        if (path) addedPaths.add(path);
+      }
+      if (addedPaths.size > 0) {
+        for (const [key, path] of state.pendingRemoved) {
+          if (path && addedPaths.has(path)) {
+            state.pendingRemoved.delete(key);
+          }
+        }
+      }
     }
     state.keys = keys;
     state.paths = tabPaths;

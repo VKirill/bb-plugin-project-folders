@@ -153,6 +153,107 @@ it("propagates the first file opened together with the panel", async () => {
   });
 });
 
+it("excludes a file opened and closed while the first watch is still pending", async () => {
+  panelState.open = false;
+  panelState.tabs = [];
+  const view = render(<SharedFiles {...props()} />);
+  panelState.open = true;
+  panelState.tabs = [fileTab("first")];
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => {
+    expect(rpcCalls.map((call) => call.method)).toEqual([
+      "project_file_tabs_watch",
+      "project_file_tabs_pull",
+      "project_file_tabs_changed",
+      "project_file_tabs_changed",
+    ]);
+  });
+  expect(rpcCalls[1]).toMatchObject({
+    method: "project_file_tabs_pull",
+    input: {
+      removed: ["first"],
+      removedPaths: { first: "docs/first.md" },
+    },
+  });
+});
+
+it("cancels a pending removal when the file is reopened before the initial pull runs", async () => {
+  panelState.open = false;
+  panelState.tabs = [];
+  const view = render(<SharedFiles {...props()} />);
+  panelState.open = true;
+  panelState.tabs = [fileTab("first")];
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [fileTab("first")];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => {
+    expect(rpcCalls.some((call) => call.method === "project_file_tabs_pull"))
+      .toBe(true);
+  });
+  expect(rpcCalls[1]).toEqual({
+    method: "project_file_tabs_pull",
+    input: { projectId: "project", threadId: "thread" },
+  });
+});
+
+it("cancels a pending removal when the same file is reopened in another viewer before pull runs", async () => {
+  panelState.open = false;
+  panelState.tabs = [];
+  const view = render(<SharedFiles {...props()} />);
+  panelState.open = true;
+  panelState.tabs = [fileTab("first")];
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [
+    {
+      key: "viewer",
+      title: "first.md",
+      status: null,
+      closable: true,
+      detail: {
+        kind: "plugin",
+        pluginId: "viewer",
+        tab: { kind: "action", actionId: "preview" },
+        params: {
+          path: "docs/first.md",
+          source: { kind: "workspace" },
+        },
+      },
+    },
+  ];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => {
+    expect(rpcCalls.some((call) => call.method === "project_file_tabs_pull"))
+      .toBe(true);
+  });
+  expect(rpcCalls[1]).toEqual({
+    method: "project_file_tabs_pull",
+    input: { projectId: "project", threadId: "thread" },
+  });
+});
+
+it("does not leak earlier removals into a later pull after watch has completed", async () => {
+  panelState.tabs = [fileTab("shared")];
+  const view = render(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(2));
+  panelState.open = false;
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(3));
+  panelState.open = true;
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(4));
+  expect(rpcCalls[3]).toEqual({
+    method: "project_file_tabs_pull",
+    input: { projectId: "project", threadId: "thread" },
+  });
+});
+
 it("does not emit pull or close events from an archived chat", async () => {
   threadState.archivedAt = 1;
   panelState.tabs = [fileTab("a")];
