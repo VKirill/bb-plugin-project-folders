@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.3 — 2026-12-26
+
+- Share native file tabs across chats in a project (#51, @Karatt)
+
 ## 0.26.2 — 2026-12-26
 
 - Add a Windows drive selector to folder pickers (#44, @xsharov)
