@@ -12,6 +12,7 @@ import {
   rowDecoration,
   useFolderLook,
 } from "./src/modules/machine-appearance/ui/glyph";
+import { NativeDraftBanner } from "./src/modules/draft-settings";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,
@@ -273,6 +274,7 @@ const GuardedProjectChip = guardSlot(
   "composer:project-chip",
   LazyComposerProjectChip,
 );
+const GuardedNativeDraft = guardSlot("composer:native-draft", NativeDraftBanner);
 const GuardedSectionAction = guardSlot(
   "composer:section-picker",
   LazySectionComposerAction,
@@ -2745,6 +2747,7 @@ export default definePluginApp((app) => {
         chrome: "bare",
         component: GuardedSectionAction,
       },
+      { id: "native-draft", chrome: "bare", component: GuardedNativeDraft },
       { id: "section", chrome: "bare", component: GuardedSectionBanner },
     ],
   });

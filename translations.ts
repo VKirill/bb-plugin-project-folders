@@ -10,6 +10,8 @@ export const english = {
   "Удалить из списка": "Remove from list",
   "Дополнительные SSH-псевдонимы": "Additional SSH aliases",
   "Выбрать файл…": "Choose file…",
+  "Запоминать настройки черновика в «Новом чате» bb": "Remember draft settings in BB’s New chat",
+  "Модель, уровень мышления и скорость на этом устройстве. bb может применить их и к следующим чатам.": "Restore model, reasoning and speed on this device. BB may also use them for future chats.",
   "Готовая иконка": "Built-in icon",
   "Загрузить свою": "Upload your own",
   "Текущая иконка": "Current icon",
