@@ -13,6 +13,7 @@ export function joinMachinePath(base: string, leaf: string): string {
 }
 
 export function pathBasename(folderPath: string, fallback: string): string {
+  if (/^[a-z]:[\\/]*$/i.test(folderPath)) return fallback;
   const separator = isWindowsPath(folderPath) ? /[\\/]/ : "/";
   return folderPath.split(separator).filter(Boolean).at(-1) ?? fallback;
 }

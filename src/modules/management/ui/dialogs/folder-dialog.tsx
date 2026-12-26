@@ -187,9 +187,6 @@ export function FolderDialog({
   }, [browse, modal, rpc, hostId]);
   const base = folderPath ?? "";
   const prefix = folderPrefix(base);
-  /** A picked folder inside the parent is kept relative; any other is absolute. */
-  const pickedPath = (p: string) =>
-    p.startsWith(prefix) && p.length > prefix.length ? p.slice(prefix.length) : p;
   const sectionPath =
     picked && (relative.startsWith("/") || isWindowsPath(relative))
       ? relative
@@ -403,7 +400,7 @@ export function FolderDialog({
               onBack={() => setBrowse(null)}
               chooseDisabled={!listing}
               onChoose={(picked) => {
-                setRelative(pickedPath(picked));
+                setRelative(picked);
                 setPicked(true);
                 if (!name) setName(pathBasename(picked, ""));
                 setBrowse(null);

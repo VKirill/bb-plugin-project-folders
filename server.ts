@@ -32,12 +32,14 @@ import { makeSectionMoves } from "./section-move";
 import {
   isAbsoluteRemote,
   joinRemote,
+  rebaseRemotePath,
   relativeRemote,
   resolveRemote,
   rootOfRemote,
   sepFor,
   withinRemote as within,
 } from "./remote-path";
+import { resolveProjectDestination } from "./src/shared/server/project-destination";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { makeExportQueue } from "./export-queue";
@@ -837,14 +839,6 @@ const safeJson = (text: string): unknown => {
   }
 };
 const withinTree = within;
-function resolveProjectDestination(path: string) {
-  if (!isAbsoluteRemote(path) || /[\x00-\x1f]/.test(path))
-    throw userError("srv_path_not_absolute");
-  const destination = resolveRemote(path);
-  if (path !== path.trim() || destination !== destination.trim())
-    throw userError("srv_project_path_whitespace");
-  return destination;
-}
 
 export function resolveFolderPath(root: string, relative: string) {
   if (
@@ -3636,8 +3630,7 @@ export default async function plugin(bb: BbPluginApi) {
           withinTree(f.path, oldRoot)
         )
           forgetGithub(f.hostId, f.path);
-      const remap = (q: string) =>
-        withinTree(q, oldRoot) ? p + q.slice(oldRoot.length) : q;
+      const remap = (q: string) => rebaseRemotePath(q, oldRoot, p);
       await bb.sdk.projects.sources.update({
         projectId: project.id,
         sourceId: source.id,

@@ -72,11 +72,100 @@ describe("project folder boundaries", () => {
         call("project_create", { ...input, name: "Work" }),
       ).rejects.toThrow("srv_project_path_whitespace");
       await expect(
+        call("project_create", { hostId: "h1", path: " /dest/Work", name: "Work" }),
+      ).rejects.toThrow("srv_project_path_whitespace");
+      await expect(
         call("copy_add", { ...input, projectId: "p1" }),
       ).rejects.toThrow("srv_project_path_whitespace");
       expect(h.writes).toEqual([]);
       expect(h.harness.inspection.sdk.callsTo("projects.create")).toEqual([]);
       expect(h.harness.inspection.sdk.callsTo("projects.sources.add")).toEqual([]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("rebases sections, folder_paths, exports and archives across trailing slashes and Windows drive roots", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      let currentRoot = "C:\\old\\";
+      h.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          id: "p1",
+          name: "Demo",
+          sources: [
+            {
+              id: "s1",
+              type: "local_path",
+              hostId: "h1",
+              path: currentRoot,
+              isDefault: true,
+            },
+          ],
+        },
+      ]);
+      h.harness.inspection.sdk.stub("projects.sources.update", async (args) => {
+        currentRoot = args.path!;
+        return {};
+      });
+      const db = h.bb.storage.database();
+      db.prepare(
+        "INSERT INTO folders (id, projectId, hostId, parentId, name, path, sort) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run("f1", "p1", "h1", null, "Docs", "C:\\old\\docs", 0);
+      db.prepare(
+        "INSERT INTO folder_paths (folderId, hostId, path) VALUES (?, ?, ?)",
+      ).run("f1", "h1", "C:\\old\\docs");
+      db.prepare(
+        "INSERT INTO exports (threadId, path, error, updatedAt) VALUES (?, ?, ?, ?)",
+      ).run("t1", "C:\\old\\docs\\.bb\\chats\\t1", null, 1);
+      db.prepare(
+        "INSERT INTO folder_archives (id, createdAt, data) VALUES (?, ?, ?)",
+      ).run(
+        "a1",
+        1,
+        JSON.stringify({
+          id: "a1",
+          rootPath: "C:\\old\\",
+          archivePath: "C:\\old\\.bb\\archive\\sections\\a1\\folder",
+          folder: { id: "f2", projectId: "p1", hostId: "h1", path: "C:\\old\\oldsec" },
+          members: [{ id: "f2", path: "C:\\old\\oldsec" }],
+        }),
+      );
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "D:\\new\\" });
+      expect(currentRoot).toBe("D:\\new");
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "D:\\new\\docs",
+      });
+      expect(
+        db
+          .prepare("SELECT path FROM folder_paths WHERE folderId=? AND hostId=?")
+          .get("f1", "h1"),
+      ).toEqual({ path: "D:\\new\\docs" });
+      expect(
+        db.prepare("SELECT path FROM exports WHERE threadId=?").get("t1"),
+      ).toEqual({ path: "D:\\new\\docs\\.bb\\chats\\t1" });
+      expect(
+        JSON.parse(
+          (
+            db
+              .prepare("SELECT data FROM folder_archives WHERE id=?")
+              .get("a1") as { data: string }
+          ).data,
+        ),
+      ).toMatchObject({
+        rootPath: "D:\\new",
+        archivePath: "D:\\new\\.bb\\archive\\sections\\a1\\folder",
+        folder: { path: "D:\\new\\oldsec" },
+        members: [{ path: "D:\\new\\oldsec" }],
+      });
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "E:\\" });
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "E:\\docs",
+      });
+      await call("copy_edit", { projectId: "p1", hostId: "h1", path: "F:\\proj" });
+      expect(db.prepare("SELECT path FROM folders WHERE id=?").get("f1")).toEqual({
+        path: "F:\\proj\\docs",
+      });
     } finally {
       await h.harness.lifecycle.dispose();
     }

@@ -1,5 +1,11 @@
 import { listAll } from "./list-all";
-import { dirnameRemote, joinRemote, resolveRemote, withinRemote as within } from "./remote-path";
+import {
+  dirnameRemote,
+  joinRemote,
+  rebaseRemotePath,
+  resolveRemote,
+  withinRemote as within,
+} from "./remote-path";
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { moveHostContract } from "./move-contract";
@@ -40,7 +46,7 @@ export function makeProjectMoves(
         (m) => m.complete && m.hostId === hostId && within(result, m.source),
       );
       if (!m) return result;
-      result = m.destination + result.slice(m.source.length);
+      result = rebaseRemotePath(result, m.source, m.destination);
     }
     throw userError("sec_project_links_loop", { path: p });
   };
@@ -56,9 +62,7 @@ export function makeProjectMoves(
   }) => {
     if (input.source === input.destination) return;
     const remapDest = (q: string) =>
-      within(q, input.source)
-        ? input.destination + q.slice(input.source.length)
-        : q;
+      rebaseRemotePath(q, input.source, input.destination);
     for (const prev of list()) {
       if (prev.id === input.keepId || !prev.complete || prev.hostId !== input.hostId)
         continue;
@@ -258,7 +262,7 @@ export function makeProjectMoves(
         path: m.destination,
       });
       const remap = (p: string) =>
-        within(p, m!.source) ? m!.destination + p.slice(m!.source.length) : p;
+        rebaseRemotePath(p, m!.source, m!.destination);
       // Rebase archive manifests too; canonical BB transcripts retain their historical text.
       const newArchives = archived
         .filter(
