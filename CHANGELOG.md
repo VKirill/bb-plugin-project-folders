@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1 — 2026-12-26
+
+- Remember execution settings for BB’s native new chat draft (#49, @Karatt)
+
 ## 0.26.0
 
 - Add an optional **Open new chats in a dialog** mode under **Tree view** that lets you compose and launch a new chat from the sidebar tree or management panel without leaving the current conversation. Drafts persist per project together with their chosen destination, model, reasoning level, service tier, permission mode, and supported Git branch settings (clearing on launch and staying intact on failed sends), and choosing a specific device copy in the section picker keeps that copy over a pinned machine. Thanks to @Karatt for [#48](https://github.com/VKirill/bb-plugin-project-folders/pull/48).
