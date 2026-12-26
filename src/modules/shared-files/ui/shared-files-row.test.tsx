@@ -200,19 +200,16 @@ it("cancels a pending removal when the file is reopened before the initial pull 
   });
 });
 
-it("cancels a pending removal when the same file is reopened in another viewer before pull runs", async () => {
-  panelState.open = false;
-  panelState.tabs = [];
-  const view = render(<SharedFiles {...props()} />);
+it("preserves a pending removal when another viewer ID opens the same path before pull runs", async () => {
   panelState.open = true;
-  panelState.tabs = [fileTab("first")];
-  view.rerender(<SharedFiles {...props()} />);
+  panelState.tabs = [fileTab("shared")];
+  const view = render(<SharedFiles {...props()} />);
   panelState.tabs = [];
   view.rerender(<SharedFiles {...props()} />);
   panelState.tabs = [
     {
       key: "viewer",
-      title: "first.md",
+      title: "shared.md",
       status: null,
       closable: true,
       detail: {
@@ -220,7 +217,7 @@ it("cancels a pending removal when the same file is reopened in another viewer b
         pluginId: "viewer",
         tab: { kind: "action", actionId: "preview" },
         params: {
-          path: "docs/first.md",
+          path: "docs/shared.md",
           source: { kind: "workspace" },
         },
       },
@@ -231,9 +228,12 @@ it("cancels a pending removal when the same file is reopened in another viewer b
     expect(rpcCalls.some((call) => call.method === "project_file_tabs_pull"))
       .toBe(true);
   });
-  expect(rpcCalls[1]).toEqual({
+  expect(rpcCalls[1]).toMatchObject({
     method: "project_file_tabs_pull",
-    input: { projectId: "project", threadId: "thread" },
+    input: {
+      removed: ["shared"],
+      removedPaths: { shared: "docs/shared.md" },
+    },
   });
 });
 

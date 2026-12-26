@@ -217,18 +217,10 @@ function Panel({ project, id }: { project: string; id: string }) {
       }
     }
     if (added.length && state.pendingRemoved.size > 0) {
-      const addedPaths = new Set<string>();
+      // Only cancel when the exact same tab key reopens; another viewer ID for
+      // the same path may be a different revision (e.g. working tree vs HEAD).
       for (const key of added) {
         state.pendingRemoved.delete(key);
-        const path = tabPaths.get(key);
-        if (path) addedPaths.add(path);
-      }
-      if (addedPaths.size > 0) {
-        for (const [key, path] of state.pendingRemoved) {
-          if (path && addedPaths.has(path)) {
-            state.pendingRemoved.delete(key);
-          }
-        }
       }
     }
     state.keys = keys;

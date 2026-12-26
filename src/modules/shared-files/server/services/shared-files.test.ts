@@ -727,6 +727,33 @@ it("excludes equivalent file views during initial pull when the removed path is 
   expect(ids(tabs.b)).toEqual(["info", "viewer", "other"]);
 });
 
+it("does not restore a closed HEAD revision when a working-copy viewer opens before the first watch", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: {
+      a: [info, head],
+      b: [info, head, file("other")],
+    },
+  });
+  save("a", [info]);
+  save("a", [info, sameFileViewer("viewer", "shared")]);
+  await service.watch(at("a"));
+  await service.pull({
+    ...at("a"),
+    removed: ["shared"],
+    removedPaths: { shared: "docs/shared.md" },
+  });
+  await service.changed(report("a", { removed: ["shared"] }));
+  await service.changed(report("a", { added: ["viewer"], visible: ["b"] }));
+  expect(ids(tabs.a)).toEqual(["info", "viewer", "other"]);
+  expect(tabs.b).toEqual([
+    info,
+    head,
+    file("other"),
+    sameFileViewer("viewer", "shared"),
+  ]);
+});
+
 it("does not reuse a viewer switch as proof of a delayed HEAD close", async () => {
   const { service, tabs, save } = setup({
     rows: [row("a"), row("b")],
