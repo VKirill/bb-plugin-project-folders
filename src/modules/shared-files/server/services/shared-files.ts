@@ -21,6 +21,7 @@ export type {
 } from "../repositories/thread-tabs";
 
 export interface SharedFilesSyncInput {
+  removed?: string[];
   projectId: string;
   threadId: string;
 }
@@ -243,7 +244,7 @@ export function makeSharedFilesService(
           expectedRevision: snapshot.revision,
           tabs: next,
         });
-        history.observe(projectId, row.id, updated);
+        history.observe(projectId, row.id, updated, true);
         mark(
           projectId,
           row.id,
@@ -270,6 +271,7 @@ export function makeSharedFilesService(
 
       // Every file this chat saved since the pull began. One that disappears
       // was closed by its user, whose report still waits behind this pull.
+      const excluded = new Set(input.removed);
       const seen = new Set<string>();
       const look = (tabs: readonly SharedFileTab[]) => {
         for (const key of filesIn(input.projectId, tabs).keys()) seen.add(key);
@@ -286,6 +288,7 @@ export function makeSharedFilesService(
           const snapshot = await repository.getTabs(row.id);
           history.observe(input.projectId, row.id, snapshot);
           for (const tab of snapshot.tabs) {
+            if (excluded.has(tab.id)) continue;
             if (incoming.size >= 200) break;
             const key = keyOf(input.projectId, tab);
             if (!key) continue;
@@ -347,7 +350,7 @@ export function makeSharedFilesService(
 
       for (const id of input.removed) {
         // Without a certain file and revision the close stays in this chat.
-        const key = history.closedFile(current.id, id);
+        const key = history.takeClosedFile(current.id, id);
         if (!key) continue;
         const mark = marks.get(key);
         const live = snapshot.tabs.filter(
@@ -360,7 +363,8 @@ export function makeSharedFilesService(
           mark.version > input.base &&
           live.every((tab) => tab.id === mark.tabId);
         // Otherwise a saved tab means a viewer switch, not a close.
-        if (live.length > 0 && !copiedSince) continue;
+        if (!copiedSince && (live.length || snapshot.tabs.some((tab) => tab.id === id)))
+          continue;
         if (mark?.state === "closed") continue;
         marks.delete(key);
         if (ledger.record(key, "closed", input.base, input.paneId)) {

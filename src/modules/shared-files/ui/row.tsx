@@ -136,8 +136,14 @@ function Panel({ project, id }: { project: string; id: string }) {
     }
     if (!active || state.pullRequested) return;
     state.pullRequested = true;
+    // A close may already be saved before watch gets its first snapshot.
+    const initial = state.keys;
     enqueue(state, () =>
-      rpc.call("project_file_tabs_pull", { projectId: project, threadId: id }),
+      rpc.call("project_file_tabs_pull", {
+        projectId: project,
+        threadId: id,
+        removed: initial.filter((key) => !state.keys.includes(key)),
+      }),
     );
   }, [open, active, project, id, rpc]);
 

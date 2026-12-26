@@ -201,3 +201,13 @@ it("asks for the version again after a reconnect", async () => {
   view.rerender(<SharedFiles {...props()} />);
   await waitFor(() => expect(watches()).toHaveLength(2));
 });
+
+it("excludes a local close while the initial watch is pending", async () => {
+  panelState.tabs = [fileTab("shared")];
+  const view = render(<SharedFiles {...props()} />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls[1]).toMatchObject({
+    method: "project_file_tabs_pull", input: { removed: ["shared"] },
+  }));
+});

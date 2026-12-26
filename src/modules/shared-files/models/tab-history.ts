@@ -33,6 +33,7 @@ export function makeTabHistory() {
       projectId: string,
       threadId: string,
       snapshot: { revision: number; tabs: readonly SharedFileTab[] },
+      pluginWrite = false,
     ): void {
       const known = threads.get(threadId);
       const last = known?.projectId === projectId ? known : undefined;
@@ -49,6 +50,12 @@ export function makeTabHistory() {
           : new Map<string, string>();
       if (last && closed === last.closed) {
         const ids = new Set(snapshot.tabs.map((tab) => tab.id));
+        // Reuse starts a new lifetime. Only our own matching copy can
+        // reappear before the pane reports the original removal.
+        for (const id of ids) {
+          if (!pluginWrite || !open.has(id) || closed.get(id) !== open.get(id))
+            closed.delete(id);
+        }
         for (const [id, key] of last.open) {
           if (ids.has(id)) continue;
           setBounded(closed, id, key, CLOSED_LIMIT);
@@ -62,7 +69,11 @@ export function makeTabHistory() {
       });
     },
     /** The file a closed tab certainly held, or undefined when that is ambiguous. */
-    closedFile: (threadId: string, tabId: string) =>
-      threads.get(threadId)?.closed.get(tabId),
+    takeClosedFile(threadId: string, tabId: string) {
+      const closed = threads.get(threadId)?.closed;
+      const key = closed?.get(tabId);
+      closed?.delete(tabId);
+      return key;
+    },
   };
 }

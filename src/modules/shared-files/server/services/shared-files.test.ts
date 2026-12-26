@@ -689,3 +689,32 @@ it("forgets a chat that was archived, even when another chat notices", async () 
   await service.changed(report("a", { removed: ["shared"] }));
   expect(tabs.b).toEqual([info, file("shared")]);
 });
+
+it("keeps a close saved before the first watch local and pulls other files", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared"), file("other")] },
+  });
+  save("a", [info]);
+  await service.watch(at("a"));
+  await service.pull({ ...at("a"), removed: ["shared"] });
+  await service.changed(report("a", { removed: ["shared"] }));
+  expect(ids(tabs.a)).toEqual(["info", "other"]);
+  expect(ids(tabs.b)).toEqual(["info", "shared", "other"]);
+});
+
+it("does not reuse a viewer switch as proof of a delayed HEAD close", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  await service.watch(at("a"));
+  save("a", [info, sameFileViewer("viewer", "shared")]);
+  await service.changed(report("a", { added: ["viewer"], removed: ["shared"] }));
+  save("a", [info, file("shared")]);
+  await service.changed(report("a", { added: ["shared"], removed: ["viewer"] }));
+  save("a", [info, { ...file("shared"), source: { kind: "head" } }]);
+  await service.changed(report("a", { removed: ["shared"] }));
+  save("a", [info]);
+  expect(tabs.b).toEqual([info, file("shared")]);
+});
