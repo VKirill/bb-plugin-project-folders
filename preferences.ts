@@ -1,3 +1,4 @@
+import { messageTimeSchema } from "./src/contracts/message-time";
 import { z } from "zod";
 import { clientUserError } from "./user-error-parse";
 import { TREE_DEFAULT_INDENT } from "./tree-layout";
@@ -141,12 +142,15 @@ export const prefsSchema = z.object({
      * running an older version can save; its saved 8 is upgraded again.
      */
     treeGeometry: z.number().int().min(1).optional(),
+    nativeDraftSettings: z.boolean().optional(),
     /** Hidden projects and sections show up again, dimmed, with «Show» in their menu. */
     showHidden: z.boolean(),
+    composePopup: z.boolean().optional(),
     /** Group sidebar projects under collapsible device (machine) headers. */
     groupByMachine: z.boolean().default(false),
     /** Show a quick view switcher (Tree / Machines / Chats) below New project. */
     showViewSwitcher: z.boolean().default(false),
+    messageTime: messageTimeSchema.optional(),
     /** Active sidebar view when the switcher is enabled ("tree" | "chats"). */
     sidebarMode: z.enum(["tree", "chats"]).default("tree"),
     /** Manual ordering of machine groups in the sidebar and management list. */

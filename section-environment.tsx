@@ -13,6 +13,7 @@ import {
   type PluginEnvironmentProviderInputsProps,
 } from "@get-bb/plugin-sdk/app";
 import { treeReadRpc } from "./src/modules/tree-data/contract";
+import { usePopupDestinationReporter } from "./src/modules/compose-popup";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,13 +40,16 @@ import {
   managedWorktreeEnvironment,
   selectionFromExecution,
 } from "./execution";
-import { errorText } from "./error-text";
+import { errorText, safeErrorText } from "./error-text";
 import { pfDebug } from "./src/shared/ui/debug-log";
 
 export { SECTION_ENVIRONMENT_ID };
 
 /** A group holds sections and has no folder a chat could run in. */
 const isGroup = (f: Folder) => f.kind === "group";
+
+const folderPathOnHost = (folder: Folder, hostId: string) =>
+  folder.paths?.find((p) => p.hostId === hostId)?.path ?? folder.path;
 
 /**
  * The control BB's New thread composer renders beside "Project section".
@@ -60,7 +64,11 @@ export function SectionEnvironmentInputs({
 }: PluginEnvironmentProviderInputsProps) {
   useLanguage();
   const nav = useBbNavigate();
+  const composer = useComposer();
+  const composerKey = composer.key;
+  const reportPopupDestination = usePopupDestinationReporter();
   const rootRef = useRef<HTMLDivElement>(null);
+  const emittedFolderId = useRef<string | null>(null);
   const listQuery = experimental_useRpcQuery({
     contract: treeReadRpc,
     method: "list",
@@ -73,22 +81,59 @@ export function SectionEnvironmentInputs({
         : null,
     [listQuery.data],
   );
-  const error = listQuery.error ? errorText(listQuery.error) : "";
+  const error = listQuery.error
+    ? reportPopupDestination
+      ? safeErrorText(
+          listQuery.error,
+          t("Что-то пошло не так. Повторите попытку."),
+        )
+      : errorText(listQuery.error)
+    : "";
   const hostId = target.kind === "existing-host" ? target.hostId : null;
+  useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composerKey),
+    () => currentPick(composerKey),
+  );
   const valueFolderId =
     value && typeof value === "object" && !Array.isArray(value)
       ? String((value as { folderId?: unknown }).folderId ?? "")
       : "";
-  const chosen = valueFolderId || (recallPick(projectId, hostId) ?? "");
+  const recalled = recallPick(projectId, hostId, composerKey);
   const options = useMemo(
     () =>
       tree && projectId && hostId
         ? sectionOptions(tree, projectId, hostId).filter(
-            (o) => !isGroup(o.folder),
+            (o) => !isGroup(o.folder) && o.available,
           )
         : [],
     [tree, projectId, hostId],
   );
+  const recalledAvailable =
+    recalled && tree ? options.some((o) => o.folder.id === recalled) : true;
+  const chosen = (recalledAvailable ? recalled : null) ?? valueFolderId;
+  useEffect(() => {
+    if (!tree || !recalled || recalledAvailable) return;
+    rememberPick(null, composerKey);
+  }, [tree, recalled, recalledAvailable, composerKey]);
+  useEffect(() => {
+    if (valueFolderId && emittedFolderId.current === valueFolderId)
+      emittedFolderId.current = null;
+  }, [valueFolderId]);
+  useEffect(() => {
+    if (
+      valueFolderId &&
+      projectId &&
+      hostId &&
+      !recallPick(projectId, hostId, composerKey)
+    )
+      rememberPick({
+        composerKey,
+        projectId,
+        hostId,
+        folderId: valueFolderId,
+      });
+  }, [composerKey, projectId, hostId, valueFolderId]);
   // Keep BB's inputs state synchronized with the tree: block a removed section
   // and mark a recalled pick ready so submission is never stuck on "Configure".
   useEffect(() => {
@@ -100,8 +145,14 @@ export function SectionEnvironmentInputs({
       });
       return;
     }
-    if (chosen && chosen !== valueFolderId) {
+    if (
+      chosen &&
+      chosen !== valueFolderId &&
+      emittedFolderId.current !== chosen
+    ) {
       onChange({ status: "ready", value: { folderId: chosen } });
+      if (projectId && hostId)
+        reportPopupDestination?.({ projectId, hostId, folderId: chosen });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tree, chosen, valueFolderId, options]);
@@ -125,6 +176,9 @@ export function SectionEnvironmentInputs({
       </p>
     );
   const selected = options.find((o) => o.folder.id === chosen) ?? null;
+  const selectedPath = selected
+    ? folderPathOnHost(selected.folder, hostId)
+    : null;
   const selectSection = (folderId: string) => {
     if (rootRef.current?.closest(".pf-native-compose")) {
       nav.toPluginPanel("folders", {
@@ -132,11 +186,16 @@ export function SectionEnvironmentInputs({
       });
       return;
     }
+    emittedFolderId.current = folderId || null;
     onChange(
       folderId
         ? { status: "ready", value: { folderId } }
         : { status: "blocked", reason: t("Выберите раздел проекта.") },
     );
+    if (folderId && projectId && hostId) {
+      rememberPick({ composerKey, projectId, hostId, folderId });
+      reportPopupDestination?.({ projectId, hostId, folderId }, { explicit: true });
+    }
   };
   return (
     <div
@@ -152,8 +211,7 @@ export function SectionEnvironmentInputs({
             className="pf-env-inputs-trigger"
             aria-label={t("Раздел проекта")}
             title={
-              selected?.folder.path ??
-              t("Чат начнёт работу в папке этого раздела.")
+              selectedPath ?? t("Чат начнёт работу в папке этого раздела.")
             }
           >
             <Icon name="Folder" />
@@ -166,14 +224,14 @@ export function SectionEnvironmentInputs({
         <DropdownMenuContent
           align="start"
           collisionPadding={8}
-          mobileTitle={selected?.folder.path ?? t("Раздел проекта")}
+          mobileTitle={selectedPath ?? t("Раздел проекта")}
           className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
         >
           {options.map(({ folder, depth }) => (
             <DropdownMenuItem
               key={folder.id}
               style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
-              title={folder.path}
+              title={folderPathOnHost(folder, hostId)}
               onSelect={() => selectSection(folder.id)}
             >
               <Icon name="Folder" />
@@ -200,7 +258,11 @@ export function ComposerSectionBanner() {
   const composer = useComposer();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
-  const pick = useSyncExternalStore(subscribePick, currentPick, currentPick);
+  const pick = useSyncExternalStore(
+    subscribePick,
+    () => currentPick(composer.key),
+    () => currentPick(composer.key),
+  );
   useEffect(() => {
     setInsideNativeCompose(Boolean(marker.current?.closest(".pf-native-compose")));
   }, []);
@@ -297,6 +359,7 @@ export function SectionComposerAction() {
   const chipTaken = useChipTaken();
   const rpc = useRpc<typeof rpcContract>();
   const composer = useComposer();
+  const reportPopupDestination = usePopupDestinationReporter();
   const projectId =
     composer.scope.kind === "new-thread" ? composer.scope.projectId : null;
   const listQuery = experimental_useRpcQuery({
@@ -312,7 +375,11 @@ export function SectionComposerAction() {
         : null,
     [listQuery.data],
   );
-  const [chosen, setChosen] = useState<Folder | null>(null);
+  const [chosen, setChosen] = useState<{
+    folder: Folder;
+    hostId: string;
+    path: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // A sent message starts a fresh draft: the section goes with it.
@@ -320,7 +387,7 @@ export function SectionComposerAction() {
     () =>
       composer.onSubmitted(() => {
         setChosen(null);
-        rememberPick(null);
+        rememberPick(null, composer.key);
       }),
     [composer],
   );
@@ -329,9 +396,13 @@ export function SectionComposerAction() {
   // the chip applies the section's project — and has to survive it.
   useEffect(() => {
     setChosen(null);
-    const pick = currentPick();
-    if (pick && pick.projectId !== projectId) rememberPick(null);
-  }, [projectId]);
+    const pick = currentPick(composer.key);
+    // A null projectId is the composer still resolving its project, not a
+    // project change: wiping the pick here would forget the choice exactly
+    // when applying it remounts this surface.
+    if (pick && projectId && pick.projectId !== projectId)
+      rememberPick(null, composer.key);
+  }, [composer.key, projectId]);
   const options = useMemo(() => {
     if (!tree || !projectId) return [];
     const hosts = [
@@ -341,11 +412,20 @@ export function SectionComposerAction() {
           .map((r) => r.hostId),
       ),
     ];
-    return hosts.flatMap((hostId) =>
+    const rows = hosts.flatMap((hostId) =>
       sectionOptions(tree, projectId, hostId)
-        .filter((o) => !isGroup(o.folder))
+        .filter((o) => !isGroup(o.folder) && o.available)
         .map((o) => ({ ...o, hostId, many: hosts.length > 1 })),
     );
+    const copies = new Map<string, number>();
+    for (const row of rows)
+      copies.set(row.folder.id, (copies.get(row.folder.id) ?? 0) + 1);
+    return rows.map((row) => ({
+      ...row,
+      explicitCopy:
+        (copies.get(row.folder.id) ?? 0) > 1 ||
+        row.hostId !== row.folder.hostId,
+    }));
   }, [tree, projectId]);
   // Never render nothing: a control that vanishes when the composer has no
   // project yet reads as a missing feature. It says what it is waiting for.
@@ -356,12 +436,17 @@ export function SectionComposerAction() {
       : options.length === 0
         ? t("У проекта нет разделов")
         : "";
-  const choose = async (folder: Folder, selectedHostId: string) => {
+  const choose = async (
+    folder: Folder,
+    selectedHostId: string,
+    explicitCopy: boolean,
+  ) => {
     if (!projectId) return;
     setBusy(true);
     setError("");
     try {
       let hostId = selectedHostId;
+      let path = folderPathOnHost(folder, selectedHostId);
       let worktree = false;
       let execution: ReturnType<typeof selectionFromExecution> = {};
       try {
@@ -369,20 +454,16 @@ export function SectionComposerAction() {
           projectId,
           folderId: folder.id,
           hostId: selectedHostId,
+          ...(explicitCopy ? { preferHost: true } : {}),
         });
         hostId = read.place.hostId;
+        path = read.place.path;
         worktree = read.effective.environment?.value === "worktree";
         execution = selectionFromExecution(read.effective);
       } catch {
         worktree = false;
         execution = {};
       }
-      await rpc.call("section_pick", {
-        projectId,
-        hostId,
-        folderId: folder.id,
-      });
-      rememberPick({ projectId, hostId, folderId: folder.id });
       const environmentProviderId = worktree
         ? "managed-worktree"
         : SECTION_ENVIRONMENT_ID;
@@ -398,9 +479,27 @@ export function SectionComposerAction() {
                 inputs: { folderId: folder.id },
               },
         });
+        // The pick is only a fact once the composer wears it: remembered
+        // earlier, a failed application would steer the next input nowhere.
+        rememberPick({
+          composerKey: composer.key,
+          projectId,
+          hostId,
+          folderId: folder.id,
+        });
+        reportPopupDestination?.(
+          {
+            projectId,
+            hostId,
+            folderId: folder.id,
+          },
+          { explicit: true },
+        );
         pfDebug("section-environment", "selection applied", {
           projectId,
           environmentProviderId,
+          hostId,
+          explicitCopy,
         });
       } catch (e) {
         pfDebug("section-environment", "selection failed", {
@@ -410,9 +509,13 @@ export function SectionComposerAction() {
         });
         throw e;
       }
-      setChosen(folder);
+      setChosen({ folder, hostId, path });
     } catch (e) {
-      setError(errorText(e));
+      setError(
+        reportPopupDestination
+          ? safeErrorText(e, t("Что-то пошло не так. Повторите попытку."))
+          : errorText(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -450,7 +553,7 @@ export function SectionComposerAction() {
         >
           <Icon name="Folder" />
           <span className="min-w-0 truncate">
-            {chosen?.name ?? t("Раздел")}
+            {chosen?.folder.name ?? t("Раздел")}
           </span>
           <Icon name="ChevronDown" />
         </button>
@@ -460,16 +563,19 @@ export function SectionComposerAction() {
         collisionPadding={8}
         className="max-h-80 overflow-auto min-w-56 max-w-[min(90vw,26rem)]"
       >
-        {options.map(({ folder, depth, hostId, many }) => (
+        {options.map(({ folder, depth, hostId, many, explicitCopy }) => (
           <DropdownMenuItem
             key={`${folder.id}:${hostId}`}
             style={depth > 0 ? { paddingLeft: 8 + depth * 16 } : undefined}
-            onSelect={() => void choose(folder, hostId)}
+            title={folderPathOnHost(folder, hostId)}
+            onSelect={() => void choose(folder, hostId, explicitCopy)}
           >
             <Icon name="Folder" />
             {folder.name}
-            {many && <span className="pf-menu-host">· {folder.hostId}</span>}
-            {chosen?.id === folder.id ? " ✓" : ""}
+            {many && <span className="pf-menu-host">· {hostId}</span>}
+            {chosen?.folder.id === folder.id && chosen.hostId === hostId
+              ? " ✓"
+              : ""}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

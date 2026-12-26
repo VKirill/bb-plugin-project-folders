@@ -1,3 +1,4 @@
+import { MessageTimeSettings } from "./src/modules/message-time";
 import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
@@ -308,6 +309,10 @@ export function ChatSettings() {
           />
         </SettingRow>
       </SettingsGroup>
+      <MessageTimeSettings
+        value={prefs.view.messageTime}
+        save={(messageTime) => view({ messageTime })}
+      />
       <SettingsGroup
         title={t("Вид дерева")}
         hint={t("Настройки общие для всех устройств.")}
@@ -332,6 +337,9 @@ export function ChatSettings() {
             }
           />
         </SettingRow>
+        <SettingRow label={t("Запоминать настройки черновика в «Новом чате» bb")} hint={t("Модель, уровень мышления и скорость на этом устройстве. bb может применить их и к следующим чатам.")} htmlFor="pf-nativeDraftSettings">
+          <Switch id="pf-nativeDraftSettings" label={t("Запоминать настройки черновика в «Новом чате» bb")} checked={prefs.view.nativeDraftSettings === true} onChange={value => view({ nativeDraftSettings: value })} />
+        </SettingRow>
         <SettingRow
           label={t("Группировать проекты по машинам")}
           hint={t(
@@ -345,6 +353,9 @@ export function ChatSettings() {
             checked={prefs.view.groupByMachine}
             onChange={(groupByMachine) => view({ groupByMachine })}
           />
+        </SettingRow>
+        <SettingRow label={t("Создавать чат в окне поверх текущего")} hint={t("Создавайте чаты из дерева и панели управления без перехода. Для общего черновика выберите «Новый чат в окне».")} htmlFor="pf-composePopup">
+          <Switch id="pf-composePopup" label={t("Создавать чат в окне поверх текущего")} checked={prefs.view.composePopup === true} onChange={value => view({ composePopup: value })} />
         </SettingRow>
         <SettingRow label={t("Плотность списка")} htmlFor="pf-set-density">
           <select

@@ -749,6 +749,19 @@ describe("defaults from the launch destination", () => {
         place: { hostId: "h2", path: "/srv" },
         effective: expectedRemote,
       });
+      // An explicitly chosen host wins over the pin: the draft composer uses
+      // it for a machine the user picked themselves.
+      expect(
+        await call(h)("execution_launch_read", {
+          projectId: "p1",
+          folderId: null,
+          hostId: "h1",
+          preferHost: true,
+        }),
+      ).toMatchObject({
+        place: { hostId: "h1", path: "/work" },
+        effective: expectedHome,
+      });
       await save({ kind: "global" }, { hostId: "missing" });
       expect(await read(null, "h2")).toMatchObject({
         place: { hostId: "h2", path: "/srv" },
@@ -774,6 +787,24 @@ describe("defaults from the launch destination", () => {
         path: "/srv/Review",
       });
       expect(await read(id)).toMatchObject({
+        place: { hostId: "h2", path: "/srv/Review" },
+        effective: expectedRemote,
+      });
+      // Pinning h1 overrides a bare hostId: "h2", while preferHost: true keeps
+      // the explicitly chosen copy on h2 and its machine defaults.
+      await save({ kind: "project", projectId: "p1" }, { hostId: "h1" });
+      expect(await read(id, "h2")).toMatchObject({
+        place: { hostId: "h1", path: "/work/Review" },
+        effective: expectedHome,
+      });
+      expect(
+        await rpc("execution_launch_read", {
+          projectId: "p1",
+          folderId: id,
+          hostId: "h2",
+          preferHost: true,
+        }),
+      ).toMatchObject({
         place: { hostId: "h2", path: "/srv/Review" },
         effective: expectedRemote,
       });

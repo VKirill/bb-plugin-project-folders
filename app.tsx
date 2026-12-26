@@ -1,10 +1,18 @@
 import { ThreadSectionLabel } from "./thread-section-label";
+import {
+  ComposePopup,
+  PopupModelBanner,
+  popupHostId,
+  type PopupTarget,
+} from "./src/modules/compose-popup";
 import { useChatSettings } from "./chat-settings-hook";
+import { MessageTime } from "./src/modules/message-time";
 import {
   Glyph,
   rowDecoration,
   useFolderLook,
 } from "./src/modules/machine-appearance/ui/glyph";
+import { NativeDraftBanner } from "./src/modules/draft-settings";
 import { usePrefs } from "./prefs-store";
 import {
   folderKey,
@@ -135,15 +143,22 @@ import {
   resolveProjectGroupNotification,
   type ResolvedFolderNotification,
 } from "./src/modules/notifications/models/cascade";
-import { SidebarNewProjectButton } from "./src/modules/project-groups";
-import type { ProjectGroup } from "./src/modules/project-groups/contract";
 import {
+  ancestors,
+  collectNestedRoots,
+  inheritedStyles,
   isProjectGroupHidden,
+  nextProjectGroupHidden,
   partitionProjectsByGroup,
   resolveProjectGroupStyle,
-} from "./src/modules/project-groups/models/grouping";
-import { ProjectGroupHeading } from "./src/modules/project-groups/ui/project-group-heading";
-import type { ProjectGroupFormTarget } from "./src/modules/project-groups/ui/project-group-dialogs";
+  type ProjectGroup,
+} from "./src/modules/project-groups";
+import {
+  ProjectGroupHeading,
+  ProjectGroupTree,
+  SidebarNewProjectButton,
+  type ProjectGroupFormTarget,
+} from "./src/modules/project-groups/ui";
 import {
   FolderMutedBadge,
   FolderNotificationsMenu,
@@ -157,6 +172,7 @@ import {
 import {
   buildProjectGroupNameMap,
   chatMatchesSearch,
+  CollapsedStatus,
   computeShownThreads,
   computeSidebarBulkState,
   computeSubtreeCollapseTargets,
@@ -173,6 +189,8 @@ import {
   SidebarStatusChips,
   SidebarViewSwitcher,
   threadTitleMatches,
+  useCollapsedStatuses,
+  usePinnedFilter,
   useSidebarCollapse,
   viewPatchForMode,
   type SidebarViewMode,
@@ -250,11 +268,13 @@ const LazyComposerSectionBanner = lazyComponent(() =>
 
 // Composer surfaces catch their own crashes: the composer works without them,
 // and the crash goes to the plugin log instead of a "crashed" badge.
+const GuardedPopupModel = guardSlot("composer:popup-model", PopupModelBanner);
 const GuardedDropAnchor = guardSlot("composer:drop-anchor", ComposerDropAnchor);
 const GuardedProjectChip = guardSlot(
   "composer:project-chip",
   LazyComposerProjectChip,
 );
+const GuardedNativeDraft = guardSlot("composer:native-draft", NativeDraftBanner);
 const GuardedSectionAction = guardSlot(
   "composer:section-picker",
   LazySectionComposerAction,
@@ -317,6 +337,7 @@ function FolderHeading({
   root,
   closed,
   unread = false,
+  statusIcons,
   highlighted,
   refused = false,
   look,
@@ -356,6 +377,7 @@ function FolderHeading({
   onToggleHidden?: () => void;
   closed: boolean;
   unread?: boolean;
+  statusIcons?: React.ReactNode;
   highlighted: boolean;
   /** The highlighted row refuses this chat: shown, but not as a promise. */
   refused?: boolean;
@@ -443,6 +465,7 @@ function FolderHeading({
             className="pf-folder-split-rollup"
           />
         )}
+        {closed && statusIcons}
       </button>
       {!group && !compact && <RepoLink folder={folder} />}
       {!compact && (
@@ -698,12 +721,13 @@ function Tree(props: PluginThreadListProps) {
   const listSettings = prefs.chatList;
   // Hidden projects and sections stay out of the tree unless «Show hidden» is on; their chats keep working.
   const {
-    items,
+    items: rawItems,
     savePrefs,
     saveItem,
     saveFolderNotifications,
     saveProjectGroupNotifications,
   } = usePrefs();
+  const items = useMemo(() => inheritedStyles(data.projectGroups, rawItems), [data.projectGroups, rawItems]);
   const activeViewMode = resolveSidebarViewMode(prefs.view);
   const {
     collapseRecords,
@@ -760,7 +784,7 @@ function Tree(props: PluginThreadListProps) {
   const toggleHidden = (f: Folder, root: boolean) => {
     const key = hiddenKey(f, root);
     void saveItem(key, {
-      ...(items[key] ?? {}),
+      ...(rawItems[key] ?? {}),
       hidden: isHidden(f, root) ? undefined : true,
     }).catch((e) => showPluginError(e));
   };
@@ -819,6 +843,7 @@ function Tree(props: PluginThreadListProps) {
     selectionStore.prune(new Set(getVisibleOrder()));
   });
   const [modal, setModal] = useState<Modal | null>(null);
+  const [popup, setPopup] = useState<PopupTarget | null>(null);
   const [newProject, setNewProject] = useState(false);
   const [projectGroupForm, setProjectGroupForm] =
     useState<ProjectGroupFormTarget | null>(null);
@@ -1073,7 +1098,17 @@ function Tree(props: PluginThreadListProps) {
       autoCollapseInactive: listSettings.autoCollapseInactive,
       thresholdMs: listSettings.inactiveHours * 60 * 60 * 1000,
     });
+  const personalProject = projects.find((p) => p.isPersonal);
   const open = (f: Folder, root: boolean, hostScope?: string) => {
+    if (prefs.view.composePopup) {
+      setPopup({
+        projectId: f.projectId,
+        folder: f,
+        root,
+        hostId: popupHostId(f, root, hostScope),
+      });
+      return;
+    }
     if (!root && !data.roots.some((r) => r.projectId === f.projectId)) {
       actions.openNewThread({
         projectId: f.projectId,
@@ -1089,7 +1124,7 @@ function Tree(props: PluginThreadListProps) {
     props.onNavigate();
   };
   const allVisibleRoots = data.roots.filter(
-    (r) => showHidden || !isHidden(r, true),
+    (r) => showHidden || (!isHidden(r, true) && !isProjectGroupHidden(data.projectGroupMembers[r.projectId]??"",items)),
   );
   const revealTree = {
     groupByMachine: prefs.view.groupByMachine,
@@ -1114,7 +1149,9 @@ function Tree(props: PluginThreadListProps) {
   });
   const unreadTotal = viewListed.filter(isUnreadChat).length;
   const busyTotal = viewListed.filter(isWorkingChat).length;
-  // Turns itself off once everything is read/idle, so a new event never re-enables it.
+  const { pinnedTotal, pinnedSelected, togglePinnedFilter, resetPinnedFilter } =
+    usePinnedFilter(viewListed);
+  // Clear empty filters so later changes do not re-enable them.
   useEffect(() => {
     if (unreadFilter && !unreadTotal) setUnreadFilter(false);
     if (busyFilter && !busyTotal) setBusyFilter(false);
@@ -1123,7 +1160,7 @@ function Tree(props: PluginThreadListProps) {
   const workingSelected = busyFilter && busyTotal > 0;
   const needle = searchQuery.trim().toLowerCase();
   const searching = needle.length > 0;
-  const statusFilter = unreadSelected || workingSelected;
+  const statusFilter = unreadSelected || workingSelected || pinnedSelected;
   const filtering = statusFilter || searching;
   const chatsView = activeViewMode === "chats";
   const machinesView = activeViewMode === "machines";
@@ -1168,6 +1205,7 @@ function Tree(props: PluginThreadListProps) {
     viewListed,
     unreadSelected,
     workingSelected,
+    pinnedSelected,
     searching,
     activeThreadId: props.activeThreadId,
     sameTreeGroup,
@@ -1181,6 +1219,15 @@ function Tree(props: PluginThreadListProps) {
           data.projectGroupMembers,
         )
       : null;
+  const { statuses, scopedStatuses } = useCollapsedStatuses({
+    threads: viewListed,
+    data,
+    otherProjects,
+    visibleRoots,
+    chatsView,
+    machinesView,
+    threadFlags,
+  });
   const hasPersonalOther = otherProjects.some((p) => p.isPersonal);
   const unplacedBucketThreads =
     !chatsView && !hasPersonalOther
@@ -1467,8 +1514,8 @@ function Tree(props: PluginThreadListProps) {
   const toggleProjectGroupHidden = (groupId: string) => {
     const key = projectGroupKey(groupId);
     void saveItem(key, {
-      ...(items[key] ?? {}),
-      hidden: isProjectGroupHidden(groupId, items) ? undefined : true,
+      ...(rawItems[key] ?? {}),
+      hidden: nextProjectGroupHidden(data.projectGroups, groupId, rawItems),
     }).catch((e) => showPluginError(e));
   };
   const updateProjectGroupNotifications = (
@@ -1574,6 +1621,7 @@ function Tree(props: PluginThreadListProps) {
       if (!hasShownChat && renderedChildren.length === 0 && !keepMatchedFolder)
         return null;
     }
+    const summary = folderClosed && scope ? scopedStatuses(scope.threads) : statuses;
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
@@ -1659,6 +1707,7 @@ function Tree(props: PluginThreadListProps) {
           hidden={isHidden(f, root)}
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
+          statusIcons={<CollapsedStatus statuses={root ? summary.project(f.projectId) : summary.section(f.id)} />}
           unread={folderUnread && listSettings.boldUnread}
           splitRollupPanes={splitRollupPanes}
           notifications={folderNotifications}
@@ -1836,6 +1885,7 @@ function Tree(props: PluginThreadListProps) {
     setSearchQuery("");
     setUnreadFilter(false);
     setBusyFilter(false);
+    resetPinnedFilter();
   };
   const searchBox = (
     <SidebarSearchInput
@@ -1881,6 +1931,14 @@ function Tree(props: PluginThreadListProps) {
         onNewProject={() => setNewProject(true)}
         onNewProjectGroup={openNewProjectGroup}
       />
+      {prefs.view.composePopup && personalProject && (
+        <button type="button" className="pf-label mb-2" onClick={() => setPopup({ projectId: personalProject.id })}>
+          <Icon name="MessageCirclePlus" /> {t("Новый чат в окне")}
+        </button>
+      )}
+      {popup && (
+        <ComposePopup target={popup} folders={data.folders} close={() => setPopup(null)} />
+      )}
       {prefs.view.showViewSwitcher ? (
         <>
           {searchBox}
@@ -1902,10 +1960,13 @@ function Tree(props: PluginThreadListProps) {
       <SidebarStatusChips
         unreadTotal={unreadTotal}
         busyTotal={busyTotal}
+        pinnedTotal={pinnedTotal}
         unreadSelected={unreadSelected}
         workingSelected={workingSelected}
+        pinnedSelected={pinnedSelected}
         onToggleUnread={() => setUnreadFilter((selected) => !selected)}
         onToggleBusy={() => setBusyFilter((selected) => !selected)}
+        onTogglePinned={togglePinnedFilter}
       />
       <SidebarNotice />
       {error && (
@@ -2063,11 +2124,16 @@ function Tree(props: PluginThreadListProps) {
                         name={projectClosed ? "ChevronRight" : "ChevronDown"}
                       />
                       <span>{syntheticRoot.name}</span>
+                      {projectClosed && <CollapsedStatus statuses={statuses.project(p.id)} />}
                     </button>
                     <button
                       className="pf-icon"
                       aria-label={t("Новый чат без проекта")}
                       onClick={() => {
+                        if (prefs.view.composePopup) {
+                          setPopup({ projectId: p.id });
+                          return;
+                        }
                         actions.openNewThread({
                           projectId: p.id,
                           focusPrompt: true,
@@ -2156,6 +2222,7 @@ function Tree(props: PluginThreadListProps) {
                       name={bucketClosed ? "ChevronRight" : "ChevronDown"}
                     />
                     <span>{label}</span>
+                    {bucketClosed && <CollapsedStatus statuses={statuses.project("")} />}
                   </button>
                 </div>
                 {!bucketClosed && (
@@ -2171,6 +2238,7 @@ function Tree(props: PluginThreadListProps) {
             return (
               <>
                 <MachineSidebar
+                  renderStatus={(list) => <CollapsedStatus statuses={scopedStatuses(list).all} />}
                   roots={allVisibleRoots}
                   machines={data.machines}
                   folders={data.folders}
@@ -2215,66 +2283,82 @@ function Tree(props: PluginThreadListProps) {
             );
           }
 
-          const renderedGroups = (partitionedGroups?.grouped ?? [])
-            .map(({ group, roots: groupRoots }) => {
-              const groupHidden = isProjectGroupHidden(group.id, items);
-              if (groupHidden && !showHidden) return null;
-              const groupKey = `pg:${group.id}`;
-              const groupClosed = !filtering && isProjectClosed(groupKey);
-              const groupMatched =
-                searching && group.name.toLowerCase().includes(needle);
-              const renderedGroupRoots = groupClosed
-                ? []
-                : groupRoots
-                    .map((f) =>
-                      node(f, true, undefined, undefined, groupMatched),
-                    )
-                    .filter(Boolean);
-              if (
-                filtering &&
-                renderedGroupRoots.length === 0 &&
-                !(groupMatched && !statusFilter)
-              ) {
-                return null;
+          const groupNameMatched = (group: ProjectGroup) =>
+            searching &&
+            ancestors(data.projectGroups, group.id).some((g) =>
+              g.name.toLowerCase().includes(needle),
+            );
+          const renderedUngrouped = (partitionedGroups?.ungrouped ?? [])
+            .map((f) => node(f, true))
+            .filter(Boolean);
+          const hasRenderedOutsideGroups =
+            renderedUngrouped.length > 0 ||
+            renderedOther.length > 0 ||
+            !!renderedUnplaced;
+          const renderedGroups = (
+            <ProjectGroupTree
+              entries={partitionedGroups?.grouped ?? []}
+              items={items}
+              showHidden={showHidden}
+              isClosed={(group) =>
+                !filtering && isProjectClosed(`pg:${group.id}`)
               }
-              const groupUnread =
-                listSettings.boldUnread &&
-                groupRoots.some((r) =>
-                  hasFolderUnread({
-                    folderId: r.id,
-                    projectId: r.projectId,
-                    root: true,
-                    folders: data.folders,
-                    bindings: data.bindings,
-                    places: data.places,
-                    threads,
-                  }),
-                );
-              const groupNotifications = pushNotificationsAvailable
-                ? {
-                    resolved: resolveProjectGroupNotification(group.id, items),
-                    busy: busyNotificationKey === projectGroupKey(group.id),
-                    onSelect: (level: FolderNotificationChoice) =>
-                      updateProjectGroupNotifications(group.id, level),
-                  }
-                : undefined;
-              return (
-                <div
-                  className={
-                    "pf-project-group" + (groupHidden ? " pf-hidden" : "")
-                  }
-                  key={groupKey}
-                  data-project-group-id={group.id}
-                >
+              childrenClassName="pf-children"
+              childrenStyle={childrenStyle}
+              empty={
+                filtering && !hasRenderedOutsideGroups ? (
+                  <SidebarEmptyFilter onReset={resetSidebarFilters} />
+                ) : undefined
+              }
+              keepBranch={({ group, childGroups, renderedRoots }) =>
+                !filtering ||
+                childGroups.length > 0 ||
+                renderedRoots.length > 0 ||
+                (groupNameMatched(group) && !statusFilter)
+              }
+              renderProject={(f, { group }) =>
+                node(f, true, undefined, undefined, groupNameMatched(group))
+              }
+              renderHeading={({ branch, group, hidden, closed }) => {
+                const groupKey = `pg:${group.id}`;
+                const groupUnread =
+                  listSettings.boldUnread &&
+                  collectNestedRoots(branch).some((r) =>
+                    hasFolderUnread({
+                      folderId: r.id,
+                      projectId: r.projectId,
+                      root: true,
+                      folders: data.folders,
+                      bindings: data.bindings,
+                      places: data.places,
+                      threads,
+                    }),
+                  );
+                const groupNotifications = pushNotificationsAvailable
+                  ? {
+                      resolved: resolveProjectGroupNotification(
+                        group.id,
+                        rawItems,
+                        data.projectGroups,
+                      ),
+                      busy: busyNotificationKey === projectGroupKey(group.id),
+                      onSelect: (level: FolderNotificationChoice) =>
+                        updateProjectGroupNotifications(group.id, level),
+                    }
+                  : undefined;
+                return (
                   <ProjectGroupHeading
                     name={group.name}
-                    closed={groupClosed}
+                    closed={closed}
+                    statusIcons={<CollapsedStatus statuses={statuses.group(group.id)} />}
                     unread={groupUnread}
-                    hidden={groupHidden}
+                    hidden={hidden}
                     look={resolveProjectGroupStyle(group.id, items)}
                     notifications={groupNotifications}
-                    onToggle={() => !filtering && toggle(groupKey, groupClosed)}
-                    onCreateGroup={openNewProjectGroup}
+                    onToggle={() => !filtering && toggle(groupKey, closed)}
+                    onCreateGroup={() =>
+                      setProjectGroupForm({ mode: "create", parentId: group.id })
+                    }
                     onRename={() =>
                       setProjectGroupForm({ mode: "rename", group })
                     }
@@ -2287,29 +2371,11 @@ function Tree(props: PluginThreadListProps) {
                     onToggleHidden={() => toggleProjectGroupHidden(group.id)}
                     onDelete={() => void deleteProjectGroup(group)}
                   />
-                  {!groupClosed && renderedGroupRoots.length > 0 && (
-                    <div className="pf-children" style={childrenStyle}>
-                      {renderedGroupRoots}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-            .filter(Boolean);
+                );
+              }}
+            />
+          );
 
-          const renderedUngrouped = (partitionedGroups?.ungrouped ?? [])
-            .map((f) => node(f, true))
-            .filter(Boolean);
-
-          if (
-            filtering &&
-            renderedGroups.length === 0 &&
-            renderedUngrouped.length === 0 &&
-            renderedOther.length === 0 &&
-            !renderedUnplaced
-          ) {
-            return <SidebarEmptyFilter onReset={resetSidebarFilters} />;
-          }
           return (
             <>
               {renderedGroups}
@@ -2567,7 +2633,7 @@ function Tree(props: PluginThreadListProps) {
         )}
         {projectGroupForm && (
           <LazyProjectGroupFormDialog
-            target={projectGroupForm}
+            target={projectGroupForm} groups={data.projectGroups}
             onClose={() => setProjectGroupForm(null)}
             onSaved={refresh}
           />
@@ -2595,6 +2661,13 @@ function Tree(props: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  if (typeof app.slots.experimental_messageMetadata === "function") {
+    app.slots.experimental_messageMetadata({
+      id: "message-time",
+      placement: "above",
+      component: MessageTime,
+    });
+  }
   registerThreadFlagIcon(app);
   registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
@@ -2665,6 +2738,7 @@ export default definePluginApp((app) => {
     // action still takes a plugin slot and can leave BB's action overflow
     // menu open on nothing.
     banners: [
+      { id: "popup-model", chrome: "bare", component: GuardedPopupModel },
       // Renders nothing of its own: it puts the tree into BB's project chip,
       // where the choice of place belongs.
       { id: "project-chip", chrome: "bare", component: GuardedProjectChip },
@@ -2673,6 +2747,7 @@ export default definePluginApp((app) => {
         chrome: "bare",
         component: GuardedSectionAction,
       },
+      { id: "native-draft", chrome: "bare", component: GuardedNativeDraft },
       { id: "section", chrome: "bare", component: GuardedSectionBanner },
     ],
   });

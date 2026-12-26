@@ -68,7 +68,6 @@ Mode checks are implemented in composer rendering and environment validation (`c
 |---|---|---|
 | `list` | Populate the composer’s tree | `composer-chip.tsx:173-180` |
 | `spawn` | Create a chat from the plugin’s composer flow | `server.ts:577-580` |
-| `section_pick` | Remember a section chosen in BB’s environment picker | `server.ts:533-540` |
 | Experimental environment `section` | Validate and create a chat environment at a section path | `server.ts:3735-3757` |
 
 ## Gotchas

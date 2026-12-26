@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import plugin from "./server";
+import plugin, { rpcContract } from "./server";
 import { SECTION_ENVIRONMENT_ID } from "./section-tree";
 
 const project = {
@@ -108,6 +108,27 @@ describe("the section as a place BB can run a chat in", () => {
           status: "failed",
         });
       }
+    } finally {
+      await x.h.harness.lifecycle.dispose();
+    }
+  });
+  it("never substitutes another composer's pick when inputs are empty", async () => {
+    const x = await server();
+    try {
+      // There is no server-side memory of a pick: the section travels in the
+      // environment's own inputs, so one composer can never inherit another's.
+      expect("section_pick" in rpcContract).toBe(false);
+      const empty = {
+        project: { id: "p1" },
+        host: { id: "h1" },
+        inputs: {},
+      } as never;
+      expect(await x.provider.validate!(empty)).toMatchObject({
+        action: "refuse",
+      });
+      expect(await x.provider.create(empty)).toMatchObject({
+        status: "failed",
+      });
     } finally {
       await x.h.harness.lifecycle.dispose();
     }

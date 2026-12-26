@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.26.1 — 2026-12-26
+
+- Remember execution settings for BB’s native new chat draft (#49, @Karatt)
+
+## 0.26.0
+
+- Add an optional **Open new chats in a dialog** mode under **Tree view** that lets you compose and launch a new chat from the sidebar tree or management panel without leaving the current conversation. Drafts persist per project together with their chosen destination, model, reasoning level, service tier, permission mode, and supported Git branch settings (clearing on launch and staying intact on failed sends), and choosing a specific device copy in the section picker keeps that copy over a pinned machine. Thanks to @Karatt for [#48](https://github.com/VKirill/bb-plugin-project-folders/pull/48).
+
+## 0.25.0
+
+- Show compact status icons on collapsed sections, projects, project groups, and machines for failed, queued, waiting, working, unread, unsent-draft, and flagged chats, plus queue status indicators on chat rows. Collapsed rows cap the visible strip to keep narrow titles readable (folding extra statuses into a `+N` counter while keeping the full list in tooltips and accessible labels) and scope rollups strictly to visible projects rendered inside each group or machine. Thanks to @Karatt for [#47](https://github.com/VKirill/bb-plugin-project-folders/pull/47).
+
+## 0.24.0
+
+- Organize sidebar project groups into nested subgroups without moving folders on disk. Subgroups inherit visibility and notification rules unless explicitly overridden, prevent circular nesting, promote child groups when a parent is deleted, and persist across version-2 full backups (while keeping version-1 backups readable). Thanks to @Karatt for [#46](https://github.com/VKirill/bb-plugin-project-folders/pull/46).
+
+## 0.23.0
+
+- Show optional local timestamps above user messages, agent replies, or both. The setting is off by default, supports 12- or 24-hour clocks and optional seconds, and hovering a timestamp shows the full date in the device time zone. Thanks to @Karatt for [#50](https://github.com/VKirill/bb-plugin-project-folders/pull/50).
+- Refresh the locked Hono patch release to clear the current low-severity npm audit advisory.
+
+## 0.22.0
+
+- Filter the sidebar by pinned chats, alone or combined with **Unread**, **Working**, and search, without duplicating matching branches. Thanks to @VKirill for [#45](https://github.com/VKirill/bb-plugin-project-folders/pull/45) and to @alexstroganovru for the original contribution in [#42](https://github.com/VKirill/bb-plugin-project-folders/pull/42).
+- Refresh locked dependency patches to resolve the npm audit advisories reported during release hygiene.
+- Keep BB's local `.bb` scratch data out of the Vitest scan so `npm test` runs only repository tests.
+
 ## 0.21.0
 
 - Flag one chat or several for later review. Flagged rows stand out in the sidebar without changing read, pin, or sort state. Flags persist and are included in full backups. Thanks to @tikhomirov for [#41](https://github.com/VKirill/bb-plugin-project-folders/pull/41).

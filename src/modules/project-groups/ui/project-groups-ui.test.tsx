@@ -24,6 +24,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 }));
 
 import { AssignProjectGroupDialog } from "./project-group-dialogs";
+import { ProjectGroupTree } from "./index";
 import { MoveDialog } from "../../../../move-dialog";
 
 afterEach(() => {
@@ -60,6 +61,60 @@ describe("AssignProjectGroupDialog", () => {
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ProjectGroupTree", () => {
+  it("renders nested group branches and their projects recursively", () => {
+    const parent = { id: "parent", name: "Parent", sort: 0 };
+    const child = { id: "child", name: "Child", sort: 1, parentId: "parent" };
+    render(
+      <ProjectGroupTree
+        entries={[
+          { group: parent, roots: [{ projectId: "p1" }] },
+          { group: child, roots: [{ projectId: "p2" }] },
+        ]}
+        items={{}}
+        showHidden={false}
+        isClosed={() => false}
+        childrenClassName="pf-children"
+        renderHeading={({ group, depth }) => (
+          <div>{`${depth}:${group.name}`}</div>
+        )}
+        renderProject={(root) => <div>{root.projectId}</div>}
+      />,
+    );
+
+    expect(screen.getByText("0:Parent")).toBeTruthy();
+    expect(screen.getByText("1:Child")).toBeTruthy();
+    expect(screen.getByText("p1")).toBeTruthy();
+    expect(screen.getByText("p2")).toBeTruthy();
+  });
+
+  it("keeps an explicitly visible subgroup reachable inside a hidden parent", () => {
+    const parent = { id: "parent", name: "Parent", sort: 0 };
+    const child = { id: "child", name: "Child", sort: 1, parentId: "parent" };
+    render(
+      <ProjectGroupTree
+        entries={[
+          { group: parent, roots: [{ projectId: "p1" }] },
+          { group: child, roots: [{ projectId: "p2" }] },
+        ]}
+        items={{
+          "g:parent": { hidden: true },
+          "g:child": { hidden: false },
+        }}
+        showHidden={false}
+        isClosed={() => false}
+        renderHeading={({ group }) => <div>{group.name}</div>}
+        renderProject={(root) => <div>{root.projectId}</div>}
+      />,
+    );
+
+    expect(screen.queryByText("Parent")).toBeNull();
+    expect(screen.getByText("Child")).toBeTruthy();
+    expect(screen.getByText("p2")).toBeTruthy();
+    expect(screen.queryByText("p1")).toBeNull();
   });
 });
 

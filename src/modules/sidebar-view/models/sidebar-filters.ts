@@ -7,7 +7,7 @@ import {
   projectMachineScopes,
   type MachineInfo,
 } from "../../machine-groups";
-import type { ProjectGroup } from "../../project-groups";
+import { ancestors, type ProjectGroup } from "../../project-groups";
 import {
   includeMatchedBranches,
   isUnreadChat,
@@ -22,7 +22,7 @@ export function buildProjectGroupNameMap(
   projectGroups: readonly ProjectGroup[],
   projectGroupMembers: Readonly<Record<string, string>>,
 ): Map<string, string> {
-  const groupNameById = new Map(projectGroups.map((g) => [g.id, g.name]));
+  const groupNameById = new Map(projectGroups.map((g) => [g.id, ancestors(projectGroups,g.id).map(a=>a.name).join(" / ")]));
   const out = new Map<string, string>();
   for (const [projectId, groupId] of Object.entries(projectGroupMembers)) {
     const name = groupNameById.get(groupId);
@@ -106,11 +106,16 @@ export function filterViewScopedThreads(
   });
 }
 
+export function isPinnedChat(thread: Pick<PluginSidebarThread, "isPinned">): boolean {
+  return Boolean(thread.isPinned);
+}
+
 export function computeShownThreads(params: {
   allThreads: readonly PluginSidebarThread[];
   viewListed: readonly PluginSidebarThread[];
   unreadSelected: boolean;
   workingSelected: boolean;
+  pinnedSelected: boolean;
   searching: boolean;
   activeThreadId: string | null;
   sameTreeGroup?: (a: PluginSidebarThread, b: PluginSidebarThread) => boolean;
@@ -120,18 +125,20 @@ export function computeShownThreads(params: {
     viewListed,
     unreadSelected,
     workingSelected,
+    pinnedSelected,
     searching,
     activeThreadId,
     sameTreeGroup,
   } = params;
 
-  if (!unreadSelected && !workingSelected) return [...allThreads];
+  if (!unreadSelected && !workingSelected && !pinnedSelected) return [...allThreads];
 
   const matched = includeMatchedBranches(
     viewListed,
     (thread) =>
       (unreadSelected && isUnreadChat(thread)) ||
-      (workingSelected && isWorkingChat(thread)),
+      (workingSelected && isWorkingChat(thread)) ||
+      (pinnedSelected && isPinnedChat(thread)),
     sameTreeGroup,
   );
   if (

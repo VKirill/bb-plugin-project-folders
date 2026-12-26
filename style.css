@@ -1,3 +1,11 @@
+.pf-compose-popup {
+  width: min(94vw, 800px);
+  max-width: min(94vw, 800px) !important;
+  max-height: 88dvh;
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .pf {
   color: var(--foreground);
   font-size: 13px;
@@ -3560,6 +3568,17 @@ body.pf-place-dragging * {
 .pf-tree .pf-chip-working[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--pk-info, var(--timeline-accent, #3b82f6)) 24%, transparent);
 }
+.pf-tree .pf-chip-pinned[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--ring, var(--primary));
+  color: var(--foreground);
+  font-weight: 600;
+}
+.pf-chip-pin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
 .pf-chip-dot {
   flex: none;
   width: 8px;
@@ -3619,4 +3638,35 @@ body.pf-place-dragging * {
     height: 34px;
     padding: 0 14px;
   }
+}
+
+.pf-label .pf-collapsed-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  max-width: 52px;
+  margin-inline-start: auto;
+  align-items: center;
+  gap: 1px;
+  overflow: hidden;
+}
+.pf-collapsed-status .pf-thread-trailing-status {
+  flex: none;
+  height: 16px;
+  width: 14px;
+}
+.pf-label .pf-collapsed-status svg,
+.pf-label .pf-collapsed-status [data-icon-root] {
+  width: 12px;
+  height: 12px;
+}
+.pf-label .pf-collapsed-status-overflow {
+  flex: none;
+  overflow: visible;
+  text-overflow: clip;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  padding-inline-start: 1px;
 }
