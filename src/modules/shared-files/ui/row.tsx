@@ -18,6 +18,7 @@ import {
 
 interface PaneState {
   keys: string[];
+  paths: Map<string, string>;
   pullRequested: boolean;
   /** Identifies this mounted pane, whose reports reach the server in order. */
   paneId: string;
@@ -44,10 +45,24 @@ function isFileOpenerParams(params: unknown): boolean {
 }
 
 function isSharedPanelTab(tab: {
-  detail: { kind: string; params?: unknown };
+  detail: { kind: string; path?: unknown; params?: unknown };
 }): boolean {
   if (tab.detail.kind === "file") return true;
   return tab.detail.kind === "plugin" && isFileOpenerParams(tab.detail.params);
+}
+
+function sharedTabPath(tab: {
+  detail: { kind: string; path?: unknown; params?: unknown };
+}): string | null {
+  if (tab.detail.kind === "file") {
+    return typeof tab.detail.path === "string" && tab.detail.path.length > 0
+      ? tab.detail.path
+      : null;
+  }
+  if (tab.detail.kind === "plugin" && isFileOpenerParams(tab.detail.params)) {
+    return (tab.detail.params as { path: string }).path;
+  }
+  return null;
 }
 
 function enqueue(
@@ -84,15 +99,18 @@ function Panel({ project, id }: { project: string; id: string }) {
   const active =
     thread.status === "ready" && thread.thread.archivedAt === null;
   const rpc = useRpc<typeof sharedFilesRpc>();
-  const signature = JSON.stringify(
-    tabs
-      .filter(isSharedPanelTab)
-      .map((tab) => tab.key),
-  );
+  const sharedTabs = tabs.filter(isSharedPanelTab);
+  const signature = JSON.stringify(sharedTabs.map((tab) => tab.key));
+  const tabPaths = new Map<string, string>();
+  for (const tab of sharedTabs) {
+    const path = sharedTabPath(tab);
+    if (path) tabPaths.set(tab.key, path);
+  }
   const stateRef = useRef<PaneState | null>(null);
   if (stateRef.current === null) {
     stateRef.current = {
       keys: JSON.parse(signature) as string[],
+      paths: tabPaths,
       pullRequested: false,
       // randomUUID needs https, which BB on a local network may not have.
       paneId: `${Date.now()}-${Math.random()}`,
@@ -138,13 +156,23 @@ function Panel({ project, id }: { project: string; id: string }) {
     state.pullRequested = true;
     // A close may already be saved before watch gets its first snapshot.
     const initial = state.keys;
-    enqueue(state, () =>
-      rpc.call("project_file_tabs_pull", {
+    const initialPaths = new Map(state.paths);
+    enqueue(state, () => {
+      const removed = initial.filter((key) => !state.keys.includes(key));
+      const pathEntries: [string, string][] = [];
+      for (const key of removed) {
+        const path = initialPaths.get(key);
+        if (path) pathEntries.push([key, path]);
+      }
+      return rpc.call("project_file_tabs_pull", {
         projectId: project,
         threadId: id,
-        removed: initial.filter((key) => !state.keys.includes(key)),
-      }),
-    );
+        ...(removed.length ? { removed } : {}),
+        ...(pathEntries.length
+          ? { removedPaths: Object.fromEntries(pathEntries) }
+          : {}),
+      });
+    });
   }, [open, active, project, id, rpc]);
 
   useEffect(() => {
@@ -153,12 +181,17 @@ function Panel({ project, id }: { project: string; id: string }) {
     const keys = JSON.parse(signature) as string[];
     if (!active) {
       state.keys = keys;
+      state.paths = tabPaths;
       return;
     }
     const added = keys.filter((key) => !state.keys.includes(key));
     const removed = state.keys.filter((key) => !keys.includes(key));
-    if (!added.length && !removed.length) return;
+    if (!added.length && !removed.length) {
+      state.paths = tabPaths;
+      return;
+    }
     state.keys = keys;
+    state.paths = tabPaths;
     const base = state.version;
     enqueue(state, () =>
       rpc.call("project_file_tabs_changed", {

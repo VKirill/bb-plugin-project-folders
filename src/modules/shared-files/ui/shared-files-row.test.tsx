@@ -9,7 +9,14 @@ const panelState = vi.hoisted(() => ({
     title: string;
     status: string | null;
     closable: boolean;
-    detail: { kind: "file"; path: string };
+    detail:
+      | { kind: "file"; path: string }
+      | {
+          kind: "plugin";
+          pluginId: string;
+          tab: { kind: "action"; actionId: string };
+          params: { path: string; source: { kind: "workspace" | "host" } };
+        };
   }[],
 }));
 const threadState = vi.hoisted(() => ({ archivedAt: null as number | null }));
@@ -207,7 +214,45 @@ it("excludes a local close while the initial watch is pending", async () => {
   const view = render(<SharedFiles {...props()} />);
   panelState.tabs = [];
   view.rerender(<SharedFiles {...props()} />);
-  await waitFor(() => expect(rpcCalls[1]).toMatchObject({
-    method: "project_file_tabs_pull", input: { removed: ["shared"] },
-  }));
+  await waitFor(() =>
+    expect(rpcCalls[1]).toMatchObject({
+      method: "project_file_tabs_pull",
+      input: {
+        removed: ["shared"],
+        removedPaths: { shared: "docs/shared.md" },
+      },
+    }),
+  );
+});
+
+it("sends the removed file path for a plugin viewer closed before initial watch", async () => {
+  panelState.tabs = [
+    {
+      key: "viewer",
+      title: "shared.md",
+      status: null,
+      closable: true,
+      detail: {
+        kind: "plugin",
+        pluginId: "viewer",
+        tab: { kind: "action", actionId: "preview" },
+        params: {
+          path: "docs/shared.md",
+          source: { kind: "workspace" },
+        },
+      },
+    },
+  ];
+  const view = render(<SharedFiles {...props()} />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} />);
+  await waitFor(() =>
+    expect(rpcCalls[1]).toMatchObject({
+      method: "project_file_tabs_pull",
+      input: {
+        removed: ["viewer"],
+        removedPaths: { viewer: "docs/shared.md" },
+      },
+    }),
+  );
 });

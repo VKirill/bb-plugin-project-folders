@@ -697,10 +697,34 @@ it("keeps a close saved before the first watch local and pulls other files", asy
   });
   save("a", [info]);
   await service.watch(at("a"));
-  await service.pull({ ...at("a"), removed: ["shared"] });
+  await service.pull({
+    ...at("a"),
+    removed: ["shared"],
+    removedPaths: { shared: "docs/shared.md" },
+  });
   await service.changed(report("a", { removed: ["shared"] }));
   expect(ids(tabs.a)).toEqual(["info", "other"]);
   expect(ids(tabs.b)).toEqual(["info", "shared", "other"]);
+});
+
+it("excludes equivalent file views during initial pull when the removed path is known", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: {
+      a: [info, file("shared")],
+      b: [info, sameFileViewer("viewer", "shared"), file("other")],
+    },
+  });
+  save("a", [info]);
+  await service.watch(at("a"));
+  await service.pull({
+    ...at("a"),
+    removed: ["shared"],
+    removedPaths: { shared: "docs/shared.md" },
+  });
+  await service.changed(report("a", { removed: ["shared"] }));
+  expect(ids(tabs.a)).toEqual(["info", "other"]);
+  expect(ids(tabs.b)).toEqual(["info", "viewer", "other"]);
 });
 
 it("does not reuse a viewer switch as proof of a delayed HEAD close", async () => {
@@ -716,5 +740,123 @@ it("does not reuse a viewer switch as proof of a delayed HEAD close", async () =
   save("a", [info, { ...file("shared"), source: { kind: "head" } }]);
   await service.changed(report("a", { removed: ["shared"] }));
   save("a", [info]);
+  expect(tabs.b).toEqual([info, file("shared")]);
+});
+
+it("does not restore a closed file via an equivalent viewer when initial pull cannot identify it", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: {
+      a: [info, file("shared")],
+      b: [info, sameFileViewer("viewer", "shared"), file("other")],
+    },
+  });
+  save("a", [info]);
+  await service.watch(at("a"));
+  const pulled = await service.pull({ ...at("a"), removed: ["shared"] });
+  await service.changed(report("a", { removed: ["shared"] }));
+  expect(pulled.synced).toBe(false);
+  expect(ids(tabs.a)).toEqual(["info"]);
+  expect(ids(tabs.b)).toEqual(["info", "viewer", "other"]);
+});
+
+it("preserves a pending close across an unrelated save after a pull copies the file back", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  await service.pull(at("a"));
+  expect(ids(tabs.a)).toEqual(["info", "shared"]);
+  save("a", [...tabs.a!, file("other")]);
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(ids(tabs.a)).toEqual(["info", "other"]);
+  expect(ids(tabs.b)).toEqual(["info"]);
+});
+
+it("preserves a pending close when refresh sees the copied revision before updateTabs returns", async () => {
+  const { service, tabs, save, update } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  const write = update.getMockImplementation()!;
+  update.mockImplementationOnce(async (args) => {
+    const updated = await write(args);
+    await service.refresh("a");
+    return updated;
+  });
+  await service.pull(at("a"));
+  expect(ids(tabs.a)).toEqual(["info", "shared"]);
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(ids(tabs.a)).toEqual(["info"]);
+  expect(ids(tabs.b)).toEqual(["info"]);
+});
+
+it("preserves a pending close when refresh observes an unrelated save before updateTabs returns", async () => {
+  const { service, tabs, save, update } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  const write = update.getMockImplementation()!;
+  update.mockImplementationOnce(async (args) => {
+    const updated = await write(args);
+    save("a", [...tabs.a!, file("other")]);
+    await service.refresh("a");
+    return updated;
+  });
+  await service.pull(at("a"));
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(ids(tabs.a)).toEqual(["info", "other"]);
+  expect(ids(tabs.b)).toEqual(["info"]);
+});
+
+it("still invalidates a pending close when the restored tab switches revision", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  await service.pull(at("a"));
+  save("a", [info, head]);
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(tabs.a).toEqual([info, head]);
+  expect(tabs.b).toEqual([info, file("shared")]);
+});
+
+it("still invalidates a pending close when the user reuses the closed tab id", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  await service.refresh("a");
+  save("a", [info, file("shared")]);
+  await service.refresh("a");
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(tabs.a).toEqual([info, file("shared")]);
+  expect(tabs.b).toEqual([info, file("shared")]);
+});
+
+it("invalidates a pending close when the restored tab is closed and reopened by the user", async () => {
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info, file("shared")], b: [info, file("shared")] },
+  });
+  const { version: base } = await service.watch(at("a"));
+  save("a", [info]);
+  await service.pull(at("a"));
+  save("a", [info]);
+  await service.refresh("a");
+  save("a", [info, file("shared")]);
+  await service.refresh("a");
+  await service.changed(report("a", { removed: ["shared"], base }));
+  expect(tabs.a).toEqual([info, file("shared")]);
   expect(tabs.b).toEqual([info, file("shared")]);
 });

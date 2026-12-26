@@ -25,7 +25,14 @@ export const sharedFilesRpc = defineRpcContract({
     output: syncOutput,
   },
   project_file_tabs_pull: {
-    input: z.object({ ...projectThread, removed: z.array(tabKey).optional() }),
+    input: z.object({
+      ...projectThread,
+      removed: z.array(tabKey).max(200).optional(),
+      removedPaths: z
+        .record(tabKey, z.string().min(1).max(4_096))
+        .refine((paths) => Object.keys(paths).length <= 200)
+        .optional(),
+    }),
     output: syncOutput,
   },
   project_file_tabs_changed: {

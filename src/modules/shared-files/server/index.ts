@@ -28,12 +28,14 @@ export function createSharedFilesModule(
     channel: string,
     payload: { projectId: string; version: number },
   ) => void,
+  debug?: (message: string) => void,
 ) {
   const service = makeSharedFilesService(
     makeThreadTabsRepository(sdk.threads),
     {
       announce: (projectId, version) =>
         publish(SHARED_FILES_CHANNEL, { projectId, version }),
+      ...(debug ? { debug } : {}),
     },
   );
   let unsubscribe: (() => void) | undefined;

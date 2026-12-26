@@ -22,6 +22,7 @@ export type {
 
 export interface SharedFilesSyncInput {
   removed?: string[];
+  removedPaths?: Record<string, string>;
   projectId: string;
   threadId: string;
 }
@@ -44,6 +45,7 @@ interface SharedFilesServiceOptions {
   now?: () => number;
   /** Tells every pane that a project has a newer version. */
   announce?: (projectId: string, version: number) => void;
+  debug?: (message: string) => void;
 }
 
 const defaultSleep = (ms: number) =>
@@ -272,6 +274,10 @@ export function makeSharedFilesService(
       // Every file this chat saved since the pull began. One that disappears
       // was closed by its user, whose report still waits behind this pull.
       const excluded = new Set(input.removed);
+      const removedPaths = input.removedPaths
+        ? new Map(Object.entries(input.removedPaths))
+        : null;
+      const excludedPaths = new Set<string>();
       const seen = new Set<string>();
       const look = (tabs: readonly SharedFileTab[]) => {
         for (const key of filesIn(input.projectId, tabs).keys()) seen.add(key);
@@ -279,6 +285,27 @@ export function makeSharedFilesService(
       const start = await repository.getTabs(current.id);
       history.observe(input.projectId, current.id, start);
       look(start.tabs);
+
+      const startIds = new Set(start.tabs.map((tab) => tab.id));
+      for (const id of excluded) {
+        if (startIds.has(id)) continue;
+        const closedKey = history.closedFile(current.id, id);
+        if (closedKey) {
+          seen.add(closedKey);
+          continue;
+        }
+        const removedPath = removedPaths?.get(id);
+        if (removedPath) {
+          excludedPaths.add(removedPath);
+          continue;
+        }
+        // Without a known identity or path, an equivalent view under another
+        // tab id could restore the closed file. Defer this pull safely.
+        options.debug?.(
+          `[FIX] shared-files pull deferred: unidentified pending removal for thread ${current.id}`,
+        );
+        return result(input.projectId, false);
+      }
 
       const incoming = new Map<string, SharedFileTab>();
       let failures = await visitRows(
@@ -290,13 +317,21 @@ export function makeSharedFilesService(
           for (const tab of snapshot.tabs) {
             if (excluded.has(tab.id)) continue;
             if (incoming.size >= 200) break;
-            const key = keyOf(input.projectId, tab);
-            if (!key) continue;
+            const identity = fileIdentity(tab, input.projectId);
+            if (!identity) continue;
+            if (excludedPaths.has(identity.path)) continue;
+            const key = identityKey(identity);
+            if (seen.has(key)) continue;
             if (ledgerFor(input.projectId).recentlyClosed(key)) continue;
             if (!incoming.has(key)) incoming.set(key, tab);
           }
         },
       );
+      if (excluded.size > 0) {
+        options.debug?.(
+          `[FIX] shared-files pull filtered ${excluded.size} pending removals for thread ${current.id}`,
+        );
+      }
 
       try {
         await modifyTabs(input.projectId, current, (tabs, environmentId) => {
