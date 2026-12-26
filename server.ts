@@ -190,7 +190,11 @@ const targetSchema = z.object({
 });
 const createSchema = targetSchema.extend({
   name: z.string().trim().min(1).max(120),
-  relativePath: z.string().trim().min(1).max(1000),
+  relativePath: z
+    .string()
+    .min(1)
+    .max(1000)
+    .refine((value) => value.trim().length > 0),
   allowFresh: z.boolean().optional(),
 });
 /** Where execution defaults are pinned: the whole plugin, a project, a section. */

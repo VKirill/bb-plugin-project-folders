@@ -170,6 +170,47 @@ describe("project folder boundaries", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+  it("preserves leading spaces and 999-char relative paths on create without binding a space folder to its parent", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const spaced = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Work",
+        relativePath: " Work",
+      })) as { path: string };
+      expect(spaced.path).toBe("/work/ Work");
+
+      const longRel = "a".repeat(999);
+      const longSection = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "Long",
+        relativePath: longRel,
+      })) as { path: string };
+      expect(longSection.path).toBe("/work/" + longRel);
+
+      await expect(
+        call("create", {
+          projectId: "p1",
+          folderId: null,
+          name: "Blank",
+          relativePath: " ",
+        }),
+      ).rejects.toThrow();
+
+      const spaceDir = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        name: "SpaceDir",
+        relativePath: "/work/ ",
+      })) as { path: string };
+      expect(spaceDir.path).toBe("/work/ ");
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("passes the selected host's drive roots through project_browse", async () => {
     const h = await setup();
     try {
