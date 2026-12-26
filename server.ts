@@ -1898,7 +1898,11 @@ export default async function plugin(bb: BbPluginApi) {
    */
   async function folderBase(node: Folder, hostId?: string): Promise<Folder> {
     const anchor = isGroup(node) ? folderAnchor(node) : node;
-    if (anchor && (!hostId || anchor.hostId === hostId)) return anchor;
+    if (anchor) {
+      if (!hostId || anchor.hostId === hostId) return anchor;
+      const bound = bindFolder(anchor, hostId);
+      if (bound) return bound;
+    }
     return target({
       projectId: node.projectId,
       hostId: hostId ?? node.hostId,

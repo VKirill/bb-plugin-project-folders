@@ -234,10 +234,10 @@ it.each([
   {
     title: "keeps 999-char nested path relative so it stays within the 1000-char limit",
     base: "/work",
-    childName: "a".repeat(999),
-    pickedPath: "/work/" + "a".repeat(999),
-    buttonName: "a".repeat(999),
-    expectedRelative: "a".repeat(999),
+    childName: "deep-leaf",
+    pickedPath: "/work/" + "a/".repeat(495) + "deep-leaf",
+    buttonName: "deep-leaf",
+    expectedRelative: "a/".repeat(495) + "deep-leaf",
   },
 ])(
   "FolderDialog $title",

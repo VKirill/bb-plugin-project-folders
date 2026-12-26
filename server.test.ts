@@ -211,6 +211,63 @@ describe("project folder boundaries", () => {
       await h.harness.lifecycle.dispose();
     }
   });
+  it("resolves a relative child path against the parent section's bound folder on a second device", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      h.harness.inspection.sdk.stub("projects.list", async () => [
+        {
+          ...root,
+          sources: [
+            ...root.sources,
+            {
+              id: "s2",
+              type: "local_path",
+              hostId: "win",
+              path: "C:\\work",
+              isDefault: false,
+            },
+          ],
+        },
+      ]);
+      h.harness.inspection.sdk.stub("hosts.list", async () => [
+        { id: "h1", name: "Mac", status: "connected" },
+        { id: "win", name: "Windows", status: "connected" },
+      ]);
+      const parent = (await call("create", {
+        projectId: "p1",
+        folderId: null,
+        hostId: "h1",
+        name: "Area",
+        relativePath: "Area",
+      })) as { id: string };
+      h.bb.storage
+        .database()
+        .prepare("INSERT INTO folder_paths (folderId, hostId, path) VALUES (?, ?, ?)")
+        .run(parent.id, "win", "C:\\work\\Area");
+      const locations = (await call("locations", {
+        projectId: "p1",
+        folderId: parent.id,
+      })) as { locations: { hostId: string; path: string | null }[] };
+      expect(locations.locations.find((l) => l.hostId === "win")?.path).toBe(
+        "C:\\work\\Area",
+      );
+      const child = (await call("create", {
+        projectId: "p1",
+        folderId: parent.id,
+        hostId: "win",
+        name: "Child",
+        relativePath: "Child",
+      })) as { hostId: string; path: string; parentId: string };
+      expect(child).toMatchObject({
+        hostId: "win",
+        path: "C:\\work\\Area\\Child",
+        parentId: parent.id,
+      });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
   it("passes the selected host's drive roots through project_browse", async () => {
     const h = await setup();
     try {
