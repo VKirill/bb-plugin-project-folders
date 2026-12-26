@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.2 — 2026-12-26
+
+- Add a Windows drive selector to folder pickers (#44, @xsharov)
+
 ## 0.26.1 — 2026-12-26
 
 - Remember execution settings for BB’s native new chat draft (#49, @Karatt)
