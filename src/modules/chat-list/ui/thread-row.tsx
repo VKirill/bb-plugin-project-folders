@@ -46,6 +46,7 @@ export interface ThreadRowProps {
   flagged?: boolean;
   /** True while a pointer drag is active. */
   dragging?: boolean;
+  dropPosition?: "before" | "after";
   onRowPointerDown?: (
     event: React.PointerEvent<HTMLElement>,
     thread: PluginSidebarThread,
@@ -88,6 +89,7 @@ export function ThreadRow({
   flagged = false,
   bulkTargets,
   dragging = false,
+  dropPosition,
   onRowPointerDown,
   shouldSuppressClick,
   onSelectClick,
@@ -306,6 +308,8 @@ export function ThreadRow({
           (flagged ? " pf-flagged" : "")
         }
         data-pf-selected={selected ? "true" : undefined}
+        data-pf-thread-id={thread.id}
+        data-pf-position={dropPosition}
         aria-selected={selected ? true : undefined}
         onPointerDown={(event) => {
           if (editing) return;

@@ -260,6 +260,10 @@ Purpose: Per-project and per-section appearance, tree visibility, sort and chat-
 
 Writers: `prefs_save` bulk replacement and `item_style_save`; readers: app appearance resolver (`server.ts:3512-3538`, `preferences.ts:53-64`, `appearance.tsx:439-447`).
 
+### `sidebar_places`
+
+The sidebar stores one optional override per `threadId`. The pair `kind` and `id` identifies a project, a folder (including a folderless section group), or a project group. An override affects only sidebar rendering. The real thread project, environment and export path stay intact. Removing a destination clears its overrides. Backups without this table restore with an empty set of overrides.
+
 ### `thread_places`
 
 Purpose: Manual tree filing for a chat when its working directory differs from the desired list location.

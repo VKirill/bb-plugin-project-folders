@@ -4,6 +4,10 @@
 
 Each chat has a working directory (its BB environment) and a place in the sidebar tree.
 
+### Sidebar drag and drop
+
+Drag-and-drop uses the `sidebar_place` RPC. Pass `threadIds` and a `target` with `kind` and `id`. A target kind of `project` names a BB project, `folder` names a project section or folderless group, and `group` names a project group at any depth. A null target clears the sidebar override. The `list` RPC returns overrides in `sidebarPlaces`. These placements do not change a chat's real project, environment, exports or native BB section.
+
 ### File a chat in the tree (workspace unchanged)
 
 ```sh

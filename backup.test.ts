@@ -104,6 +104,9 @@ describe("full backup export and import", () => {
         projectId: "p1",
         groupId: projectGroup.id,
       });
+      db.prepare("INSERT INTO sidebar_places VALUES (?, ?, ?)").run(
+        "t1", "group", projectGroup.id,
+      );
       await call("execution_save", {
         scope: { kind: "global" },
         value: { providerId: "codex", model: "gpt-6" },
@@ -291,6 +294,31 @@ describe("full backup export and import", () => {
         mode: "replace",
       })) as { settingsNotRestored?: boolean };
       expect(result.settingsNotRestored).toBe(true);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("loads older backups and rejects malformed or orphaned sidebar placements", async () => {
+    const h = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const snapshot = parseBackup(await call("backup_export", null));
+      const legacy = { ...snapshot.tables };
+      delete (legacy as Partial<typeof legacy>).sidebar_places;
+      expect(parseBackup({ ...snapshot, tables: legacy }).tables.sidebar_places).toEqual([]);
+      const restore = (kind: string) => call("backup_import", {
+        backup: {
+          ...snapshot,
+          tables: { ...snapshot.tables, sidebar_places: [{ threadId: "t1", kind, id: "gone" }] },
+        },
+        mode: "replace",
+      });
+      await expect(restore("bad-kind")).rejects.toThrow(/backup/i);
+      for (const kind of ["folder", "group"]) {
+        await restore(kind);
+        expect(parseBackup(await call("backup_export", null)).tables.sidebar_places).toEqual([]);
+      }
     } finally {
       await h.harness.lifecycle.dispose();
     }

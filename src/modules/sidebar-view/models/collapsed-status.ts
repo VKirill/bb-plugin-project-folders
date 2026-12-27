@@ -131,8 +131,8 @@ export function branchStatuses(
       section = folders.get(section.parentId ?? "");
     }
     if (!add("project:" + project, status)) return;
-    if (groupedProjectIds && !groupedProjectIds.has(project)) return;
     const memberGroupId = data.projectGroupMembers[project];
+    if (groupedProjectIds && !groupedProjectIds.has(project) && project !== `pg:${memberGroupId}`) return;
     let group = memberGroupId ? groups.get(memberGroupId) : undefined;
     while (group && add("group:" + group.id, status)) {
       group = group.parentId ? groups.get(group.parentId) : undefined;

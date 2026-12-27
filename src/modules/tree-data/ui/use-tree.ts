@@ -11,7 +11,7 @@ import { errorText } from "../../../../error-text";
 import type { rpcContract } from "../../../../server";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import type { ProjectGroup } from "../../project-groups/contract";
-import { treeReadRpc, type Folder } from "../contract";
+import { treeReadRpc, type Folder, type SidebarPlace } from "../contract";
 import {
   filterTreeSnapshotForProjects,
   readTreeSnapshot,
@@ -24,6 +24,7 @@ const EMPTY_DATA = {
   roots: [] as Folder[],
   bindings: {} as Record<string, string>,
   places: {} as Record<string, string>,
+  sidebarPlaces: {} as Record<string, SidebarPlace>,
   sectionIds: {} as Record<string, string>,
   errors: [] as string[],
   machines: [] as { id: string; name: string; connected: boolean }[],
@@ -82,6 +83,7 @@ export function useTreeWithThreads(threads: readonly PluginSidebarThread[]) {
       ...raw,
       places: followParentPlaces(threads, places),
       filed: places,
+      sidebarPlaces: raw.sidebarPlaces ?? EMPTY_DATA.sidebarPlaces,
       sectionIds,
       machines,
       projectGroups,

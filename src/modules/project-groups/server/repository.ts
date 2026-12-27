@@ -99,7 +99,10 @@ export function createProjectGroupsRepo(db: Database.Database) {
     return prevGroupId;
   };
 
-  const reorderGroups = (ids: readonly string[]): void => {
+  const reorderGroups = (
+    ids: readonly string[],
+    move?: { groupId: string; parentId: string | null },
+  ): void => {
     const current = listGroups();
     const known = new Set(current.map((g) => g.id));
     const ordered: string[] = [];
@@ -117,6 +120,10 @@ export function createProjectGroupsRepo(db: Database.Database) {
       }
     }
     db.transaction(() => {
+      if (move) {
+        if (!known.has(move.groupId)) throw userError("srv_project_group_not_found");
+        parents.set(move.groupId, move.parentId);
+      }
       ordered.forEach((id, index) => {
         db.prepare("UPDATE project_groups SET sort=? WHERE id=?").run(
           index,

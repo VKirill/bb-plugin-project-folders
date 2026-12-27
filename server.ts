@@ -175,9 +175,11 @@ const defaultProjectTemplate = `# Project rules
 
 import {
   folderSchema,
+  sidebarPlaceSchema,
   treeReadRpc,
   type Folder,
 } from "./src/modules/tree-data/contract";
+import { createSidebarPlaces } from "./src/modules/sidebar-dnd/server/places";
 import {
   createTreeListCache,
   type CachedEnvironment,
@@ -331,6 +333,13 @@ export const rpcContract = defineRpcContract({
     input: z.object({ folderId: z.string().min(1) }),
     output: z.object({ ok: z.literal(true) }),
   },
+  sidebar_place: {
+    input: z.object({
+      threadIds: z.array(z.string().min(1)).min(1).max(1000),
+      target: sidebarPlaceSchema.nullable(),
+    }),
+    output: z.object({ ok: z.literal(true) }),
+  },
   thread_place: {
     input: z.object({
       threadId: z.string().min(1),
@@ -349,6 +358,7 @@ export const rpcContract = defineRpcContract({
       folderId: z.string().min(1),
       /** A group or section id, or null for the project root. */
       parentId: z.string().min(1).nullable(),
+      order: z.array(z.string().min(1)).min(1).optional(),
     }),
     output: z.object({ ok: z.literal(true) }),
   },
@@ -974,7 +984,15 @@ export default async function plugin(bb: BbPluginApi) {
     `CREATE TABLE project_group_members (projectId TEXT PRIMARY KEY, groupId TEXT NOT NULL)`,
     `CREATE TABLE thread_flags (threadId TEXT PRIMARY KEY, flaggedAt INTEGER NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS fork_group_parents(groupId TEXT PRIMARY KEY, parentId TEXT NOT NULL)`,
+    `CREATE TABLE sidebar_places (threadId TEXT PRIMARY KEY, kind TEXT NOT NULL, id TEXT NOT NULL)`,
+    `CREATE TRIGGER sidebar_folder_removed AFTER DELETE ON folders BEGIN
+       DELETE FROM sidebar_places WHERE kind='folder' AND id=OLD.id;
+     END`,
+    `CREATE TRIGGER sidebar_group_removed AFTER DELETE ON project_groups BEGIN
+       DELETE FROM sidebar_places WHERE kind='group' AND id=OLD.id;
+     END`,
   ]);
+  const sidebarPlaces = createSidebarPlaces(bb, db);
   const projectGroupsRepo = createProjectGroupsRepo(db);
   const bbSectionSync = createBbSectionSync({ db, sdk: bb.sdk, log: bb.log });
   const loadCacheKeepaliveConfig = (): CacheKeepaliveConfig => {
@@ -1820,7 +1838,9 @@ export default async function plugin(bb: BbPluginApi) {
     return merged === (existing ?? "") ? null : merged;
   };
   async function roots() {
-    const projects = await bb.sdk.projects.list();
+    return rootsOf(await bb.sdk.projects.list());
+  }
+  function rootsOf(projects: Awaited<ReturnType<typeof bb.sdk.projects.list>>) {
     const order = new Map(
       (
         db.prepare("SELECT projectId, sort FROM project_order").all() as {
@@ -2720,6 +2740,7 @@ export default async function plugin(bb: BbPluginApi) {
     changed,
   });
   const dropProjectRows = (projectId: string) => {
+    db.prepare("DELETE FROM sidebar_places WHERE kind='project' AND id=?").run(projectId);
     db.prepare("DELETE FROM folders WHERE projectId=?").run(projectId);
     bbSectionSync.deleteProjectLinks(projectId);
     db.prepare("DELETE FROM project_order WHERE projectId=?").run(projectId);
@@ -2844,14 +2865,16 @@ export default async function plugin(bb: BbPluginApi) {
     sectionSyncIntervalMs: isVitest ? 0 : 30_000,
     cleanupIntervalMs: isVitest ? 0 : 60_000,
     fetchRemote: async () => {
-      const [environments, projectRoots, machines] = await Promise.all([
+      const prunePlaces = sidebarPlaces.preparePrune();
+      const [environments, projects, machines] = await Promise.all([
         listAll((p) => bb.sdk.environments.list(p)),
-        roots(),
+        bb.sdk.projects.list(),
         bb.sdk.hosts.list(),
       ]);
+      if (prunePlaces(projects)) changed();
       return {
         environments: environments as readonly CachedEnvironment[],
-        projectRoots,
+        projectRoots: rootsOf(projects),
         machines: machines.map((h) => ({
           id: h.id,
           name: h.name,
@@ -3050,6 +3073,7 @@ export default async function plugin(bb: BbPluginApi) {
         roots: listedRoots,
         bindings,
         places,
+        sidebarPlaces: sidebarPlaces.list(),
         sectionIds: bbSectionSync.listSectionIds(),
         machines: machines.map((h) => ({
           id: h.id,
@@ -3091,6 +3115,28 @@ export default async function plugin(bb: BbPluginApi) {
     (message) => bb.log.debug(message),
   );
   bb.onDispose(sharedFiles.dispose);
+  const validateProjectOrder = async (ids: string[], complete = false) => {
+    const known = new Set((await roots()).map((r) => r.projectId));
+    if ((complete && ids.length !== known.size) ||
+        new Set(ids).size !== ids.length || ids.some((id) => !known.has(id)))
+      throw userError("srv_reorder_projects");
+    if (ids.some((id) => moves.busy(id)))
+      throw userError("srv_project_moving");
+  };
+  const writeProjectOrder = (ids: string[]) => {
+    db.prepare("DELETE FROM project_order").run();
+    const insert = db.prepare("INSERT INTO project_order VALUES (?,?)");
+    ids.forEach((id, index) => insert.run(id, index));
+  };
+  const writeSectionOrder = (projectId: string, parentId: string | null, ids: string[]) => {
+    const siblings = new Set(folders().filter(
+      (f) => f.projectId === projectId && f.parentId === parentId,
+    ).map((f) => f.id));
+    if (siblings.size !== ids.length || ids.some((id) => !siblings.delete(id)))
+      throw userError("srv_reorder_sections");
+    const update = db.prepare("UPDATE folders SET sort=? WHERE id=?");
+    ids.forEach((id, index) => update.run(index, id));
+  };
   const handlers: PluginRpcHandlers<typeof rpcContract> = {
     ...sharedFiles.handlers,
     ...makeWorkingFolderHandlers(bb, connectedHost, changed),
@@ -3108,6 +3154,7 @@ export default async function plugin(bb: BbPluginApi) {
     session_policy_inventory: ({ scope }) => sessionPolicies.inventory(scope),
     thread_move: async (input) => {
       const result = await threadMoves.move(input);
+      if (sidebarPlaces.clear(input.threadId)) changed();
       await bbSectionSync.mirrorThreadPlace({
         threadId: input.threadId,
         projectId: input.projectId,
@@ -3224,6 +3271,11 @@ export default async function plugin(bb: BbPluginApi) {
       changed();
       return { ok: true as const };
     },
+    sidebar_place: async ({ threadIds, target }) => {
+      await sidebarPlaces.set(threadIds, target);
+      changed();
+      return { ok: true as const };
+    },
     thread_place: async ({ threadId, projectId, folderId }) => {
       const thread = await bb.sdk.threads.get({ threadId });
       if (thread.projectId !== projectId)
@@ -3242,6 +3294,7 @@ export default async function plugin(bb: BbPluginApi) {
           projectId,
           folderId,
         );
+      sidebarPlaces.clear(threadId);
       await bbSectionSync.mirrorThreadPlace({
         threadId,
         projectId,
@@ -3255,6 +3308,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     thread_place_clear: async ({ threadId }) => {
       db.prepare("DELETE FROM thread_places WHERE threadId=?").run(threadId);
+      sidebarPlaces.clear(threadId);
       const thread = await bb.sdk.threads.get({ threadId }).catch(() => null);
       if (thread) {
         const fallback = await naturalPlace(threadId).catch(() => null);
@@ -3270,7 +3324,7 @@ export default async function plugin(bb: BbPluginApi) {
       changed();
       return { ok: true as const };
     },
-    section_reparent: async ({ folderId, parentId }) => {
+    section_reparent: async ({ folderId, parentId, order }) => {
       const all = folders();
       const f = all.find((x) => x.id === folderId);
       if (!f) throw userError("srv_section_not_found");
@@ -3311,21 +3365,22 @@ export default async function plugin(bb: BbPluginApi) {
         folderAnchor(current)?.id !== folderAnchor(parent ?? null)?.id
       )
         throw userError("srv_tree_only_same_parent", { section: f.name });
-      if ((f.parentId ?? null) === (parentId ?? null))
+      if (f.parentId === parentId) {
+        if (order) {
+          db.transaction(() => writeSectionOrder(f.projectId, parentId, order))();
+          changed();
+        }
         return { ok: true as const };
-      const sort =
-        (
-          db
-            .prepare(
-              "SELECT COALESCE(MAX(sort), -1) AS m FROM folders WHERE projectId=@projectId AND parentId IS @parentId",
-            )
-            .get({ projectId: f.projectId, parentId }) as { m: number }
-        ).m + 1;
-      db.prepare("UPDATE folders SET parentId=?, sort=? WHERE id=?").run(
-        parentId,
-        sort,
-        f.id,
-      );
+      }
+      db.transaction(() => {
+        const sort = db.prepare(
+          "SELECT COALESCE(MAX(sort), -1) + 1 AS next FROM folders WHERE projectId=? AND parentId IS ?",
+        ).get(f.projectId, parentId) as { next: number };
+        db.prepare("UPDATE folders SET parentId=?, sort=? WHERE id=?").run(
+          parentId, sort.next, f.id,
+        );
+        if (order) writeSectionOrder(f.projectId, parentId, order);
+      })();
       await bbSectionSync.mirrorFolderRenamed(f.id);
       if (readStoredItemStyles()[folderKey(f.id)]?.notifications === undefined) {
         await folderNotifications
@@ -4253,45 +4308,14 @@ export default async function plugin(bb: BbPluginApi) {
     },
     reorder: async (input) => {
       if (input.kind === "projects") {
-        const known = new Set((await roots()).map((r) => r.projectId));
-        const ids = new Set(input.ids);
-        if (
-          ids.size !== input.ids.length ||
-          [...ids].some((id) => !known.has(id))
-        )
-          throw userError("srv_reorder_projects");
-        if (input.ids.some((id) => moves.busy(id)))
-          throw userError("srv_project_moving");
-        db.transaction(() => {
-          db.prepare("DELETE FROM project_order").run();
-          input.ids.forEach((projectId, index) =>
-            db
-              .prepare("INSERT INTO project_order VALUES (?,?)")
-              .run(projectId, index),
-          );
-        })();
+        await validateProjectOrder(input.ids);
+        db.transaction(() => writeProjectOrder(input.ids))();
         remoteChanged();
         return { ok: true as const };
       }
       if (moves.busy(input.projectId))
         throw userError("srv_project_moving");
-      const siblings = folders().filter(
-        (f) =>
-          f.projectId === input.projectId &&
-          (f.parentId ?? null) === (input.parentId ?? null),
-      );
-      const ids = new Set(input.ids);
-      if (
-        ids.size !== input.ids.length ||
-        input.ids.length !== siblings.length ||
-        input.ids.some((id) => !siblings.some((f) => f.id === id))
-      )
-        throw userError("srv_reorder_sections");
-      db.transaction(() => {
-        input.ids.forEach((id, index) =>
-          db.prepare("UPDATE folders SET sort=? WHERE id=?").run(index, id),
-        );
-      })();
+      db.transaction(() => writeSectionOrder(input.projectId, input.parentId, input.ids))();
       changed();
       return { ok: true as const };
     },
@@ -4651,9 +4675,18 @@ export default async function plugin(bb: BbPluginApi) {
       }
       return { ok: true as const };
     },
-    project_group_assign: async ({ projectId, groupId }) => {
-      const prevGroupId = projectGroupsRepo.assignProject(projectId, groupId);
-      changed();
+    project_group_assign: async ({ projectId, groupId, order }) => {
+      if (order) {
+        if (!order.includes(projectId)) throw userError("srv_reorder_projects");
+        await validateProjectOrder(order, true);
+      }
+      const prevGroupId = db.transaction(() => {
+        const previous = projectGroupsRepo.assignProject(projectId, groupId);
+        if (order) writeProjectOrder(order);
+        return previous;
+      })();
+      if (order) remoteChanged();
+      else changed();
       if (prevGroupId !== groupId) {
         const stored = notificationStyles();
         const prevRule = prevGroupId
@@ -4673,9 +4706,14 @@ export default async function plugin(bb: BbPluginApi) {
       }
       return { ok: true as const };
     },
-    project_group_reorder: ({ ids }) => {
-      projectGroupsRepo.reorderGroups(ids);
+    project_group_reorder: async ({ ids, move }) => {
+      const key = move && projectGroupKey(move.groupId);
+      const before = key ? notificationStyles()[key]?.notifications : undefined;
+      projectGroupsRepo.reorderGroups(ids, move);
       changed();
+      if (move && key && before !== notificationStyles()[key]?.notifications) {
+        await folderNotifications.syncProjectGroup(move.groupId).catch(() => {});
+      }
       return { ok: true as const };
     },
     project_group_notifications_set: async ({ groupId, level }) => {
@@ -4728,7 +4766,7 @@ export default async function plugin(bb: BbPluginApi) {
       currentGitignoreConfig = giRow
         ? parseGitignoreConfig(safeJson(giRow.data))
         : defaultGitignoreConfig;
-      changed();
+      remoteChanged();
       prefsChanged();
       flagsChanged();
       void folderNotifications
@@ -5078,6 +5116,7 @@ export default async function plugin(bb: BbPluginApi) {
     }
   });
   bb.events.on("thread.deleted", ({ thread }) => {
+    if (sidebarPlaces.clear(thread.id)) changed();
     rememberThreadSnapshot(thread);
     historyExport.clearCompletedFinalize(thread.id);
     folderNotifications.cleanupThread(thread.id);
@@ -5315,13 +5354,7 @@ export default async function plugin(bb: BbPluginApi) {
               folderId: args[3] === "-" ? null : args[3],
               hostId: args[4],
             });
-          value = await threadMoves.move(input);
-          await bbSectionSync.mirrorThreadPlace({
-            threadId: input.threadId,
-            projectId: input.projectId,
-            folderId: input.folderId,
-          });
-          await sync(input.threadId);
+          value = await handlers.thread_move(input);
         } else if (args[0] === "move-section") {
           const leaveSymlink = !argv.includes("--no-symlink");
           value = await handlers.section_move(

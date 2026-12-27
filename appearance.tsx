@@ -136,7 +136,7 @@ export function AppearanceSettings() {
         t("Раздел 3 уровня"),
       ];
   const custom = Object.keys(items).filter((k) => {
-    const { sort, limit, cascade, ...look } = items[k]!;
+    const { sort, limit, cascade, chatOrder, manualSections, ...look } = items[k]!;
     return !isEmptyItem(look);
   }).length;
   const levelShort: Record<AppearanceLevelKey, string> = {
@@ -311,7 +311,12 @@ export function AppearanceSettings() {
                   return;
                 const next: typeof items = {};
                 for (const [k, v] of Object.entries(items)) {
-                  const kept = { sort: v.sort, limit: v.limit };
+                  const kept = {
+                    sort: v.sort,
+                    limit: v.limit,
+                    chatOrder: v.chatOrder,
+                    manualSections: v.manualSections,
+                  };
                   if (!isEmptyItem(kept)) next[k] = kept;
                 }
                 savePrefs(prefs, next).catch((e) => setError(errorText(e)));

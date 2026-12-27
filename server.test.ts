@@ -1146,6 +1146,28 @@ describe("groups", () => {
     }
   });
 
+  it("applies group membership and new section order together or rolls both back", async () => {
+    const h = await setup();
+    const call = h.harness.behavior.callRpc;
+    try {
+      const create = (name: string, folderId: string | null = null) =>
+        call("group_create", { projectId: "p1", folderId, name }) as Promise<F>;
+      const parent = await create("Parent");
+      const child = await create("Child", parent.id);
+      const moving = await create("Moving");
+      const move = (order: string[]) =>
+        call("section_reparent", { folderId: moving.id, parentId: parent.id, order });
+      await expect(move([moving.id, moving.id])).rejects.toThrow(/must be set/);
+      const read = async () => ((await call("list", null)) as { folders: F[] }).folders;
+      expect((await read()).find((f) => f.id === moving.id)?.parentId).toBeNull();
+      await move([moving.id, child.id]);
+      expect((await read()).filter((f) => f.parentId === parent.id).map((f) => f.id))
+        .toEqual([moving.id, child.id]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("moves an existing section into a group and back without touching its folder", async () => {
     const h = await setup();
     const call = h.harness.behavior.callRpc;
@@ -2976,6 +2998,149 @@ describe("sections on another device inside a group", () => {
       expect(list.folders.find((f) => f.id === site.id)?.path).toBe(
         "/home/u/sites/client_com",
       );
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+});
+
+describe("sidebar-only chat placement", () => {
+  const personal = { id: "personal", name: "Personal", sources: [] };
+  const project = { kind: "project", id: personal.id };
+  async function sidebarHost() {
+    const h = await setup();
+    const sdk = h.harness.inspection.sdk;
+    sdk.stub("projects.list", async () => [root, personal]);
+    sdk.stub("threads.get", async ({ threadId }) => {
+      if (threadId === "missing") throw new Error("Missing thread");
+      return makeThreadResponse({
+        id: threadId,
+        projectId: threadId === "unbound" ? null : "p1",
+        environmentId: threadId === "unbound" ? null : "e1",
+        status: threadId === "busy" ? "active" : "idle",
+      });
+    });
+    const call = (method: string, input: unknown) =>
+      h.harness.behavior.callRpc(method, input);
+    const place = (threadIds: string[], target: unknown) =>
+      call("sidebar_place", { threadIds, target });
+    const places = async () =>
+      ((await call("list", null)) as { sidebarPlaces: unknown }).sidebarPlaces;
+    return { h, sdk, call, place, places };
+  }
+
+  it("files active and unbound chats into another project and category without changing BB or disk", async () => {
+    const { h, sdk, call, place, places } = await sidebarHost();
+    try {
+      const { id } = (await call("project_group_create", { name: "Work" })) as { id: string };
+      const group = { kind: "group", id };
+      const before = h.harness.experimental_rpcInvalidations.length;
+      await place(["busy", "unbound", "busy"], project);
+      expect(sdk.callsTo("threads.get")).toHaveLength(2);
+      expect(h.harness.experimental_rpcInvalidations.slice(before)).toContainEqual(["tree"]);
+      expect(await places()).toEqual({ busy: project, unbound: project });
+      await place(["busy"], group);
+      await place(["unbound"], null);
+      expect(await call("list", null)).toMatchObject({
+        places: {},
+        sidebarPlaces: { busy: group },
+      });
+      expect(h.writes).toEqual([]);
+      for (const method of ["threads.update", "threads.send", "files.move", "threads.timeline", "plugins.callRpc"]) {
+        expect(sdk.callsTo(method)).toHaveLength(0);
+      }
+      Object.assign(h, await h.harness.lifecycle.reload(plugin));
+      expect(await places()).toEqual({ busy: group });
+      await call("project_group_delete", { groupId: id });
+      expect(await places()).toEqual({});
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("rejects a stale destination or a missing chat without changing any row", async () => {
+    const { h, place, places } = await sidebarHost();
+    try {
+      await place(["t1"], project);
+      await expect(place(["t1", "missing"], null)).rejects.toThrow("Missing thread");
+      for (const kind of ["project", "folder", "group"]) {
+        await expect(place(["t1", "t2"], { kind, id: "missing" })).rejects.toThrow();
+      }
+      expect(await places()).toEqual({ t1: project });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("cleans up deleted targets and deleted chats, including when an id later returns", async () => {
+    const { h, sdk, call, place, places } = await sidebarHost();
+    try {
+      const group = await call("group_create", { projectId: "p1", folderId: null, name: "Clients" }) as { id: string };
+      await place(["t1"], { kind: "folder", id: group.id });
+      await place(["t2", "t3"], project);
+      await h.harness.behavior.emitThreadEvent("thread.deleted", {
+        thread: makeThreadResponse({ id: "t2", projectId: "p1" }),
+      });
+      expect(await places()).toEqual({ t1: { kind: "folder", id: group.id }, t3: project });
+      await call("group_delete", { folderId: group.id });
+      expect(await places()).toEqual({ t3: project });
+      sdk.stub("projects.list", async () => [root]);
+      expect(await places()).toEqual({});
+      sdk.stub("projects.list", async () => [root, personal]);
+      expect(await places()).toEqual({});
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("does not prune a new drop using an older in-flight project list", async () => {
+    const { h, sdk, place, places } = await sidebarHost();
+    try {
+      let release!: () => void;
+      const oldProjects = new Promise<(typeof root)[]>((resolve) => {
+        release = () => resolve([root]);
+      });
+      let fetched = false;
+      sdk.stub("projects.list", async () => {
+        if (fetched) return [root, personal];
+        fetched = true;
+        return oldProjects;
+      });
+      const pending = places();
+      await vi.waitFor(() => expect(fetched).toBe(true));
+      await place(["t1"], project);
+      release();
+      await pending;
+      expect(await places()).toEqual({ t1: project });
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("keeps an existing filing intact through visual moves and honors explicit place, unplace and move commands", async () => {
+    const { h, sdk, call, place, places } = await sidebarHost();
+    try {
+      sdk.stub("environments.get", async () => ({
+        id: "e1", projectId: "p1", hostId: "h1", path: "/work",
+      }));
+      sdk.stub("threads.timeline", async () => ({
+        rows: [], timelinePage: { hasOlderRows: false, olderCursor: null },
+      }));
+      const folder = await call("create", {
+        projectId: "p1", folderId: null, name: "Docs", relativePath: "docs",
+      }) as { id: string };
+      const input = { threadId: "t1", projectId: "p1", folderId: folder.id };
+      await call("thread_place", input);
+      await place(["t1", "t2"], project);
+      expect(await call("list", null)).toMatchObject({ places: { t1: folder.id } });
+      await call("thread_place_clear", { threadId: "t1" });
+      expect(await places()).toEqual({ t2: project });
+      await call("thread_place", { ...input, threadId: "t2" });
+      expect(await places()).toEqual({});
+      await place(["t1"], { kind: "folder", id: folder.id });
+      const result = await h.harness.behavior.runCli(["move-chat", "t1", "p1", "-", "h1"]);
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(await places()).toEqual({});
     } finally {
       await h.harness.lifecycle.dispose();
     }

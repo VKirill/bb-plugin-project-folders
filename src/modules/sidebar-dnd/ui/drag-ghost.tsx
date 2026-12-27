@@ -1,6 +1,5 @@
 import { experimental_threadDisplayTitle } from "@get-bb/plugin-sdk/app";
 import { t } from "../../../../i18n";
-import { dropReasonText } from "../models/drop-rules";
 import type { ActivePointerDrag } from "./use-pointer-drag";
 
 export function DragGhost({ drag }: { drag: ActivePointerDrag | null }) {
@@ -10,14 +9,25 @@ export function DragGhost({ drag }: { drag: ActivePointerDrag | null }) {
     count === 1
       ? experimental_threadDisplayTitle(drag.threads[0]!)
       : t("Выбрано чатов: {n}").replace("{n}", String(count));
-  const reason = drag.evaluation
-    ? dropReasonText(drag.evaluation.reasonCode)
-    : null;
-  const refused = drag.evaluation?.status === "none";
+  const destination = drag.destination;
+  const reason =
+    drag.refusal ??
+    (drag.insertion && !drag.insertion.file.length
+      ? t("Ручной порядок")
+      : destination
+        ? `${t("Только в дереве")} → ${"group" in destination ? destination.group.name : destination.folder.name}`
+        : null);
 
   return (
     <div
-      className={"pf-drag-ghost" + (refused ? " pf-drag-ghost-refused" : "")}
+      className={
+        "pf-drag-ghost" +
+        (drag.refusal
+          ? " pf-drag-ghost-refused"
+          : drag.insertion || destination
+            ? " pf-drag-ghost-ready"
+            : "")
+      }
       style={{ left: drag.x + 12, top: drag.y + 12 }}
       aria-hidden="true"
     >

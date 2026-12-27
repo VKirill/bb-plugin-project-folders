@@ -28,6 +28,12 @@ export const folderSchema = z.object({
 
 export type Folder = z.infer<typeof folderSchema>;
 
+export const sidebarPlaceSchema = z.object({
+  kind: z.enum(["project", "folder", "group"]),
+  id: z.string().min(1),
+});
+export type SidebarPlace = z.infer<typeof sidebarPlaceSchema>;
+
 export const treeReadRpc = defineRpcContract({
   list: {
     input: z.null(),
@@ -37,6 +43,7 @@ export const treeReadRpc = defineRpcContract({
       bindings: z.record(z.string(), z.string()),
       /** Chats placed by hand: thread id to section id, empty for the project root. */
       places: z.record(z.string(), z.string()),
+      sidebarPlaces: z.record(z.string(), sidebarPlaceSchema).optional(),
       /** Mirrored native BB section ids: plugin folder/group id -> BB `sec_*` id. */
       sectionIds: z.record(z.string(), z.string()).optional(),
       errors: z.array(z.string()),
