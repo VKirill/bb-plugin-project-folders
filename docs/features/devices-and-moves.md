@@ -89,6 +89,7 @@ The filesystem branch runs only after environment and chat preflight. It capture
 | Move/re-link section | One section subtree on its host | Move folder or link an externally renamed path | `section_moves` |
 | Move chat | One chat, same project and host | Repoint environment and move `.bb/chats/<id>` | `thread_moves` |
 | Place chat | Tree placement only | No workspace/filesystem change | `thread_places` |
+| Drag chats in the sidebar | One or more chats, including active chats | Preserve each chat’s project, workspace, export location and native BB section | `sidebar_places` |
 
 Project and section move journals are set before filesystem work (`project-move.ts:18-31`, `section-move.ts:279-304`); chat move conditions and journal are in `thread-move.ts:76-120`.
 
@@ -114,7 +115,7 @@ Section moves have two metadata-only branches: when the source is shared by anot
 - A filesystem section move leaves the old path as a compatibility link; when both paths exist, the move accepts them only if the old path is the link from a completed move. Shared source paths and destinations already used by another section instead update one section’s binding without moving files (`section-move.ts:125-138`, `section-move.ts:238-277`, `section-move.ts:285-304`).
 - Chat moves require an idle/error chat and a destination on the same host (`thread-move.ts:76-89`).
 - Manual placement changes tree location without changing the folder where the chat works (`server.ts`, `chat-list.ts`).
-- **Sidebar multi-select and pointer drag (`src/modules/sidebar-selection/`, `src/modules/sidebar-dnd/`):** Select multiple chats with `Shift + click` (range) or `Shift + Cmd/Ctrl + click` (toggle); `Cmd/Ctrl + click` continues to open splits, and `Escape` or clicking outside clears selection. Pointer-based drag moves 1 or N selected chats into a section or project root inside the sidebar (same-device non-group targets call `thread_move`; cross-device and group targets call `thread_place`; partial batches report `Moved X of N`). Dragging the pointer out of the sidebar hands off cleanly to BB's `experimental_useSidebarThreadSplit` (opening a split for 1 chat or inserting `@thread:` mentions into a composer for 1..N chats).
+- **Sidebar multi-select and pointer drag.** Select multiple chats with `Shift + click` (range) or `Shift + Cmd/Ctrl + click` (toggle). A drop on a project, section or group uses `sidebar_place` for the whole selection. A drop beside another chat also saves the order when the rows share a nesting level and pin status. Dragging outside the sidebar hands off to BB’s `experimental_useSidebarThreadSplit`. Use the thread menu for an explicit workspace move.
 - **Native thread menu & `@thread:ID` actions (`src/modules/sidebar-actions/`):** Right-clicking one chat or a selected batch opens BB's `experimental_ThreadActionsContextMenu` (including Bulk Reply on BB 0.52) with **Copy `@thread:ID`**, **Insert into current chat**, **Move to section…**, **File back where it works**, and **Clear selection**.
 
 ## Public API

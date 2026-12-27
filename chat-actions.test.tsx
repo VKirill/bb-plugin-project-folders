@@ -106,7 +106,7 @@ function mount(failMove = false, scrollElement?: HTMLElement) {
           errors: [],
         }),
         project_group_create: ({ name }) => ({ id: "pg-new", name, sort: 0 }),
-        thread_place: () => {
+        sidebar_place: () => {
           if (failMove) throw new Error("Section not found.");
           return { ok: true };
         },
@@ -262,21 +262,21 @@ it("opens the chat action menu on right-click and offers native actions plus mov
   expect(await view.findByText("Pin")).toBeTruthy();
   view.lifecycle.unmount();
 });
-it("drops a chat onto a section on its own device and moves its folder", async () => {
+it("files a chat on its own device without moving the workspace or starting a turn", async () => {
   const view = mount();
   const chat = (await view.findByText("Example chat")).closest(".pf-thread")!;
   const target = (await view.findByText("Section")).closest(".pf-heading")!;
   pointerDrop(chat, target);
   await waitFor(() =>
     expect(
-      view.inspection.rpcCalls.some((call) => call.method === "thread_move"),
+      view.inspection.rpcCalls.some((call) => call.method === "sidebar_place"),
     ).toBe(true),
   );
-  // The chat is switching its own directory: say so instead of staying mute.
   expect(await view.findByRole("status")).toBeTruthy();
   expect(
-    view.inspection.rpcCalls.some((call) => call.method === "thread_place"),
+    view.inspection.rpcCalls.some((call) => ["thread_move", "thread_place"].includes(call.method)),
   ).toBe(false);
+  expect(view.inspection.sdkCalls.some((call) => call.method === "threads.send")).toBe(false);
   view.lifecycle.unmount();
 });
 it("updates the highlighted section during autoscroll without another pointer move", async () => {
@@ -295,8 +295,8 @@ it("updates the highlighted section during autoscroll without another pointer mo
     await waitFor(() => expect(b.classList.contains("pf-drop-target")).toBe(true));
     expect(a.classList.contains("pf-drop-target")).toBe(false);
     fireEvent.pointerUp(window, { clientX: 20, clientY: 95, pointerId: 1 });
-    expect(view.inspection.rpcCalls.find(c => c.method === "thread_move")?.input)
-      .toMatchObject({ folderId: folder.id });
+    expect(view.inspection.rpcCalls.find(c => c.method === "sidebar_place")?.input)
+      .toMatchObject({ threadIds: ["t1"], target: { kind: "folder", id: folder.id } });
   } finally {
     view.lifecycle.unmount();
     document.elementFromPoint = original;
@@ -315,8 +315,8 @@ it("uses the release coordinates rather than the last highlighted target", async
     fireEvent.pointerMove(window, { clientX: 20, clientY: 20, pointerId: 1 });
     expect(a.classList.contains("pf-drop-target")).toBe(true);
     fireEvent.pointerUp(window, { clientX: 40, clientY: 20, pointerId: 1 });
-    expect(view.inspection.rpcCalls.find(c => c.method === "thread_move")?.input)
-      .toMatchObject({ folderId: folder.id });
+    expect(view.inspection.rpcCalls.find(c => c.method === "sidebar_place")?.input)
+      .toMatchObject({ threadIds: ["t1"], target: { kind: "folder", id: folder.id } });
   } finally {
     view.lifecycle.unmount();
     document.elementFromPoint = original;
@@ -739,7 +739,7 @@ it("files a dropped chat under a group without moving its folder", async () => {
         },
       },
       rpc: {
-        thread_place: () => ({ ok: true }),
+        sidebar_place: () => ({ ok: true }),
         list: () => ({
           folders: [folder, group],
           roots: [root],
@@ -768,7 +768,7 @@ it("files a dropped chat under a group without moving its folder", async () => {
   }
   await waitFor(() =>
     expect(
-      view.inspection.rpcCalls.some((c) => c.method === "thread_place"),
+      view.inspection.rpcCalls.some((c) => c.method === "sidebar_place"),
     ).toBe(true),
   );
   expect(

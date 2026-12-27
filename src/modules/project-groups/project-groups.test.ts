@@ -287,6 +287,58 @@ describe("project-groups server RPC lifecycle", () => {
     return { h, remoteLevels, callRpc };
   }
 
+  it("commits nested group placement with its order and rolls back cycles", async () => {
+    const { h } = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const create = async (name: string) =>
+        (await call("project_group_create", { name }) as { id: string }).id;
+      const parent = await create("Parent");
+      const child = await create("Child");
+      const sibling = await create("Sibling");
+      const read = async () => ((await call("list", null)) as {
+        projectGroups: { id: string; parentId?: string }[];
+      }).projectGroups;
+      const ids = [sibling, parent, child];
+      await call("project_group_reorder", { ids, move: { groupId: child, parentId: parent } });
+      const current = await read();
+      expect(current.map((g) => g.id)).toEqual(ids);
+      expect(current.at(-1)?.parentId).toBe(parent);
+      await expect(call("project_group_reorder", {
+        ids: [parent, child, sibling],
+        move: { groupId: parent, parentId: child },
+      })).rejects.toThrow();
+      expect(await read()).toEqual(current);
+      await call("project_group_reorder", { ids, move: { groupId: child, parentId: null } });
+      expect((await read()).at(-1)?.parentId).toBeUndefined();
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("validates the project order before assigning and refreshes the ordered roots", async () => {
+    const { h } = await setup();
+    try {
+      const call = h.harness.behavior.callRpc;
+      const { id } = await call("project_group_create", { name: "Team" }) as { id: string };
+      const assign = (order: string[]) =>
+        call("project_group_assign", { projectId: "p2", groupId: id, order });
+      const read = async () => await call("list", null) as {
+        roots: { projectId: string }[];
+        projectGroupMembers: Record<string, string>;
+      };
+      await expect(assign(["p2", "p2"])).rejects.toThrow();
+      await expect(assign(["p2"])).rejects.toThrow();
+      expect((await read()).projectGroupMembers).toEqual({});
+      await assign(["p2", "p1"]);
+      const result = await read();
+      expect(result.projectGroupMembers.p2).toBe(id);
+      expect(result.roots.map((root) => root.projectId)).toEqual(["p2", "p1"]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("creates, renames, reorders, assigns, notifies, and deletes project groups cleanly", async () => {
     const { h, remoteLevels } = await setup();
     try {

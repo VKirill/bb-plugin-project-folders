@@ -7,7 +7,7 @@ import {
 } from "../../../shared/ui/i18n-transport";
 import { hasRuntimeMember } from "../../../shared/ui/runtime";
 import type { ProjectGroup } from "../../project-groups/contract";
-import type { Folder } from "../contract";
+import { sidebarPlaceSchema, type SidebarPlace, type Folder } from "../contract";
 
 const treeCachePrefix = () => `${getPluginStoragePrefix()}:tree-cache:v2:`;
 const prefsCachePrefix = () => `${getPluginStoragePrefix()}:prefs-cache:v2:`;
@@ -30,6 +30,7 @@ export interface CachedTreeData {
   roots: Folder[];
   bindings: Record<string, string>;
   places: Record<string, string>;
+  sidebarPlaces?: Record<string, SidebarPlace>;
   sectionIds: Record<string, string>;
   errors: string[];
   machines: { id: string; name: string; connected: boolean }[];
@@ -339,6 +340,12 @@ export function readTreeSnapshot(
     roots: raw.roots,
     bindings: raw.bindings,
     places: raw.places,
+    sidebarPlaces: isPlainRecord(raw.sidebarPlaces)
+      ? Object.fromEntries(Object.entries(raw.sidebarPlaces).flatMap(([key, value]) => {
+          const parsed = sidebarPlaceSchema.safeParse(value);
+          return parsed.success ? [[key, parsed.data]] : [];
+        }))
+      : {},
     sectionIds,
     errors: [],
     machines,
@@ -356,6 +363,7 @@ export function writeTreeSnapshot(
     roots?: Folder[];
     bindings?: Record<string, string>;
     places?: Record<string, string>;
+    sidebarPlaces?: Record<string, SidebarPlace>;
     sectionIds?: Record<string, string>;
     machines?: { id: string; name: string; connected: boolean }[];
     projectGroups?: ProjectGroup[];
@@ -371,6 +379,7 @@ export function writeTreeSnapshot(
     roots: data.roots ?? [],
     bindings: data.bindings ?? {},
     places: data.places ?? {},
+    sidebarPlaces: data.sidebarPlaces ?? {},
     sectionIds: data.sectionIds ?? {},
     errors: [],
     machines: data.machines ?? [],
@@ -383,6 +392,7 @@ export function writeTreeSnapshot(
     roots: normalized.roots,
     bindings: normalized.bindings,
     places: normalized.places,
+    sidebarPlaces: normalized.sidebarPlaces,
     sectionIds: normalized.sectionIds,
     machines: normalized.machines,
     projectGroups: normalized.projectGroups,

@@ -37,12 +37,17 @@ export const projectGroupsRpc = defineRpcContract({
     input: z.object({
       projectId: z.string().min(1),
       groupId: z.string().min(1).nullable(),
+      order: z.array(z.string().min(1)).min(1).optional(),
     }),
     output: z.object({ ok: z.literal(true) }),
   },
   project_group_reorder: {
     input: z.object({
       ids: z.array(z.string().min(1)),
+      move: z.object({
+        groupId: z.string().min(1),
+        parentId: z.string().min(1).nullable(),
+      }).optional(),
     }),
     output: z.object({ ok: z.literal(true) }),
   },

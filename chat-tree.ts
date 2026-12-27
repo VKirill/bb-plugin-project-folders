@@ -177,6 +177,7 @@ export function branchSummary<T extends TreeChat>(
 
 type VisibleParams = {
   expanded: boolean;
+  revealedThreadIds?: ReadonlySet<string>;
   limit: number;
   hideIdleMs: number;
   now?: number;
@@ -231,12 +232,13 @@ export function visibleChatRows<T extends TreeChat>(
     }
   }
   const eligible = flat.map(
-    ({ node }) => params.expanded || isChatKeptVisible(node.thread, params),
+    ({ node }) => params.expanded || params.revealedThreadIds?.has(node.thread.id) || isChatKeptVisible(node.thread, params),
   );
   const important = flat.map(({ node }) => {
     const t = node.thread;
     return (
       !!t.isPinned ||
+      !!params.revealedThreadIds?.has(t.id) ||
       !!t.isUnread ||
       isThreadBusy(t) ||
       t.id === params.activeThreadId

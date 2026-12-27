@@ -1140,6 +1140,48 @@
   outline-style: dashed;
   outline-color: var(--muted-foreground);
 }
+.pf-tree [data-pf-position] {
+  --pf-drop-color: var(--primary, var(--foreground));
+  position: relative;
+}
+.pf-tree [data-pf-position="inside"] {
+  outline: 1px solid var(--pf-drop-color);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--pf-drop-color) 12%, var(--background));
+  border-radius: 6px;
+}
+.pf-tree [data-pf-position="before"]::after,
+.pf-tree [data-pf-position="after"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--pf-drop-color);
+  pointer-events: none;
+  z-index: 1;
+}
+.pf-tree [data-pf-position="before"]::after { top: 0; }
+.pf-tree [data-pf-position="after"]::after { bottom: 0; }
+.pf-ungroup-wrap {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 3;
+}
+.pf-ungroup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border-radius: 6px;
+  border: 1px dashed var(--muted-foreground);
+  background: var(--popover, var(--background));
+  color: var(--foreground);
+  font-size: 12px;
+}
+.pf-ungroup svg { width: 15px; height: 15px; }
 .pf-thread.pf-selected {
   background: var(--state-hover);
   box-shadow: inset 2px 0 0 var(--ink);
@@ -1367,6 +1409,23 @@ body.pf-place-dragging * {
   width: 16px;
   height: 16px;
 }
+.pf-notice-overlay {
+  position: sticky;
+  bottom: 4px;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.pf-notice-overlay .pf-sidebar-notice {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popover, var(--background));
+  color: var(--popover-foreground, var(--foreground));
+}
+.pf-notice-overlay button { pointer-events: auto; }
 
 .pf-chat-settings {
   display: grid;

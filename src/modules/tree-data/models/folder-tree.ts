@@ -1,4 +1,5 @@
 import type { Folder } from "../contract";
+import { folderPrefix } from "../../../shared/paths";
 
 export type Target = { projectId: string; folderId: string | null };
 
@@ -65,10 +66,7 @@ export function isDetached(
   return (
     !base ||
     base.hostId !== f.hostId ||
-    !(
-      f.path === base.path ||
-      f.path.startsWith(base.path.replace(/\/$/, "") + "/")
-    )
+    !(f.path === base.path || f.path.startsWith(folderPrefix(base.path)))
   );
 }
 
@@ -91,6 +89,7 @@ export function reparentTargets(
   folders: readonly Folder[],
   f: Folder,
   roots: readonly Folder[],
+  targetId?: string | null,
 ) {
   const parent = f.parentId ? folders.find((x) => x.id === f.parentId) : null;
   const anchor = anchorOf(folders, parent);
@@ -126,6 +125,7 @@ export function reparentTargets(
   };
   const groups = folders.filter(
     (g) =>
+      (targetId === undefined || g.id === targetId) &&
       g.projectId === f.projectId &&
       !inside(g) &&
       (free ||

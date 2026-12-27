@@ -395,6 +395,8 @@
   "Сортировка разделов": "Orden de secciones",
   "Активные сверху": "Activas arriba",
   "Ручной порядок": "Orden manual",
+  "Только в дереве": "Solo en la barra lateral",
+  "Переставлять можно только соседние чаты с одинаковым статусом закрепления.": "Solo puedes reordenar chats del mismo nivel con el mismo estado de fijación.",
   "Инструкции проекта": "Instrucciones del proyecto",
   "AGENTS.md и CLAUDE.md в папке раздела и выше, а также .bb/AGENTS.md. Claude Code и Codex отключают их полностью, OpenCode — вместе со своими настройками проекта, Cursor не отключает.": "AGENTS.md y CLAUDE.md en la carpeta de la sección y superiores, además de .bb/AGENTS.md. Claude Code y Codex los quitan por completo, OpenCode junto con su configuración de proyecto, Cursor no.",
   "Навыки и плагины из claude.ai": "Habilidades y plugins de claude.ai",

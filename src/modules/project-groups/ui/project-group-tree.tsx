@@ -20,6 +20,7 @@ export interface ProjectGroupTreeBranchContext<
   readonly closed: boolean;
   readonly childGroups: readonly ReactNode[];
   readonly renderedRoots: readonly ReactNode[];
+  readonly renderedChats: ReactNode;
 }
 
 export interface ProjectGroupTreeProjectContext {
@@ -41,6 +42,7 @@ export interface ProjectGroupTreeProps<TRoot extends { projectId: string }> {
   readonly renderHeading: (
     context: ProjectGroupTreeBranchContext<TRoot>,
   ) => ReactNode;
+  readonly renderChats?: (group: ProjectGroup) => ReactNode;
   readonly renderProject: (
     root: TRoot,
     context: ProjectGroupTreeProjectContext,
@@ -57,6 +59,7 @@ export function ProjectGroupTree<TRoot extends { projectId: string }>({
   empty,
   keepBranch,
   renderHeading,
+  renderChats,
   renderProject,
 }: ProjectGroupTreeProps<TRoot>) {
   const treeGroups = nestedGroups(entries);
@@ -79,6 +82,7 @@ export function ProjectGroupTree<TRoot extends { projectId: string }>({
       return <Fragment key={`pg:${group.id}`}>{visibleChildren}</Fragment>;
     }
     const closed = isClosed(group);
+    const renderedChats = closed ? null : renderChats?.(group);
     const childGroups = closed
       ? []
       : nested
@@ -102,6 +106,7 @@ export function ProjectGroupTree<TRoot extends { projectId: string }>({
       closed,
       childGroups,
       renderedRoots,
+      renderedChats,
     };
     if (keepBranch && !keepBranch(context)) return null;
 
@@ -112,8 +117,9 @@ export function ProjectGroupTree<TRoot extends { projectId: string }>({
         data-project-group-id={group.id}
       >
         {renderHeading(context)}
-        {!closed && (childGroups.length > 0 || renderedRoots.length > 0) && (
+        {!closed && (renderedChats || childGroups.length > 0 || renderedRoots.length > 0) && (
           <div className={childrenClassName} style={childrenStyle}>
+            {renderedChats}
             {childGroups}
             {renderedRoots}
           </div>

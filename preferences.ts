@@ -78,6 +78,8 @@ export const itemStyleSchema = styleSchema.extend({
   /** Nested sections inherit this look unless they set their own. */
   cascade: z.boolean().optional(),
   sort: z.enum(CHAT_SORTS).optional(),
+  chatOrder: z.array(z.string().min(1).max(200)).optional(),
+  manualSections: z.boolean().optional(),
   limit: z.number().int().min(1).max(100).optional(),
   /** Left out of the sidebar tree unless «Show hidden» is on; its chats and work go on. */
   hidden: z.boolean().optional(),

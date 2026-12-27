@@ -32,3 +32,16 @@ export {
   type UsePlaceDragOptions,
 } from "./ui/use-place-drag";
 export { PlaceDragGhost } from "./ui/place-drag-ghost";
+export {
+  chatStyleKey,
+  indexChatTree,
+  planPlaceDrop,
+  sidebarTarget,
+  UNGROUP_KEY,
+  type ChatTarget,
+  type ChatDestination,
+  type Position,
+} from "./models/tree-order";
+export { saveChatOrder, savePlaceDrop } from "./ui/save-order";
+export { projectSidebarThreads } from "./models/sidebar-view";
+export { useSidebarFiling } from "./ui/use-sidebar-filing";

@@ -69,7 +69,7 @@ The path column names each operation in the registered plugin RPC contract; thes
 | BB RPC | `folder_edit` | Folder browser | Create/delete an empty directory on host | BB plugin RPC |
 | BB RPC | `locations`, `browse` | Section creation dialog | Select an available host and browse its folders | BB plugin RPC |
 | BB RPC | `rename` | Tree menu/card | Rename a project or section label | BB plugin RPC |
-| BB RPC | `reorder`, `section_reparent` | Management page | Reorder projects/sections or change tree parent | BB plugin RPC |
+| BB RPC | `reorder`, `section_reparent`, `project_group_assign`, `project_group_reorder` | Management page and sidebar | Reorder projects, sections and groups or change tree parent | BB plugin RPC |
 | BB RPC | `copy_add`, `copy_remove`, `copy_edit` | Project card and copies dialog | Add, remove or repath a project copy | BB plugin RPC |
 
 Contract schemas: `server.ts:287-376`; project-copy checks and operations: `server.ts:2642-2722`.
@@ -82,7 +82,8 @@ Contract schemas: `server.ts:287-376`; project-copy checks and operations: `serv
 |---|---|---|---|---|
 | BB RPC | `project_move`, `pending_moves` | Project card/move dialog | Relocate project root and list pending relocations | BB plugin RPC |
 | BB RPC | `section_move`, `pending_section_moves` | Section path dialog | Move/re-link section and list pending operations | BB plugin RPC |
-| BB RPC | `thread_move` | Thread row/menu or drag/drop | Move chat workspace and dedicated storage | BB plugin RPC |
+| BB RPC | `sidebar_place` | Sidebar drag and drop | File selected chats in a project, section or project group without changing their workspaces | BB plugin RPC |
+| BB RPC | `thread_move` | Thread menu | Move chat workspace and dedicated storage | BB plugin RPC |
 | BB RPC | `thread_place`, `thread_place_clear` | Thread menu or tree filing UI | Change tree filing without changing workspace | BB plugin RPC |
 | BB RPC | `archive_list`, `archive_matches`, `archive`, `restore`, `forget` | Archive page and section menu | Find, archive and restore section subtrees | BB plugin RPC |
 | BB RPC | `section_remove` | Section delete dialog | Archive, unbind or purge a section | BB plugin RPC |
@@ -180,6 +181,7 @@ Project relocation’s call sequence, preflight branches, journal outcomes and f
 
 | Operation | Input branch | Output / failure behavior |
 |---|---|---|
+| `sidebar_place` | `threadIds` (1–1000) and `target` (`{kind, id}` or `null` to clear). Kinds are `project`, `folder` and `group`. | Returns `{ok:true}` after validating and saving the batch. The `list` response includes `sidebarPlaces` keyed by thread ID. |
 | `thread_move` | Target schema plus non-empty thread ID | Path and `asked` flag, defaulting to `false` (`server.ts:174-181`). |
 | `thread_section` | Thread ID string | Nullable section metadata and a `pending` flag (`server.ts:182-199`). |
 | `project_move` | Project ID, host ID and non-empty destination | Destination and completion flag (`server.ts:201-208`). |
