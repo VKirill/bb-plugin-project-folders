@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.4 — 2026-12-27
+
+- Fix infinite retry loop in background history export for archived chats without a section destination (`srv_chat_not_in_tree` / `srv_chat_no_workspace`), clearing stale `pending_native_exports` entries instead of spinning the BB server event loop at 100% CPU.
+- Remove O(N) spread/array allocations and O(N²) bulk enqueue re-arming in `export-queue.ts`.
+
 ## 0.26.3 — 2026-12-26
 
 - Share native file tabs across chats in a project (#51, @Karatt)

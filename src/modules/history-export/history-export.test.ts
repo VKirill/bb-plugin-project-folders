@@ -1042,4 +1042,43 @@ describe("server delete_finalize and archive queue durability", () => {
       await ctx.h.harness.lifecycle.dispose();
     }
   });
+
+  it("clears pending_native_exports and pending_exports without infinite retries when an archived chat has no export destination", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const ctx = await setupExportServer();
+    try {
+      let getCalls = 0;
+      ctx.h.harness.inspection.sdk.stub("threads.get", async ({ threadId }: { threadId: string }) => {
+        getCalls += 1;
+        return makeThreadResponse({
+          id: threadId,
+          projectId: "p1",
+          environmentId: null,
+        });
+      });
+
+      await ctx.h.harness.behavior.emitThreadEvent("thread.archived", {
+        thread: makeThreadResponse({
+          id: "t-arch-no-dest",
+          projectId: "p1",
+          environmentId: null,
+        }),
+      });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      const db = ctx.h.bb.storage.database();
+      expect(
+        db.prepare("SELECT count(*) AS c FROM pending_native_exports WHERE threadId = ?").get("t-arch-no-dest"),
+      ).toEqual({ c: 0 });
+      expect(
+        db.prepare("SELECT count(*) AS c FROM pending_exports WHERE threadId = ?").get("t-arch-no-dest"),
+      ).toEqual({ c: 0 });
+
+      const callsAfterSettle = getCalls;
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(getCalls).toBe(callsAfterSettle);
+    } finally {
+      await ctx.h.harness.lifecycle.dispose();
+    }
+  });
 });

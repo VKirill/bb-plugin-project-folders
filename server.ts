@@ -4977,7 +4977,12 @@ export default async function plugin(bb: BbPluginApi) {
             bb.log.debug(`Chat export ${threadId}: no destination; parked until delete-finalize confirms`);
             return;
           }
-          if (!historyExport.shouldExportNative(threadId)) return;
+          if (historyExport.shouldExportNative(threadId)) {
+            historyExport.store.clearNativePending(threadId);
+            bb.log.debug(`Chat export ${threadId}: no destination; cleared pending native export`);
+            return;
+          }
+          return;
         }
         historyExport.onExportFailed(threadId, error);
         throw error;

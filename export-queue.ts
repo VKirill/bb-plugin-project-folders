@@ -9,6 +9,7 @@ export function makeExportQueue(options: {
   const urgentIds = new Set<string>();
   const recent = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let armedDue: number | undefined;
   let active: Promise<void> | undefined;
   let stopped = false;
   const delay = options.delayMs ?? 2_000;
@@ -16,14 +17,29 @@ export function makeExportQueue(options: {
 
   function arm() {
     if (stopped || active || !pending.size) return;
-    if (timer) clearTimeout(timer);
-    const due = Math.min(...pending.values());
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+      armedDue = undefined;
+    }
+    let due = Infinity;
+    for (const at of pending.values()) {
+      if (at < due) due = at;
+    }
+    armedDue = due;
     timer = setTimeout(
       () => {
         timer = undefined;
-        const entry = [...pending].find(([, at]) => at <= Date.now());
-        if (!entry) return arm();
-        const [id] = entry;
+        armedDue = undefined;
+        const now = Date.now();
+        let id: string | undefined;
+        for (const [key, at] of pending) {
+          if (at <= now) {
+            id = key;
+            break;
+          }
+        }
+        if (id === undefined) return arm();
         pending.delete(id);
         urgentIds.delete(id);
         active = Promise.resolve()
@@ -51,6 +67,10 @@ export function makeExportQueue(options: {
     timer.unref?.();
   }
 
+  function armIfEarlier(at: number) {
+    if (!timer || armedDue === undefined || at < armedDue) arm();
+  }
+
   return {
     enqueue(id: string, opts?: { urgent?: boolean }) {
       if (stopped) return;
@@ -60,17 +80,22 @@ export function makeExportQueue(options: {
         const existing = pending.get(id);
         if (existing === undefined || existing > now) {
           pending.set(id, now);
-          arm();
+          armIfEarlier(now);
         }
         return;
       }
       if (pending.has(id)) return;
-      pending.set(id, Math.max(Date.now() + delay, recent.get(id) ?? 0));
-      arm();
+      const at = Math.max(Date.now() + delay, recent.get(id) ?? 0);
+      pending.set(id, at);
+      armIfEarlier(at);
     },
     async stop() {
       stopped = true;
-      if (timer) clearTimeout(timer);
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+        armedDue = undefined;
+      }
       await active;
     },
   };
