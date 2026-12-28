@@ -60,6 +60,12 @@ vi.mock("../../../shared/ui/notify", () => ({
   showPluginError: vi.fn(),
 }));
 
+import {
+  makeSharedFilesService,
+  type SharedFilesChangedInput,
+  type SharedFilesSyncInput,
+  type SharedFilesTabSnapshot,
+} from "../server/services/shared-files";
 import { SharedFiles } from "./row";
 
 const fileTab = (key: string) => ({
@@ -433,3 +439,99 @@ it.each([true, false])(
     }
   },
 );
+
+it("keeps C's newer open when B confirms an inherited close late", async () => {
+  panelState.tabs = [fileTab("x")];
+  const view = render(<SharedFiles {...props()} threadId="a" />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(2));
+
+  const projectId = "project";
+  const rows = ["a", "b", "c"].map((id) => ({
+    id,
+    projectId,
+    environmentId: "env",
+    archivedAt: null,
+  }));
+  const x = {
+    id: "x",
+    kind: "workspace-file-preview",
+    projectId,
+    environmentId: "env",
+    path: "docs/x.md",
+    source: { kind: "working-tree" },
+  };
+  const saved: Record<string, SharedFilesTabSnapshot> = {
+    a: { revision: 1, tabs: [x] },
+    b: { revision: 1, tabs: [x] },
+    c: { revision: 1, tabs: [] },
+  };
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let captured = false;
+  const service = makeSharedFilesService(
+    {
+      listThreads: async () => rows,
+      getThread: async (id) => rows.find((row) => row.id === id) ?? null,
+      getTabs: async (id) => {
+        const snapshot = saved[id]!;
+        if (id === "b" && !captured) {
+          captured = true;
+          await gate;
+        }
+        return snapshot;
+      },
+      updateTabs: async ({ threadId, expectedRevision, tabs }) =>
+        (saved[threadId] = { revision: expectedRevision + 1, tabs }),
+    },
+    { now: () => 10 },
+  );
+  let pulled = false;
+  const calls = vi
+    .spyOn(rpc, "call")
+    .mockImplementation(async (method, input) => {
+      if (method === "project_file_tabs_watch")
+        return service.watch(input as SharedFilesSyncInput);
+      if (method === "project_file_tabs_changed")
+        return service.changed(input as SharedFilesChangedInput);
+      const result = await service.pull(input as SharedFilesSyncInput);
+      pulled = true;
+      return result;
+    });
+  try {
+    view.rerender(<SharedFiles {...props()} threadId="b" />);
+    await waitFor(() => expect(captured).toBe(true));
+    link.signal({ projectId, version: 10 });
+    saved.b = { revision: 2, tabs: [] };
+    panelState.tabs = [];
+    view.rerender(<SharedFiles {...props()} threadId="b" />);
+    saved.c = { revision: 2, tabs: [x] };
+    const opened = await service.changed({
+      projectId,
+      threadId: "c",
+      paneId: "other",
+      base: 10,
+      added: ["x"],
+      removed: [],
+      visible: [],
+    });
+    expect(opened.version).toBeGreaterThan(10);
+    link.signal({ projectId, version: opened.version });
+    release();
+    await waitFor(() => expect(pulled).toBe(true));
+    expect(saved.c.tabs).toEqual([x]);
+    expect(saved.b.tabs).toEqual([]);
+    expect(calls).toHaveBeenCalledWith(
+      "project_file_tabs_changed",
+      expect.objectContaining({ base: 10, removed: ["x"] }),
+    );
+    expect(calls).toHaveBeenCalledWith(
+      "project_file_tabs_pull",
+      expect.objectContaining({ removed: ["x"] }),
+    );
+  } finally {
+    release();
+    calls.mockRestore();
+  }
+});

@@ -25,7 +25,12 @@ const PENDING_REMOVAL_LIMIT = 200;
 
 interface PaneState {
   inherited: boolean;
-  candidate?: { ids: string[]; removed: Map<string, string | null> };
+  candidate?: {
+    ids: string[];
+    removed: Map<string, string | null>;
+    /** Version at the panel change, before watch can observe newer opens. */
+    base: number;
+  };
   keys: string[];
   paths: Map<string, string>;
   /** Tabs removed while the initial watch or a pull was still pending. */
@@ -164,16 +169,21 @@ function Panel({ project, id }: { project: string; id: string }) {
       state.watchDone = true;
       // Watch can finish before the panel updates. Only accept an inherited
       // list as the baseline if the new chat actually saved those keys.
-      const candidate = state.candidate?.removed;
+      const candidate = state.candidate;
       state.candidate = undefined;
       if (result.inheritedSaved) {
         state.inherited = false;
-        if (candidate?.size) {
-          for (const [key, path] of candidate) {
+        if (candidate?.removed.size) {
+          for (const [key, path] of candidate.removed) {
             setBounded(state.pendingRemoved, key, path, PENDING_REMOVAL_LIMIT);
           }
           // Run inside the watch task so the queued pull cannot overtake us.
-          return reportChange(state, [], [...candidate.keys()], result.version);
+          return reportChange(
+            state,
+            [],
+            [...candidate.removed.keys()],
+            candidate.base,
+          );
         }
       }
       return result;
@@ -226,7 +236,11 @@ function Panel({ project, id }: { project: string; id: string }) {
     const keys = JSON.parse(signature) as string[];
     if (!active || (state.inherited && !inherited)) {
       if (active && !state.watchDone) {
-        state.candidate = { ids: state.keys, removed: new Map() };
+        state.candidate = {
+          ids: state.keys,
+          removed: new Map(),
+          base: state.version,
+        };
         for (const key of state.keys) {
           if (!keys.includes(key))
             state.candidate.removed.set(key, state.paths.get(key) ?? null);
