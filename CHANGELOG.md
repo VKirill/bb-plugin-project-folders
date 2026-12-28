@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-- Optionally name new chats from their conversation after the first reply (**Settings → Chat names**, off by default), with BB's title service or a provider and model picked from the list. Names typed by the user stay, failed attempts stop after three tries with the reason shown, and **Restore previous name** undoes the change. The model prompt is adapted from [bb-plugin-retitle](https://github.com/chug2k/bb-plugin-retitle) by Charles Lee (MIT).
+- Optionally name new chats from their conversation after the first reply (**Settings → Chat names**, off by default), using a saved model. The manual menu action requires a saved model too. Names typed by the user stay, failed attempts stop after three tries with the reason shown, and **Restore previous name** undoes the change. The model prompt is adapted from [bb-plugin-retitle](https://github.com/chug2k/bb-plugin-retitle) by Charles Lee (MIT).
+
+## 0.26.4 — 2026-12-27
+
+- Fix infinite retry loop in background history export for archived chats without a section destination (`srv_chat_not_in_tree` / `srv_chat_no_workspace`), clearing stale `pending_native_exports` entries instead of spinning the BB server event loop at 100% CPU.
+- Remove O(N) spread/array allocations and O(N²) bulk enqueue re-arming in `export-queue.ts`.
+
+## 0.26.3 — 2026-12-26
+
+- Share native file tabs across chats in a project (#51, @Karatt)
 
 ## 0.26.2 — 2026-12-26
 

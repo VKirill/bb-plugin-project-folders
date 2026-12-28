@@ -22,7 +22,7 @@ function actions() {
   return (id: string, data: object) =>
     regs.get(id)!.item({
       thread: { id: "t1", isHidden: false },
-      data: { enabled: true, undo: {}, titles: new Map(), ...data },
+      data: { enabled: true, hasModel: true, undo: {}, titles: new Map(), ...data },
     } as never);
 }
 
@@ -30,6 +30,7 @@ it("offers naming only when it is on", () => {
   const item = actions();
   expect(item("generate-title", {})?.label).toBe("Назвать по переписке");
   expect(item("generate-title", { enabled: false })).toBeNull();
+  expect(item("generate-title", { hasModel: false })).toBeNull();
 });
 
 it("offers undo only while the plugin's name is still there", async () => {

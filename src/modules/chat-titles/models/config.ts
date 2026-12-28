@@ -10,7 +10,7 @@ export type TitleModel = z.infer<typeof titleModelSchema>;
 
 export const chatTitlesConfigSchema = z.object({
   enabled: z.boolean(),
-  /** Null: BB's own title service writes the title. */
+  /** Both naming paths require a saved model. */
   model: titleModelSchema.nullable(),
 });
 export type ChatTitlesConfig = z.infer<typeof chatTitlesConfigSchema>;

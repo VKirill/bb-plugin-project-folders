@@ -100,20 +100,20 @@ afterEach(async () => {
   await host.harness.lifecycle.dispose();
 });
 
-it("manually names a chat with BB's service and takes the name back", async () => {
-  const s = await setup();
+it("manually names a chat with a saved model and takes the name back", async () => {
+  const s = await setup(pin);
   await s.create();
   s.chat.title = "First by BB";
   await s.seen();
   await s.call("chat_title_generate", {threadId:"t1"});
   await s.reply();
-  expect(s.sdk.regenerate).toHaveBeenCalledTimes(1);
-  expect((await s.state()).undo).toEqual({ t1: "Named by BB" });
+  expect(s.sdk.spawn).toHaveBeenCalledTimes(1);
+  expect((await s.state()).undo).toEqual({ t1: "Named by model" });
   await s.call("chat_title_restore", { threadId: "t1" });
   expect(s.chat.title).toBe("First by BB");
   expect((await s.state()).undo).toEqual({});
   await s.reply();
-  expect(s.sdk.regenerate).toHaveBeenCalledTimes(1);
+  expect(s.sdk.spawn).toHaveBeenCalledTimes(1);
 });
 
 it("leaves alone a name typed before the first reply", async () => {
@@ -128,7 +128,7 @@ it("leaves alone a name typed before the first reply", async () => {
 });
 
 it("leaves alone a name typed in the sidebar before BB named the chat", async () => {
-  const s = await setup();
+  const s = await setup(pin);
   await s.create();
   s.chat.title = "Mine";
   await s.call("chat_title_typed", { threadId: "t1", title: "Mine" });
@@ -138,7 +138,7 @@ it("leaves alone a name typed in the sidebar before BB named the chat", async ()
 });
 
 it("ignores chats created before naming was turned on, and unanswered ones", async () => {
-  const s = await setup();
+  const s = await setup(pin);
   await s.reply();
   await s.create();
   await s.emit("thread.idle", {
@@ -228,7 +228,7 @@ it("keeps a name typed while the model was thinking", async () => {
 });
 
 it("refuses to undo a name changed since, and keeps no history of the helper", async () => {
-  const s = await setup();
+  const s = await setup(pin);
   await s.call("chat_title_generate", { threadId: "t1" });
   s.chat.title = "Mine";
   await expect(s.call("chat_title_restore", { threadId: "t1" })).rejects.toThrow(/changed since/);
@@ -249,28 +249,38 @@ it("preserves a first header edit without any earlier BB title", async () => {
   expect(s.chat.title).toBe("My header");
 });
 
-it.each(["sidebar", "header"])("never dispatches BB automatically and honors %s edits during manual generation", async (source) => {
+it("skips unconditional native generation without a saved model, even for a stale menu", async () => {
   const s = await setup();
+  s.chat.title = "A";
   await s.create();
   await s.reply();
-  expect(s.sdk.regenerate).not.toHaveBeenCalled();
-  const original = s.sdk.regenerate.getMockImplementation()!;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   s.sdk.regenerate.mockImplementation(async () => {
     await gate;
-    const generated = await original();
-    await s.seen();
-    return generated;
+    s.chat.title = "C";
+    return makeThreadResponse({ id: "t1", title: "C" });
   });
   const run = s.call("chat_title_generate", { threadId: "t1" });
-  await vi.waitFor(() => expect(s.sdk.regenerate).toHaveBeenCalled());
-  s.chat.title = "Mine";
-  if (source === "header") await s.seen();
-  else await s.call("chat_title_typed", { threadId: "t1", title: "Mine" });
+  // A header rename sends neither a plugin event nor a sidebar RPC.
+  s.chat.title = "B";
   release();
-  await run;
-  expect(s.chat.title).toBe("Mine");
+  expect(await run).toMatchObject({ changed: false });
+  expect(s.sdk.regenerate).not.toHaveBeenCalled();
+  expect(s.sdk.spawn).not.toHaveBeenCalled();
+  expect(s.sdk.update).not.toHaveBeenCalled();
+  expect(s.chat.title).toBe("B");
+  expect((await s.state()).undo).toEqual({});
+});
+
+it("rereads a silent header edit during manual helper generation", async () => {
+  const s = await setup(pin);
+  s.chat.title = "A";
+  s.chat.output = "C";
+  s.sdk.beforeOutput = () => { s.chat.title = "B"; };
+  await s.call("chat_title_generate", { threadId: "t1" });
+  expect(s.chat.title).toBe("B");
+  expect(s.sdk.update).not.toHaveBeenCalled();
   expect((await s.state()).undo).toEqual({});
 });
 
@@ -302,11 +312,11 @@ it("accepts a selected-only pin from More", async () => {
 });
 
 it("can restore the oldest of 501 unchanged titles", async () => {
-  const s = await setup();
+  const s = await setup(pin);
   await s.call("chat_title_generate", {threadId:"t1"});
   const insert = host.bb.storage.database().prepare("INSERT INTO chat_titles SELECT ?, observed, manual, done, written, previous, attempts, nextAttemptAt, lastError, failedAt FROM chat_titles WHERE threadId='t1'");
   for(let i=2;i<=501;i++) insert.run("t"+i);
-  expect((await s.state()).undo).toEqual({t1:"Named by BB"});
+  expect((await s.state()).undo).toEqual({t1:"Named by model"});
   await s.call("chat_title_restore", {threadId:"t1"});
   expect(s.chat.title).toBeNull();
 });

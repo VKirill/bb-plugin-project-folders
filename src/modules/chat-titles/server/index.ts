@@ -28,20 +28,10 @@ export function createChatTitlesModule(bb: BbPluginApi, db: Database.Database) {
   const running = new Map<string, Promise<Result>>();
   let epoch = 0;
   const typedDuringRun = new Map<string, string>();
-  // BB may emit the generated title before its RPC resolves. Retain the
-  // preceding distinct value too, so we can distinguish a header edit.
-  const observedDuringWrite = new Map<string, (string | null)[]>();
   const changed = () => bb.rpc.experimental_invalidate([chatTitlesTag]);
 
   function observe(thread: Thread) {
-    if (running.has(thread.id)) {
-      const values = observedDuringWrite.get(thread.id);
-      if (values && values.at(-1) !== thread.title) {
-        values.push(thread.title);
-        if (values.length > 2) values.shift();
-      }
-      return;
-    }
+    if (running.has(thread.id)) return;
     const record = repo.get(thread.id);
     if (!record || record.manual) return;
     const next = observeTitle(record, thread.title);
@@ -58,42 +48,30 @@ export function createChatTitlesModule(bb: BbPluginApi, db: Database.Database) {
       !typedDuringRun.has(threadId) && (!automatic || automatic());
     const skipped = { title: before.title, changed: false };
     if (
+      !model ||
       !current() ||
       (automatic &&
-        (!model ||
-          before.title ||
+        (before.title ||
           before.deletedAt !== null ||
           before.archivedAt !== null))
     )
       return skipped;
-    const values = [before.title];
-    observedDuringWrite.set(threadId, values);
-    let title: string | null;
-    if (model) {
-      title = await helper.generate(before, model, current);
-      if (!title || !current()) return skipped;
-      const now = await bb.sdk.threads.get({ threadId });
-      if (!current() || (automatic && now.archivedAt !== null)) return skipped;
-      if (now.title !== before.title || now.deletedAt !== null) {
-        if (now.deletedAt === null) markTyped(threadId, now.title);
-        return { title: now.title, changed: false };
-      }
-      if (title !== before.title)
-        await bb.sdk.threads.update({ threadId, title });
-    } else {
-      // This API writes before returning and has no precondition. Manual only.
-      title = (await bb.sdk.threads.experimental_regenerateTitle({ threadId }))
-        .title;
+    // Native regeneration writes unconditionally. Only the helper lets us
+    // reread the title after generation, including silent header edits.
+    const title = await helper.generate(before, model, current);
+    if (!title || !current()) return skipped;
+    const now = await bb.sdk.threads.get({ threadId });
+    if (!current() || (automatic && now.archivedAt !== null)) return skipped;
+    if (now.title !== before.title || now.deletedAt !== null) {
+      if (now.deletedAt === null) markTyped(threadId, now.title);
+      return { title: now.title, changed: false };
     }
-    const headerEdit = () =>
-      values
-        .slice()
-        .reverse()
-        .find((value) => value !== title && value !== before.title);
-    const typed = typedDuringRun.get(threadId) ?? headerEdit();
+    if (title !== before.title)
+      await bb.sdk.threads.update({ threadId, title });
+    const typed = typedDuringRun.get(threadId);
     if (typed !== undefined) {
       const now = await bb.sdk.threads.get({ threadId });
-      const latest = typedDuringRun.get(threadId) ?? headerEdit() ?? typed;
+      const latest = typedDuringRun.get(threadId) ?? typed;
       if (now.deletedAt === null && now.title === title && title !== latest)
         await bb.sdk.threads.update({ threadId, title: latest });
       if (now.deletedAt === null)
@@ -121,7 +99,6 @@ export function createChatTitlesModule(bb: BbPluginApi, db: Database.Database) {
     const run = generate(threadId, automatic).finally(() => {
       running.delete(threadId);
       typedDuringRun.delete(threadId);
-      observedDuringWrite.delete(threadId);
     });
     running.set(threadId, run);
     return run;
@@ -227,16 +204,13 @@ export function createChatTitlesModule(bb: BbPluginApi, db: Database.Database) {
       return config;
     },
     chat_title_generate: async ({ threadId }) => {
-      const { model } = repo.config();
+      const { enabled, model } = repo.config();
+      if (!enabled || !model) return { title: null, changed: false };
       try {
         return await generateOnce(threadId);
       } catch (error) {
         throw failureMessage(
-          error instanceof TitleFailure
-            ? error.code
-            : model
-              ? "title_provider_failed"
-              : "title_service_failed",
+          error instanceof TitleFailure ? error.code : "title_provider_failed",
           model,
         );
       }

@@ -148,6 +148,7 @@ export const prefsSchema = z.object({
     composePopup: z.boolean().optional(),
     /** Group sidebar projects under collapsible device (machine) headers. */
     groupByMachine: z.boolean().default(false),
+    sharedFiles: z.boolean().optional(),
     /** Show a quick view switcher (Tree / Machines / Chats) below New project. */
     showViewSwitcher: z.boolean().default(false),
     messageTime: messageTimeSchema.optional(),

@@ -237,7 +237,7 @@ Writers: preference save, legacy migration, cache keepalive settings save and au
 
 ### `chat_titles`
 
-Purpose: What automatic chat naming knows about each chat created while it is on: the last title that is not the user's (`observed`), whether the user owns the title (`manual`), whether naming is finished (`done`), the title the plugin wrote and the one before it for undo (`written`, `previous`), and failed attempts with their reason. Settings live in the `chat_titles` row of `preferences`: `{enabled, model}`, where a null `model` means BB's title service.
+Purpose: What automatic chat naming knows about each chat created while it is on: the last title that is not the user's (`observed`), whether the user owns the title (`manual`), whether naming is finished (`done`), the title the plugin wrote and the one before it for undo (`written`, `previous`), and failed attempts with their reason. Settings live in the `chat_titles` row of `preferences`: `{enabled, model}`, where a null `model` disables both automatic and manual generation.
 
 Rows are removed when the chat is deleted. The table is not part of full backups; the settings are (`src/modules/chat-titles/server/repository.ts`, `backup.ts`).
 

@@ -15,6 +15,7 @@ import { chatTitlesRpc } from "../contract";
 
 interface TitleActionData {
   enabled: boolean;
+  hasModel: boolean;
   undo: Readonly<Record<string, string>>;
   titles: ReadonlyMap<string, string | null>;
   rpc: PluginRpcClient<typeof rpcContract>;
@@ -37,6 +38,7 @@ function useTitleData(): TitleActionData {
   );
   return {
     enabled: data?.config.enabled ?? false,
+    hasModel: !!data?.config.model,
     undo: data?.undo ?? {},
     titles,
     rpc,
@@ -57,7 +59,7 @@ export function registerTitleActions(app: PluginAppBuilder): void {
     order: 60,
     useData: useTitleData,
     item({ thread, data }) {
-      if (!data.enabled || thread.isHidden) return null;
+      if (!data.enabled || !data.hasModel || thread.isHidden) return null;
       return {
         label: t("Назвать по переписке"),
         icon: "AiContentGenerator01",
