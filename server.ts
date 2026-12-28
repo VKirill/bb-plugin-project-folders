@@ -5291,6 +5291,11 @@ export default async function plugin(bb: BbPluginApi) {
           "bb project-folders rules show|set <project-id> <folder-id-or-dash> [--mode default|custom|own-file] [--template TEXT|--template-file PATH] [--sections-template TEXT|--sections-template-file PATH] [--custom TEXT|--custom-file PATH] [--startup TEXT] [--host HOST_ID] | bb project-folders rules apply",
       },
       {
+        name: "pull-file-tabs",
+        summary: "Refresh shared file tabs for one chat",
+        usage: "bb project-folders pull-file-tabs <thread-id>",
+      },
+      {
         name: "sync",
         usage: "bb project-folders sync <thread-id>",
         summary: "Export chat history: sync <thread-id>",
@@ -5312,7 +5317,13 @@ export default async function plugin(bb: BbPluginApi) {
             argv[i - 1] !== "--project",
         );
         let value: unknown;
-        if (args[0] === "place-chat") {
+        if (args[0] === "pull-file-tabs") {
+          const threadId = z.string().min(1).parse(args[1]);
+          if (!readUiPreferences().view.sharedFiles)
+            return { exitCode: 0, stdout: JSON.stringify({ synced: false, disabled: true }) };
+          const { projectId } = await bb.sdk.threads.get({ threadId });
+          value = await sharedFiles.handlers.project_file_tabs_pull({ threadId, projectId });
+        } else if (args[0] === "place-chat") {
           value = await handlers.thread_place({
             threadId: args[1] ?? "",
             projectId: args[2] ?? "",

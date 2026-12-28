@@ -5,6 +5,7 @@ import {
   identityKey,
   mergeFileTabs,
   removeFileTabs,
+  unresolvedStoragePaths,
   type SharedFileTab,
 } from "../../models/file-tabs";
 import { makeTabHistory } from "../../models/tab-history";
@@ -21,6 +22,7 @@ export type {
 } from "../repositories/thread-tabs";
 
 export interface SharedFilesSyncInput {
+  inheritedIds?: string[];
   removed?: string[];
   removedPaths?: Record<string, string>;
   projectId: string;
@@ -36,6 +38,7 @@ export interface SharedFilesChangedInput extends SharedFilesSyncInput {
 }
 
 export interface SharedFilesSyncResult {
+  inheritedSaved?: boolean;
   synced: boolean;
   version: number;
 }
@@ -282,10 +285,11 @@ export function makeSharedFilesService(
       const look = (tabs: readonly SharedFileTab[]) => {
         for (const key of filesIn(input.projectId, tabs).keys()) seen.add(key);
       };
-      const start = await repository.getTabs(current.id);
+      const start = await repository.getTabs(current.id, Boolean(removedPaths?.size));
       history.observe(input.projectId, current.id, start);
       look(start.tabs);
 
+      const pendingPaths = unresolvedStoragePaths(start.tabs, current.id);
       const startIds = new Set(start.tabs.map((tab) => tab.id));
       for (const id of excluded) {
         if (startIds.has(id)) continue;
@@ -297,6 +301,7 @@ export function makeSharedFilesService(
         const removedPath = removedPaths?.get(id);
         if (removedPath) {
           excludedPaths.add(removedPath);
+          pendingPaths.add(removedPath);
           continue;
         }
         // Without a known identity or path, an equivalent view under another
@@ -339,7 +344,11 @@ export function makeSharedFilesService(
           const missing = Array.from(incoming).flatMap(([key, tab]) =>
             seen.has(key) ? [] : [tab],
           );
-          return mergeFileTabs(tabs, missing, input.projectId, environmentId);
+          return mergeFileTabs(tabs, missing, input.projectId, environmentId, {
+            threadId: current.id,
+            pendingPaths,
+            root: repository.storageRootHint?.(current.id, environmentId),
+          });
         });
       } catch {
         failures += 1;
@@ -439,7 +448,10 @@ export function makeSharedFilesService(
           rows.filter((row) => row.id !== current.id && visible.has(row.id)),
           async (row) => {
             await modifyTabs(input.projectId, row, (tabs, environmentId) =>
-              mergeFileTabs(tabs, opened, input.projectId, environmentId),
+              mergeFileTabs(tabs, opened, input.projectId, environmentId, {
+                threadId: row.id,
+                root: repository.storageRootHint?.(row.id, environmentId),
+              }),
             );
           },
         );
@@ -478,7 +490,10 @@ export function makeSharedFilesService(
     if (!current) return result(input.projectId, false);
     const snapshot = await repository.getTabs(current.id);
     history.observe(input.projectId, current.id, snapshot);
-    return result(input.projectId, true);
+    const response = result(input.projectId, true);
+    if (!input.inheritedIds) return response;
+    const saved = new Set(snapshot.tabs.map((tab) => tab.id));
+    return { ...response, inheritedSaved: input.inheritedIds.every((id) => saved.has(id)) };
   }
 
   /** Reads a chat's tabs after each save, so its history has no gaps. */

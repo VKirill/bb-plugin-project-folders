@@ -21,8 +21,11 @@ export const sharedFilesSignal = z.object({
 export const sharedFilesRpc = defineRpcContract({
   /** Tells a pane the current version and lets the server learn its saved tabs. */
   project_file_tabs_watch: {
-    input: z.object(projectThread),
-    output: syncOutput,
+    input: z.object({
+      ...projectThread,
+      inheritedIds: z.array(tabKey).max(200).optional(),
+    }),
+    output: syncOutput.extend({ inheritedSaved: z.boolean().optional() }),
   },
   project_file_tabs_pull: {
     input: z.object({

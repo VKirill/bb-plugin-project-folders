@@ -16,6 +16,10 @@ export interface SharedFileTab {
   [key: string]: unknown;
 }
 
+// Only the SDK adapter can resolve a storage path. Keep the native tab intact
+// in its own chat and use its host preview only when copying to another chat.
+export const storagePreviews = new WeakMap<SharedFileTab, SharedFileTab>();
+
 export interface SharedFileIdentity {
   kind: "workspace-file-preview" | "host-file-preview";
   environmentId: string;
@@ -146,6 +150,7 @@ export function fileIdentity(
   tab: SharedFileTab,
   project: string,
 ): SharedFileIdentity | null {
+  tab = storagePreviews.get(tab) ?? tab;
   switch (tab.kind) {
     case "workspace-file-preview":
       return workspaceIdentity({
@@ -194,12 +199,58 @@ export function isShareableInEnvironment(
   return identity.environmentId === environmentId;
 }
 
+// Unresolved paths only guard against copies returning to their owner.
+// Never use them as proof of identity for a cross-chat close.
+export function unresolvedStoragePaths(
+  tabs: readonly SharedFileTab[],
+  threadId: string,
+): Set<string> {
+  const paths = new Set<string>();
+  for (const tab of tabs) {
+    if (storagePreviews.has(tab)) continue;
+    const owner =
+      tab.kind === "plugin-panel" ? record(tab.fileOpenerOwner) : tab;
+    if (
+      owner?.kind !== "thread-storage-file-preview" ||
+      owner.threadId !== threadId
+    )
+      continue;
+    const path = text(owner === tab ? tab.path : record(owner.tab)?.path);
+    if (path) paths.add(path);
+  }
+  return paths;
+}
+
+function storageRelativePath(
+  absolute: string,
+  destination: { threadId: string; root?: string },
+): string | undefined {
+  const path = absolute.replaceAll("\\", "/");
+  if (destination.root !== undefined) {
+    const prefix = destination.root.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
+    return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+  }
+  // Cold start during an outage. Only recognize a thread-scoped storage
+  // directory. Compare the entire path below it, including subdirectories.
+  const parts = path.split("/");
+  const index = parts.findIndex((part, i) =>
+    (part === "thread-storage" || part === "storage") &&
+    parts[i + 1] === destination.threadId,
+  );
+  return index < 0 ? undefined : parts.slice(index + 2).join("/");
+}
+
 export function mergeFileTabs(
   tabs: readonly SharedFileTab[],
   incoming: Iterable<SharedFileTab>,
   project: string,
   environmentId: string | null,
+  destination?: { threadId: string; root?: string; pendingPaths?: ReadonlySet<string> },
 ): SharedFileTab[] {
+  const deferred = destination
+    ? unresolvedStoragePaths(tabs, destination.threadId)
+    : new Set<string>();
+  for (const path of destination?.pendingPaths ?? []) deferred.add(path);
   const ids = new Set(tabs.map((tab) => tab.id));
   const keys = new Set(
     tabs.map((tab) => {
@@ -209,11 +260,20 @@ export function mergeFileTabs(
   );
   let changed = false;
   const next = tabs.slice();
-  for (const tab of incoming) {
+  for (const source of incoming) {
+    const tab = storagePreviews.get(source) ?? source;
     if (next.length >= 200) break;
     const identity = fileIdentity(tab, project);
     if (!identity || !isShareableInEnvironment(identity, environmentId)) {
       continue;
+    }
+    if (destination && deferred.size && identity.kind === "host-file-preview") {
+      const owner =
+        tab.kind === "plugin-panel" ? record(tab.fileOpenerOwner) : tab;
+      if (owner?.threadId === destination.threadId) {
+        const relative = storageRelativePath(identity.path, destination);
+        if (relative !== undefined && deferred.has(relative)) continue;
+      }
     }
     const key = identityKey(identity);
     if (!key || keys.has(key) || ids.has(tab.id)) continue;

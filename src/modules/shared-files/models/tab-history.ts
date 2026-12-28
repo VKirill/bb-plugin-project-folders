@@ -44,6 +44,15 @@ export function makeTabHistory() {
       const known = threads.get(threadId);
       const last = known?.projectId === projectId ? known : undefined;
       if (last && snapshot.revision <= last.revision) {
+        // Storage lookup can recover without a BB save. Fill gaps only:
+        // the same revision cannot prove a close or a change of identity.
+        if (snapshot.revision === last.revision) {
+          for (const tab of snapshot.tabs) {
+            if (last.open.has(tab.id)) continue;
+            const identity = fileIdentity(tab, projectId);
+            if (identity) last.open.set(tab.id, identityKey(identity));
+          }
+        }
         if (!pluginWrite) return;
         // A refresh can observe our write (and even a later unrelated save)
         // before updateTabs returns. Confirm the pending close only when the

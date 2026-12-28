@@ -15,6 +15,8 @@
 
 ---
 
+**Shared file tabs** also show files opened from chat storage in other active chats of the same project and environment. Previews use the original host path. No files are copied. Attachments stay local. With sharing enabled, use `bb project-folders pull-file-tabs <thread-id>` to refresh one chat.
+
 ## Why Projects & Sections is a must-have for BB
 
 BB organizes threads by project. Once you manage monorepos, client workspaces, multiple services, research folders, and several connected machines, a flat list quickly turns into noise — and every new chat opens in the project root even when the task belongs in a nested subdirectory.
