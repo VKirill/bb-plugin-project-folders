@@ -1,5 +1,7 @@
 # Third-party notices
 
+src/modules/chat-titles/models/prompt.ts adapts the title prompt and answer cleanup from bb-plugin-retitle (https://github.com/chug2k/bb-plugin-retitle), Copyright (c) 2026 Charles Lee, under the MIT license reproduced below.
+
 folder-browser.tsx adapts the layout and inline folder creation interaction from BB apps/app/src/components/dialogs/RemotePathBrowser.tsx (BB 0.43.1).
 
 Vendored UI components, hooks and utilities derive from BB shared-ui and the BB plugin scaffold.

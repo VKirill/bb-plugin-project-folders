@@ -26,12 +26,14 @@ import {
   type AutoArchiveConfig,
 } from "./auto-archive";
 import { errorText } from "./error-text";
+import { ChatTitlesSettings } from "./src/modules/chat-titles/ui/settings";
 import { RepoHostingSettings } from "./src/modules/repo-hosting/ui";
 
 export const SETTINGS_SECTIONS = [
   "projects",
   "list",
   "autoArchive",
+  "chatTitles",
   "appearance",
   "rules",
   "gitignore",
@@ -68,6 +70,11 @@ const meta = (section: SettingsSection) =>
       icon: "Clock",
       title: t("Автоархив чатов"),
       hint: t("Убирать в архив BB чаты, в которых давно ничего не происходит."),
+    },
+    chatTitles: {
+      icon: "AiContentGenerator01",
+      title: t("Названия чатов"),
+      hint: t("Называть чат по переписке после первого ответа."),
     },
     appearance: {
       icon: "Palette",
@@ -494,6 +501,7 @@ export function SettingsPane({
         </SettingsGroup>
       )}
       {section === "autoArchive" && <AutoArchiveSettings />}
+      {section === "chatTitles" && <ChatTitlesSettings />}
       {section === "cache" && <CacheKeepaliveSettings />}
       {section === "archive" && archive}
       {section === "transfer" && <TransferSettings />}

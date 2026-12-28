@@ -745,5 +745,20 @@
   "Флажок: вернуться к этому": "Marcado para voltar",
   "Поставить флажок": "Marcar",
   "Снять флажок": "Remover marca",
-  "Что-то пошло не так. Повторите попытку.": "Algo deu errado. Tente novamente."
+  "Что-то пошло не так. Повторите попытку.": "Algo deu errado. Tente novamente.",
+  "Названия чатов": "Nomes dos chats",
+  "Называть чат по переписке после первого ответа.": "Dar nome ao chat a partir da conversa após a primeira resposta.",
+  "Автоматические названия": "Nomes automáticos",
+  "Один раз после первого ответа, только в чатах, созданных после включения. Введённые вами названия не меняются.": "Uma vez, após a primeira resposta, e só em chats criados depois de ativar. Os nomes que você digita não são alterados.",
+  "Своя модель для названий": "Modelo próprio para nomes",
+  "Сохраните модель для ручного и автоматического названия чатов. Скрытый чат расходует лимит модели.": "Salve um modelo para nomear chats manual ou automaticamente. Um chat oculto usa a cota do modelo.",
+  "Последние ошибки": "Erros recentes",
+  "До трёх попыток на чат: после ответа агента, с паузой 5 и 30 минут. Смена модели сбрасывает счётчик.": "Até três tentativas por chat, cada uma após uma resposta do agente, com pausas de 5 e 30 minutos. Trocar o modelo zera a contagem.",
+  "Попытки остановлены": "Tentativas encerradas",
+  "Попыток: {n} из {max}": "Tentativas: {n} de {max}",
+  "Назвать по переписке": "Nomear pela conversa",
+  "Вернуть прежнее название": "Restaurar nome anterior",
+  "Придумываю название…": "Escrevendo um nome…",
+  "Новое название: {title}": "Novo nome: {title}",
+  "Название осталось прежним": "O nome continua o mesmo"
 }

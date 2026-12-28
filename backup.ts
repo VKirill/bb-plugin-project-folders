@@ -34,6 +34,7 @@ export const TRANSIENT_TABLES = [
   "thread_moves",
   "section_moves",
   "managed_thread_notifications",
+  "chat_titles",
 ] as const;
 
 const cellSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);

@@ -106,6 +106,7 @@ import {
   SidebarNotice,
   useThreadCommands,
 } from "./src/modules/sidebar-actions";
+import { registerTitleActions } from "./src/modules/chat-titles/ui/register-title-actions";
 import { guardSlot } from "./src/modules/client-errors/ui/slot-guard";
 import {
   createSelectionStore,
@@ -2672,6 +2673,7 @@ export default definePluginApp((app) => {
   registerThreadFlagIcon(app);
   registerThreadFlagAction(app);
   registerSidebarThreadActions(app);
+  registerTitleActions(app);
   app.slots.experimental_threadHeaderRow({
     id: "section-label",
     component: ThreadSectionLabel,

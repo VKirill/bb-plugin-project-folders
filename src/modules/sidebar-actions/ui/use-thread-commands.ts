@@ -2,8 +2,10 @@ import { useMemo } from "react";
 import {
   experimental_useThreadRequests,
   useBbNavigate,
+  useRpc,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
+import type { rpcContract } from "../../../../server";
 import { pfDebug } from "../../../shared/ui/debug-log";
 import { showPluginError } from "../../../shared/ui/notify";
 
@@ -21,6 +23,7 @@ export interface ThreadCommands {
 
 export function useThreadCommands(): ThreadCommands {
   const sdk = useSdk();
+  const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
   const requests = experimental_useThreadRequests();
 
@@ -42,6 +45,8 @@ export function useThreadCommands(): ThreadCommands {
       async rename(threadId, title) {
         pfDebug("thread-commands", "rename", { threadId });
         await sdk.threads.update({ threadId, title });
+        // Automatic naming must not replace a typed title; the rename itself is done.
+        void rpc.call("chat_title_typed", { threadId, title }).catch(() => {});
       },
       async setPinned(threadId, pinned) {
         pfDebug("thread-commands", pinned ? "pin" : "unpin", { threadId });
@@ -80,6 +85,6 @@ export function useThreadCommands(): ThreadCommands {
         }
       },
     }),
-    [sdk, navigate, requests],
+    [sdk, rpc, navigate, requests],
   );
 }

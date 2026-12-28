@@ -1,3 +1,4 @@
+import { chatTitleErrors } from "./chat-titles";
 import { commonErrors } from "./common";
 import { filesErrors } from "./files";
 import { sectionsErrors } from "./sections";
@@ -12,6 +13,7 @@ export const errorCatalog = {
   ...sectionsErrors,
   ...serverErrors,
   ...workingFolderErrors,
+  ...chatTitleErrors,
 };
 export type ErrorId = keyof typeof errorCatalog;
 export type { ErrorText };

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Optionally name new chats from their conversation after the first reply (**Settings → Chat names**, off by default), using a saved model. The manual menu action requires a saved model too. Names typed by the user stay, failed attempts stop after three tries with the reason shown, and **Restore previous name** undoes the change. The model prompt is adapted from [bb-plugin-retitle](https://github.com/chug2k/bb-plugin-retitle) by Charles Lee (MIT).
+
 ## 0.26.4 — 2026-12-27
 
 - Fix infinite retry loop in background history export for archived chats without a section destination (`srv_chat_not_in_tree` / `srv_chat_no_workspace`), clearing stale `pending_native_exports` entries instead of spinning the BB server event loop at 100% CPU.
