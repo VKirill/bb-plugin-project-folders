@@ -16,6 +16,10 @@ export interface SharedFileTab {
   [key: string]: unknown;
 }
 
+// Only the SDK adapter can resolve a storage path. Keep the native tab intact
+// in its own chat and use its host preview only when copying to another chat.
+export const storagePreviews = new WeakMap<SharedFileTab, SharedFileTab>();
+
 export interface SharedFileIdentity {
   kind: "workspace-file-preview" | "host-file-preview";
   environmentId: string;
@@ -146,6 +150,7 @@ export function fileIdentity(
   tab: SharedFileTab,
   project: string,
 ): SharedFileIdentity | null {
+  tab = storagePreviews.get(tab) ?? tab;
   switch (tab.kind) {
     case "workspace-file-preview":
       return workspaceIdentity({
@@ -209,7 +214,8 @@ export function mergeFileTabs(
   );
   let changed = false;
   const next = tabs.slice();
-  for (const tab of incoming) {
+  for (const source of incoming) {
+    const tab = storagePreviews.get(source) ?? source;
     if (next.length >= 200) break;
     const identity = fileIdentity(tab, project);
     if (!identity || !isShareableInEnvironment(identity, environmentId)) {

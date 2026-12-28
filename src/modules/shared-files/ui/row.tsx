@@ -17,9 +17,14 @@ import {
 } from "../contract";
 import { setBounded } from "../models/bounded-map";
 
+// BB's panel store can still expose the previous chat's immutable snapshot
+// on the first render after navigation. Never diff it against the new chat.
+const snapshotOwners = new WeakMap<object, string>();
+
 const PENDING_REMOVAL_LIMIT = 200;
 
 interface PaneState {
+  inherited: boolean;
   keys: string[];
   paths: Map<string, string>;
   /** Tabs removed while the initial watch or a pull was still pending. */
@@ -106,6 +111,11 @@ function Panel({ project, id }: { project: string; id: string }) {
   const active =
     thread.status === "ready" && thread.thread.archivedAt === null;
   const rpc = useRpc<typeof sharedFilesRpc>();
+  const previousOwner = snapshotOwners.get(tabs);
+  const inherited = previousOwner !== undefined && previousOwner !== id;
+  useEffect(() => {
+    if (!inherited) snapshotOwners.set(tabs, id);
+  }, [tabs, id, inherited]);
   const sharedTabs = tabs.filter(isSharedPanelTab);
   const signature = JSON.stringify(sharedTabs.map((tab) => tab.key));
   const tabPaths = new Map<string, string>();
@@ -116,6 +126,7 @@ function Panel({ project, id }: { project: string; id: string }) {
   const stateRef = useRef<PaneState | null>(null);
   if (stateRef.current === null) {
     stateRef.current = {
+      inherited: inherited && sharedTabs.length > 0,
       keys: JSON.parse(signature) as string[],
       paths: tabPaths,
       pendingRemoved: new Map(),
@@ -145,8 +156,12 @@ function Panel({ project, id }: { project: string; id: string }) {
       const result = await rpc.call("project_file_tabs_watch", {
         projectId: project,
         threadId: id,
+        ...(state.inherited ? { inheritedIds: state.keys } : {}),
       });
       state.watchDone = true;
+      // Watch can finish before the panel updates. Only accept an inherited
+      // list as the baseline if the new chat actually saved those keys.
+      if (result.inheritedSaved) state.inherited = false;
       return result;
     });
   }, [active, connected, project, id, rpc]);
@@ -195,7 +210,8 @@ function Panel({ project, id }: { project: string; id: string }) {
     const state = stateRef.current;
     if (!state) return;
     const keys = JSON.parse(signature) as string[];
-    if (!active) {
+    if (!active || (state.inherited && !inherited)) {
+      state.inherited = inherited;
       state.keys = keys;
       state.paths = tabPaths;
       return;
@@ -240,7 +256,7 @@ function Panel({ project, id }: { project: string; id: string }) {
         paneId: state.paneId,
       }),
     );
-  }, [signature, active, project, id, rpc]);
+  }, [signature, inherited, active, project, id, rpc]);
 
   return null;
 }

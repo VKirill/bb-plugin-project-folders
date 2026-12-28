@@ -21,6 +21,7 @@ export type {
 } from "../repositories/thread-tabs";
 
 export interface SharedFilesSyncInput {
+  inheritedIds?: string[];
   removed?: string[];
   removedPaths?: Record<string, string>;
   projectId: string;
@@ -36,6 +37,7 @@ export interface SharedFilesChangedInput extends SharedFilesSyncInput {
 }
 
 export interface SharedFilesSyncResult {
+  inheritedSaved?: boolean;
   synced: boolean;
   version: number;
 }
@@ -478,7 +480,10 @@ export function makeSharedFilesService(
     if (!current) return result(input.projectId, false);
     const snapshot = await repository.getTabs(current.id);
     history.observe(input.projectId, current.id, snapshot);
-    return result(input.projectId, true);
+    const response = result(input.projectId, true);
+    if (!input.inheritedIds) return response;
+    const saved = new Set(snapshot.tabs.map((tab) => tab.id));
+    return { ...response, inheritedSaved: input.inheritedIds.every((id) => saved.has(id)) };
   }
 
   /** Reads a chat's tabs after each save, so its history has no gaps. */

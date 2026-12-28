@@ -357,3 +357,37 @@ it("sends the removed file path for a plugin viewer closed before initial watch"
     }),
   );
 });
+
+it("does not treat the previous chat's panel snapshot as a local close", async () => {
+  panelState.tabs = [fileTab("tsconfig.node.json")];
+  const view = render(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(2));
+  rpcCalls.length = 0;
+  const next = <SharedFiles {...props()} threadId="next" />;
+  view.rerender(next);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} threadId="next" />);
+  await waitFor(() => expect(rpcCalls[1]).toEqual({
+    method: "project_file_tabs_pull",
+    input: {projectId:"project", threadId:"next"},
+  }));
+  expect(rpcCalls).toHaveLength(2);
+});
+
+it("waits for the new panel even if watch and pull finish first", async () => {
+  panelState.tabs = [fileTab("old")];
+  const view = render(<SharedFiles {...props()} />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(2));
+  rpcCalls.length = 0;
+  view.rerender(<SharedFiles {...props()} threadId="next" />);
+  await waitFor(() => expect(rpcCalls).toHaveLength(2));
+  expect(rpcCalls[0]?.input).toMatchObject({ inheritedIds: ["old"] });
+  panelState.tabs = [fileTab("new")];
+  view.rerender(<SharedFiles {...props()} threadId="next" />);
+  panelState.tabs = [];
+  view.rerender(<SharedFiles {...props()} threadId="next" />);
+  await waitFor(() => expect(rpcCalls[2]?.input).toMatchObject({
+    removed: ["new"], added: [],
+  }));
+  expect(rpcCalls).toHaveLength(3);
+});

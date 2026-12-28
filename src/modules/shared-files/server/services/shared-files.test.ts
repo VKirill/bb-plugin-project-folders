@@ -887,3 +887,9 @@ it("invalidates a pending close when the restored tab is closed and reopened by 
   expect(tabs.a).toEqual([info, file("shared")]);
   expect(tabs.b).toEqual([info, file("shared")]);
 });
+
+it("only accepts inherited keys actually saved in this chat", async () => {
+  const { service } = setup({rows: [row("b")], tabs: { b: [info, file("same")] }});
+  expect(await service.watch({...at("b"), inheritedIds:["same", "old"]})).toMatchObject({ inheritedSaved: false });
+  expect(await service.watch({...at("b"), inheritedIds:["same"]})).toMatchObject({ inheritedSaved: true });
+});

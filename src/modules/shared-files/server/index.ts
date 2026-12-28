@@ -11,6 +11,7 @@ export type {
 } from "./repositories/thread-tabs";
 
 interface SdkLike {
+  environments?: Parameters<typeof makeThreadTabsRepository>[1];
   threads: Parameters<typeof makeThreadTabsRepository>[0];
   subscribe?(args: {
     event: "thread:changed";
@@ -31,7 +32,7 @@ export function createSharedFilesModule(
   debug?: (message: string) => void,
 ) {
   const service = makeSharedFilesService(
-    makeThreadTabsRepository(sdk.threads),
+    makeThreadTabsRepository(sdk.threads, sdk.environments),
     {
       announce: (projectId, version) =>
         publish(SHARED_FILES_CHANNEL, { projectId, version }),

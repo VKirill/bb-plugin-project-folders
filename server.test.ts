@@ -4023,3 +4023,13 @@ describe("windows device paths on a POSIX hub", () => {
     }
   });
 });
+
+it("does not pull tabs from the CLI when project sharing is off", async () => {
+  const h = await setup();
+  try {
+    const result = await h.harness.behavior.runCli(["pull-file-tabs", "t1"]);
+    expect(JSON.parse(result.stdout!)).toEqual({ synced: false, disabled: true });
+  } finally {
+    await h.harness.lifecycle.dispose();
+  }
+});
