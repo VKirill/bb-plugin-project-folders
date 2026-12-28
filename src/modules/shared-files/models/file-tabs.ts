@@ -199,8 +199,8 @@ export function isShareableInEnvironment(
   return identity.environmentId === environmentId;
 }
 
-// A path suffix is only a reason to defer a possible copy back to its
-// source. Never use it as proof of identity for a cross-chat close.
+// Unresolved paths only guard against copies returning to their owner.
+// Never use them as proof of identity for a cross-chat close.
 export function unresolvedStoragePaths(
   tabs: readonly SharedFileTab[],
   threadId: string,
@@ -219,6 +219,25 @@ export function unresolvedStoragePaths(
     if (path) paths.add(path);
   }
   return paths;
+}
+
+function storageRelativePath(
+  absolute: string,
+  destination: { threadId: string; root?: string },
+): string | undefined {
+  const path = absolute.replaceAll("\\", "/");
+  if (destination.root !== undefined) {
+    const prefix = destination.root.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
+    return path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+  }
+  // Cold start during an outage. Only recognize a thread-scoped storage
+  // directory. Compare the entire path below it, including subdirectories.
+  const parts = path.split("/");
+  const index = parts.findIndex((part, i) =>
+    (part === "thread-storage" || part === "storage") &&
+    parts[i + 1] === destination.threadId,
+  );
+  return index < 0 ? undefined : parts.slice(index + 2).join("/");
 }
 
 export function mergeFileTabs(
@@ -252,14 +271,8 @@ export function mergeFileTabs(
       const owner =
         tab.kind === "plugin-panel" ? record(tab.fileOpenerOwner) : tab;
       if (owner?.threadId === destination.threadId) {
-        const path = identity.path.replaceAll("\\", "/");
-        const root = destination.root?.replaceAll("\\", "/").replace(/\/+$/, "");
-        if (root !== undefined) {
-          if (path.startsWith(root + "/") && deferred.has(path.slice(root.length + 1))) continue;
-        } else if (Array.from(deferred).some((relative) => path.endsWith("/" + relative))) {
-          // Cold start with no verified location: defer ambiguous returns.
-          continue;
-        }
+        const relative = storageRelativePath(identity.path, destination);
+        if (relative !== undefined && deferred.has(relative)) continue;
       }
     }
     const key = identityKey(identity);

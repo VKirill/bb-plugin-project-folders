@@ -42,7 +42,14 @@ it("listens for tab changes only once the feature is used, until disposed", asyn
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
-it.each(["copy close", "original close", "cold close", "lookup outage"])(
+it.each([
+  "copy close",
+  "original close",
+  "cold close",
+  "lookup outage",
+  "cold outage",
+  "cold outage after close",
+])(
   "shares bound storage previews across chats – %s",
   async (scenario) => {
     const rows = ["a", "b", "c"].map((id) => ({
@@ -89,6 +96,7 @@ it.each(["copy close", "original close", "cold close", "lookup outage"])(
     const tabs: Record<string, any[]> = { a: original, b: [], c: [] };
     const revisions: Record<string, number> = { a: 1, b: 1, c: 1 };
     let hostId = "wrong";
+    let unavailable = false;
     const start = () =>
       createSharedFilesModule(
         {
@@ -96,10 +104,10 @@ it.each(["copy close", "original close", "cold close", "lookup outage"])(
           threads: {
             get: async ({ threadId }) => rows.find((r) => r.id === threadId)!,
             list: async () => rows,
-            storageLocation: async () => ({
-              hostId,
-              storageRootPath: "/bb/storage/a",
-            }),
+            storageLocation: async () => {
+              if (unavailable) throw new Error("storage unavailable");
+              return { hostId, storageRootPath: "/bb/storage/a" };
+            },
             tabs: {
               get: async ({ threadId }) => ({
                 tabs: tabs[threadId]!,
@@ -117,6 +125,32 @@ it.each(["copy close", "original close", "cold close", "lookup outage"])(
     const module = start();
     const pull = (threadId: string) =>
       module.service.pull({ threadId, projectId: "p" });
+    if (scenario.startsWith("cold outage")) {
+      // Pre-existing host tabs from another session. No lookup has succeeded.
+      const hostTab = (path: string) => ({
+        kind: "host-file-preview",
+        id: path,
+        path,
+        environmentId: "env",
+        hostId: "host",
+        threadId: "a",
+      });
+      const unrelated = hostTab("/bb/storage/a/reports/doc.pdf");
+      const outside = hostTab("/work/doc.pdf");
+      const root = scenario === "cold outage" ? "/bb/storage/a/" : "C:\\bb\\thread-storage\\a\\";
+      tabs.b = [hostTab(root + "doc.pdf"), unrelated, outside];
+      const closed = scenario === "cold outage after close";
+      tabs.a = closed ? [] : [pdf];
+      unavailable = true;
+      await module.service.pull({
+        threadId: "a",
+        projectId: "p",
+        ...(closed ? { removed: ["pdf"], removedPaths: { pdf: "doc.pdf" } } : {}),
+      });
+      expect(tabs.a).toEqual(closed ? [unrelated, outside] : [pdf, unrelated, outside]);
+      expect(tabs.b).toHaveLength(3);
+      return;
+    }
     await pull("b");
     expect(tabs.b).toEqual([]);
     hostId = "host";
