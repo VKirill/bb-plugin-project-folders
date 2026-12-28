@@ -18,13 +18,14 @@ import {
 import { setBounded } from "../models/bounded-map";
 
 // BB's panel store can still expose the previous chat's immutable snapshot
-// on the first render after navigation. Never diff it against the new chat.
+// on the first render after navigation. Check it against the saved keys before reporting closes.
 const snapshotOwners = new WeakMap<object, string>();
 
 const PENDING_REMOVAL_LIMIT = 200;
 
 interface PaneState {
   inherited: boolean;
+  candidate?: { ids: string[]; removed: Map<string, string | null> };
   keys: string[];
   paths: Map<string, string>;
   /** Tabs removed while the initial watch or a pull was still pending. */
@@ -156,12 +157,25 @@ function Panel({ project, id }: { project: string; id: string }) {
       const result = await rpc.call("project_file_tabs_watch", {
         projectId: project,
         threadId: id,
-        ...(state.inherited ? { inheritedIds: state.keys } : {}),
+        ...(state.candidate || state.inherited
+          ? { inheritedIds: state.candidate?.ids ?? state.keys }
+          : {}),
       });
       state.watchDone = true;
       // Watch can finish before the panel updates. Only accept an inherited
       // list as the baseline if the new chat actually saved those keys.
-      if (result.inheritedSaved) state.inherited = false;
+      const candidate = state.candidate?.removed;
+      state.candidate = undefined;
+      if (result.inheritedSaved) {
+        state.inherited = false;
+        if (candidate?.size) {
+          for (const [key, path] of candidate) {
+            setBounded(state.pendingRemoved, key, path, PENDING_REMOVAL_LIMIT);
+          }
+          // Run inside the watch task so the queued pull cannot overtake us.
+          return reportChange(state, [], [...candidate.keys()], result.version);
+        }
+      }
       return result;
     });
   }, [active, connected, project, id, rpc]);
@@ -211,6 +225,13 @@ function Panel({ project, id }: { project: string; id: string }) {
     if (!state) return;
     const keys = JSON.parse(signature) as string[];
     if (!active || (state.inherited && !inherited)) {
+      if (active && !state.watchDone) {
+        state.candidate = { ids: state.keys, removed: new Map() };
+        for (const key of state.keys) {
+          if (!keys.includes(key))
+            state.candidate.removed.set(key, state.paths.get(key) ?? null);
+        }
+      }
       state.inherited = inherited;
       state.keys = keys;
       state.paths = tabPaths;
@@ -232,31 +253,39 @@ function Panel({ project, id }: { project: string; id: string }) {
         );
       }
     }
-    if (added.length && state.pendingRemoved.size > 0) {
+    if (added.length) {
       // Only cancel when the exact same tab key reopens; another viewer ID for
       // the same path may be a different revision (e.g. working tree vs HEAD).
       for (const key of added) {
+        state.candidate?.removed.delete(key);
         state.pendingRemoved.delete(key);
       }
     }
     state.keys = keys;
     state.paths = tabPaths;
     const base = state.version;
-    enqueue(state, () =>
-      rpc.call("project_file_tabs_changed", {
-        projectId: project,
-        threadId: id,
-        added,
-        removed,
-        visible: Array.from(visiblePanes)
-          .filter((pane) => pane.project === project)
-          .map((pane) => pane.id)
-          .slice(0, 200),
-        base,
-        paneId: state.paneId,
-      }),
-    );
+    enqueue(state, () => reportChange(state, added, removed, base));
   }, [signature, inherited, active, project, id, rpc]);
+
+  function reportChange(
+    state: PaneState,
+    added: string[],
+    removed: string[],
+    base: number,
+  ) {
+    return rpc.call("project_file_tabs_changed", {
+      projectId: project,
+      threadId: id,
+      added,
+      removed,
+      visible: Array.from(visiblePanes)
+        .filter((pane) => pane.project === project)
+        .map((pane) => pane.id)
+        .slice(0, 200),
+      base,
+      paneId: state.paneId,
+    });
+  }
 
   return null;
 }

@@ -5,6 +5,7 @@ import {
   identityKey,
   mergeFileTabs,
   removeFileTabs,
+  unresolvedStoragePaths,
   type SharedFileTab,
 } from "../../models/file-tabs";
 import { makeTabHistory } from "../../models/tab-history";
@@ -284,10 +285,11 @@ export function makeSharedFilesService(
       const look = (tabs: readonly SharedFileTab[]) => {
         for (const key of filesIn(input.projectId, tabs).keys()) seen.add(key);
       };
-      const start = await repository.getTabs(current.id);
+      const start = await repository.getTabs(current.id, Boolean(removedPaths?.size));
       history.observe(input.projectId, current.id, start);
       look(start.tabs);
 
+      const pendingPaths = unresolvedStoragePaths(start.tabs, current.id);
       const startIds = new Set(start.tabs.map((tab) => tab.id));
       for (const id of excluded) {
         if (startIds.has(id)) continue;
@@ -299,6 +301,7 @@ export function makeSharedFilesService(
         const removedPath = removedPaths?.get(id);
         if (removedPath) {
           excludedPaths.add(removedPath);
+          pendingPaths.add(removedPath);
           continue;
         }
         // Without a known identity or path, an equivalent view under another
@@ -341,7 +344,11 @@ export function makeSharedFilesService(
           const missing = Array.from(incoming).flatMap(([key, tab]) =>
             seen.has(key) ? [] : [tab],
           );
-          return mergeFileTabs(tabs, missing, input.projectId, environmentId);
+          return mergeFileTabs(tabs, missing, input.projectId, environmentId, {
+            threadId: current.id,
+            pendingPaths,
+            root: repository.storageRootHint?.(current.id, environmentId),
+          });
         });
       } catch {
         failures += 1;
@@ -441,7 +448,10 @@ export function makeSharedFilesService(
           rows.filter((row) => row.id !== current.id && visible.has(row.id)),
           async (row) => {
             await modifyTabs(input.projectId, row, (tabs, environmentId) =>
-              mergeFileTabs(tabs, opened, input.projectId, environmentId),
+              mergeFileTabs(tabs, opened, input.projectId, environmentId, {
+                threadId: row.id,
+                root: repository.storageRootHint?.(row.id, environmentId),
+              }),
             );
           },
         );

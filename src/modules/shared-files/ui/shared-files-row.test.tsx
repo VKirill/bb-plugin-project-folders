@@ -391,3 +391,45 @@ it("waits for the new panel even if watch and pull finish first", async () => {
   }));
   expect(rpcCalls).toHaveLength(3);
 });
+
+it.each([true, false])(
+  "checks the first panel change before pulling when inheritedSaved is %s",
+  async (inheritedSaved) => {
+    panelState.tabs = [fileTab("x")];
+    const view = render(<SharedFiles {...props()} />);
+    await waitFor(() => expect(rpcCalls).toHaveLength(2));
+    rpcCalls.length = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const watch = vi
+      .spyOn(rpc, "call")
+      .mockImplementationOnce(async (method, input) => {
+        rpcCalls.push({ method, input });
+        await gate;
+        return { synced: true, version: 5, inheritedSaved };
+      });
+    view.rerender(<SharedFiles {...props()} threadId="next" />);
+    await waitFor(() =>
+      expect(rpcCalls[0]?.input).toMatchObject({ inheritedIds: ["x"] }),
+    );
+    panelState.tabs = [];
+    view.rerender(<SharedFiles {...props()} threadId="next" />);
+    release();
+    await waitFor(() =>
+      expect(rpcCalls.at(-1)?.method).toBe("project_file_tabs_pull"),
+    );
+    watch.mockRestore();
+    if (inheritedSaved) {
+      expect(rpcCalls[1]).toMatchObject({
+        method: "project_file_tabs_changed",
+        input: { threadId: "next", removed: ["x"] },
+      });
+      expect(rpcCalls[2]?.input).toMatchObject({ removed: ["x"] });
+    } else {
+      expect(rpcCalls).toHaveLength(2);
+      expect(rpcCalls[1]?.input).not.toHaveProperty("removed");
+    }
+  },
+);

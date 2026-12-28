@@ -199,12 +199,39 @@ export function isShareableInEnvironment(
   return identity.environmentId === environmentId;
 }
 
+// A path suffix is only a reason to defer a possible copy back to its
+// source. Never use it as proof of identity for a cross-chat close.
+export function unresolvedStoragePaths(
+  tabs: readonly SharedFileTab[],
+  threadId: string,
+): Set<string> {
+  const paths = new Set<string>();
+  for (const tab of tabs) {
+    if (storagePreviews.has(tab)) continue;
+    const owner =
+      tab.kind === "plugin-panel" ? record(tab.fileOpenerOwner) : tab;
+    if (
+      owner?.kind !== "thread-storage-file-preview" ||
+      owner.threadId !== threadId
+    )
+      continue;
+    const path = text(owner === tab ? tab.path : record(owner.tab)?.path);
+    if (path) paths.add(path);
+  }
+  return paths;
+}
+
 export function mergeFileTabs(
   tabs: readonly SharedFileTab[],
   incoming: Iterable<SharedFileTab>,
   project: string,
   environmentId: string | null,
+  destination?: { threadId: string; root?: string; pendingPaths?: ReadonlySet<string> },
 ): SharedFileTab[] {
+  const deferred = destination
+    ? unresolvedStoragePaths(tabs, destination.threadId)
+    : new Set<string>();
+  for (const path of destination?.pendingPaths ?? []) deferred.add(path);
   const ids = new Set(tabs.map((tab) => tab.id));
   const keys = new Set(
     tabs.map((tab) => {
@@ -220,6 +247,20 @@ export function mergeFileTabs(
     const identity = fileIdentity(tab, project);
     if (!identity || !isShareableInEnvironment(identity, environmentId)) {
       continue;
+    }
+    if (destination && deferred.size && identity.kind === "host-file-preview") {
+      const owner =
+        tab.kind === "plugin-panel" ? record(tab.fileOpenerOwner) : tab;
+      if (owner?.threadId === destination.threadId) {
+        const path = identity.path.replaceAll("\\", "/");
+        const root = destination.root?.replaceAll("\\", "/").replace(/\/+$/, "");
+        if (root !== undefined) {
+          if (path.startsWith(root + "/") && deferred.has(path.slice(root.length + 1))) continue;
+        } else if (Array.from(deferred).some((relative) => path.endsWith("/" + relative))) {
+          // Cold start with no verified location: defer ambiguous returns.
+          continue;
+        }
+      }
     }
     const key = identityKey(identity);
     if (!key || keys.has(key) || ids.has(tab.id)) continue;

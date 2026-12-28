@@ -42,105 +42,141 @@ it("listens for tab changes only once the feature is used, until disposed", asyn
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
-it("shares only bound storage previews in the source environment and preserves the original tabs", async () => {
-  const rows = ["a", "b", "c"].map((id) => ({
-    id,
-    projectId: "p",
-    environmentId: id === "c" ? "other" : "env",
-    archivedAt: null,
-  }));
-  const storage = {
-    kind: "thread-storage-file-preview",
-    threadId: "a",
-    environmentId: "env",
-    lineRange: null,
-    isPinned: false,
-  };
-  const paths = [
-    "gallery/index.html",
-    "../escape",
-    "a\\..\\escape",
-    "/absolute",
-    "Attachments/private",
-    "x:y",
-  ];
-  const pdf = {
-    kind: "plugin-panel",
-    id: "pdf",
-    pluginId: "pdf-preview",
-    actionId: "file-opener:pdf",
-    title: "doc.pdf",
-    fileOpenerOwner: { ...storage, tab: { path: "doc.pdf", lineRange: null } },
-    paramsJson: JSON.stringify({
-      path: "doc.pdf",
-      source: { kind: "thread-storage", threadId: "a", environmentId: "env" },
-    }),
-  };
-  const original = [
-    ...paths.map((path) => ({ ...storage, path, id: path })),
-    pdf,
-    { ...storage, threadId: "foreign", id: "wrong", path: "other" },
-  ];
-  const tabs: Record<string, any[]> = { a: original, b: [], c: [] };
-  const revisions: Record<string, number> = { a: 1, b: 1, c: 1 };
-  let hostId = "wrong";
-  const module = createSharedFilesModule(
-    {
-      environments: { get: async () => ({ hostId: "host" }) },
-      threads: {
-        get: async ({ threadId }) => rows.find((r) => r.id === threadId)!,
-        list: async () => rows,
-        storageLocation: async () => ({
-          hostId,
-          storageRootPath: "/bb/storage/a",
-        }),
-        tabs: {
-          get: async ({ threadId }) => ({
-            tabs: tabs[threadId]!,
-            revision: revisions[threadId]!,
-          }),
-          update: async ({ threadId, tabs: next }) => ({
-            tabs: (tabs[threadId] = next),
-            revision: ++revisions[threadId]!,
-          }),
-        },
+it.each(["copy close", "original close", "cold close", "lookup outage"])(
+  "shares bound storage previews across chats – %s",
+  async (scenario) => {
+    const rows = ["a", "b", "c"].map((id) => ({
+      id,
+      projectId: "p",
+      environmentId: id === "c" ? "other" : "env",
+      archivedAt: null,
+    }));
+    const storage = {
+      kind: "thread-storage-file-preview",
+      threadId: "a",
+      environmentId: "env",
+      lineRange: null,
+      isPinned: false,
+    };
+    const paths = [
+      "gallery/index.html",
+      "../escape",
+      "a\\..\\escape",
+      "/absolute",
+      "Attachments/private",
+      "x:y",
+    ];
+    const pdf = {
+      kind: "plugin-panel",
+      id: "pdf",
+      pluginId: "pdf-preview",
+      actionId: "file-opener:pdf",
+      title: "doc.pdf",
+      fileOpenerOwner: {
+        ...storage,
+        tab: { path: "doc.pdf", lineRange: null },
       },
-    },
-    vi.fn(),
-  );
-  const pull = (threadId: string) =>
-    module.service.pull({ threadId, projectId: "p" });
-  await pull("b");
-  expect(tabs.b).toEqual([]);
-  hostId = "host";
-  await pull("c");
-  expect(tabs.c).toEqual([]);
-  await pull("b");
-  await pull("b");
-  expect(tabs.b).toHaveLength(2);
-  expect(tabs.b![0]).toMatchObject({
-    kind: "host-file-preview",
-    path: "/bb/storage/a/gallery/index.html",
-    hostId: "host",
-    environmentId: "env",
-    threadId: "a",
-  });
-  expect(JSON.parse(tabs.b![1].paramsJson)).toMatchObject({
-    path: "/bb/storage/a/doc.pdf",
-    source: { kind: "host", experimental_hostId: "host" },
-  });
-  await pull("a");
-  expect(tabs.a).toBe(original);
-  const [closed] = tabs.b!.splice(0, 1);
-  revisions.b!++;
-  await module.service.changed({
-    threadId: "b",
-    projectId: "p",
-    base: Date.now() + 1000,
-    paneId: "b",
-    added: [],
-    removed: [closed.id],
-    visible: [],
-  });
-  expect(tabs.a).toEqual(original.slice(1));
-});
+      paramsJson: JSON.stringify({
+        path: "doc.pdf",
+        source: { kind: "thread-storage", threadId: "a", environmentId: "env" },
+      }),
+    };
+    const original = [
+      ...paths.map((path) => ({ ...storage, path, id: path })),
+      pdf,
+      { ...storage, threadId: "foreign", id: "wrong", path: "other" },
+    ];
+    const tabs: Record<string, any[]> = { a: original, b: [], c: [] };
+    const revisions: Record<string, number> = { a: 1, b: 1, c: 1 };
+    let hostId = "wrong";
+    const start = () =>
+      createSharedFilesModule(
+        {
+          environments: { get: async () => ({ hostId: "host" }) },
+          threads: {
+            get: async ({ threadId }) => rows.find((r) => r.id === threadId)!,
+            list: async () => rows,
+            storageLocation: async () => ({
+              hostId,
+              storageRootPath: "/bb/storage/a",
+            }),
+            tabs: {
+              get: async ({ threadId }) => ({
+                tabs: tabs[threadId]!,
+                revision: revisions[threadId]!,
+              }),
+              update: async ({ threadId, tabs: next }) => ({
+                tabs: (tabs[threadId] = next),
+                revision: ++revisions[threadId]!,
+              }),
+            },
+          },
+        },
+        vi.fn(),
+      );
+    const module = start();
+    const pull = (threadId: string) =>
+      module.service.pull({ threadId, projectId: "p" });
+    await pull("b");
+    expect(tabs.b).toEqual([]);
+    hostId = "host";
+    await pull("c");
+    expect(tabs.c).toEqual([]);
+    await pull("b");
+    await pull("b");
+    expect(tabs.b).toHaveLength(2);
+    expect(tabs.b![0]).toMatchObject({
+      kind: "host-file-preview",
+      path: "/bb/storage/a/gallery/index.html",
+      hostId: "host",
+      environmentId: "env",
+      threadId: "a",
+    });
+    expect(JSON.parse(tabs.b![1].paramsJson)).toMatchObject({
+      path: "/bb/storage/a/doc.pdf",
+      source: { kind: "host", experimental_hostId: "host" },
+    });
+    await pull("a");
+    expect(tabs.a).toBe(original);
+    if (scenario === "cold close") {
+      tabs.a = original.filter((tab) => tab !== pdf);
+      revisions.a!++;
+      await start().service.pull({
+        projectId: "p",
+        threadId: "a",
+        removed: ["pdf"],
+        removedPaths: { pdf: "doc.pdf" },
+      });
+      expect(tabs.a).toEqual(original.filter((tab) => tab !== pdf));
+      expect(tabs.b).toHaveLength(2);
+      return;
+    }
+    if (scenario === "lookup outage") {
+      const unrelated = { ...tabs.b![0], path: "/bb/storage/a/reports/doc.pdf", id: "other" };
+      tabs.b!.push(unrelated);
+      revisions.b!++;
+      hostId = "wrong";
+      await pull("a");
+      expect(tabs.a).toEqual([...original, unrelated]);
+      hostId = "host";
+      await pull("a");
+      expect(tabs.a).toEqual([...original, unrelated]);
+      return;
+    }
+    const threadId = scenario === "original close" ? "a" : "b";
+    const closed = tabs[threadId]![0];
+    tabs[threadId] = tabs[threadId]!.slice(1);
+    revisions[threadId]!++;
+    await module.service.changed({
+      threadId,
+      projectId: "p",
+      base: Date.now() + 1000,
+      paneId: threadId,
+      added: [],
+      removed: [closed.id],
+      visible: [],
+    });
+    expect(tabs.a).toEqual(original.slice(1));
+    expect(tabs.b).toHaveLength(1);
+  },
+);

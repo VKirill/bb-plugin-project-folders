@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { setBounded } from "../../models/bounded-map";
 import { listAll } from "../../../../../list-all";
 import { storagePreviews, type SharedFileTab } from "../../models/file-tabs";
 
@@ -17,7 +18,8 @@ export interface SharedFilesTabSnapshot {
 export interface SharedFilesRepository {
   listThreads(projectId: string): Promise<SharedFilesThreadRow[]>;
   getThread(threadId: string): Promise<SharedFilesThreadRow | null>;
-  getTabs(threadId: string): Promise<SharedFilesTabSnapshot>;
+  storageRootHint?(threadId: string, environmentId: string | null): string | undefined;
+  getTabs(threadId: string, checkStorage?: boolean): Promise<SharedFilesTabSnapshot>;
   updateTabs(args: {
     threadId: string;
     expectedRevision: number;
@@ -56,9 +58,13 @@ export function makeThreadTabsRepository(
     get(args: { environmentId: string }): Promise<{ hostId: string | null }>;
   },
 ): SharedFilesRepository {
+  // A previously verified root can disambiguate paths during an outage.
+  // Never use this hint to create a preview or propagate a close.
+  const roots = new Map<string, { environmentId: string; root: string }>();
   async function resolveStorage(
     threadId: string,
     snapshot: { revision: number; tabs: unknown[] },
+    checkStorage = false,
   ) {
     // SDK snapshots can reuse object references. Scope resolved previews to
     // this read so a moved chat cannot retain an old storage binding.
@@ -68,7 +74,7 @@ export function makeThreadTabsRepository(
     const files = tabs.filter(
       (tab) => storageOwner(tab)?.threadId === threadId,
     );
-    if (files.length && threads.storageLocation && environments) {
+    if ((files.length || checkStorage) && threads.storageLocation && environments) {
       try {
         const { environmentId } = await threads.get({ threadId });
         if (environmentId) {
@@ -77,6 +83,10 @@ export function makeThreadTabsRepository(
             environments.get({ environmentId }),
           ]);
           if (location.hostId && location.hostId === environment.hostId) {
+            const root = location.storageRootPath;
+            if (posix.isAbsolute(root) || win32.isAbsolute(root)) {
+              setBounded(roots, threadId, { environmentId, root }, 500);
+            }
             for (const file of files) {
               const preview = storagePreview(
                 file,
@@ -104,9 +114,13 @@ export function makeThreadTabsRepository(
       const row = await threads.get({ threadId });
       return row ?? null;
     },
-    getTabs: async (threadId) => {
+    storageRootHint: (threadId, environmentId) => {
+      const hint = roots.get(threadId);
+      return hint && hint.environmentId === environmentId ? hint.root : undefined;
+    },
+    getTabs: async (threadId, checkStorage) => {
       const snapshot = await threads.tabs.get({ threadId });
-      return resolveStorage(threadId, snapshot);
+      return resolveStorage(threadId, snapshot, checkStorage);
     },
     updateTabs: async (args) => {
       const snapshot = await threads.tabs.update(args);
