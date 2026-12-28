@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.6 — 2026-12-28
+
+- Keep shared file tabs visible when switching chats (#55, @Karatt)
+
 ## 0.26.5 — 2026-12-28
 
 - Name new chats from their conversation (#52, @Karatt)
