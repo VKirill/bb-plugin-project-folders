@@ -166,3 +166,64 @@ it("closes only the same revision even though bb reuses the tab id", () => {
     info,
   ]);
 });
+
+function markdown(threadId: string, kind = "working-tree") {
+  const path = "docs/moderation/guide.md";
+  const source = {
+    kind: "workspace",
+    environmentId: "env-one",
+    projectId: null,
+    threadId,
+  };
+  const paramsJson = JSON.stringify({ path, source });
+  return viewer({
+    pluginId: "inline-comments",
+    actionId: "file-opener:markdown-comments",
+    id:
+      "plugin-panel:" +
+      encodeURIComponent(
+        "inline-comments:file-opener:markdown-comments:" + paramsJson,
+      ) +
+      ":none",
+    paramsJson,
+    fileOpenerOwner: {
+      ...source,
+      kind: "workspace-file-preview",
+      tab: { path, source: { kind }, lineRange: null },
+    },
+  });
+}
+
+it("uses the same tab ID as opening the shared workspace file locally", () => {
+  const from = markdown("a");
+  const local = markdown("b");
+  const copied = mergeFileTabs([], [from], "project", "env-one", {
+    threadId: "b",
+  });
+  expect(copied).toEqual([local]);
+  expect(from).toEqual(markdown("a"));
+  expect(
+    mergeFileTabs(copied, [from], "project", "env-one", { threadId: "b" }),
+  ).toBe(copied);
+});
+
+it("repairs old shared copies while keeping local viewer state and distinct revisions", () => {
+  const local = { ...markdown("b"), title: "Local title" };
+  const repair = (tabs: SharedFileTab[]) =>
+    mergeFileTabs(tabs, [], "project", "env-one", { threadId: "b" });
+  expect(repair([markdown("a"), info, local, markdown("c")])).toEqual([
+    info,
+    local,
+  ]);
+  expect(repair([markdown("a"), markdown("c")])).toEqual([markdown("b")]);
+  const head = markdown("b", "head");
+  expect(repair([markdown("a"), head])).toEqual([markdown("a"), head]);
+  expect(repair([markdown("a", "head"), local])).toEqual([
+    markdown("a", "head"),
+    local,
+  ]);
+  const foreign = [markdown("a")];
+  expect(
+    mergeFileTabs(foreign, [], "project", "env-two", { threadId: "b" }),
+  ).toBe(foreign);
+});

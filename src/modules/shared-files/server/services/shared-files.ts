@@ -60,7 +60,7 @@ const MARK_LIMIT = 500;
 
 /** What this service last did to a file in a chat; its pane will report it back. */
 type Mark =
-  | { state: "open"; tabId: string; version: number }
+  | { state: "open" | "repaired"; tabId: string; version: number }
   | { state: "closed" };
 
 function isRevisionConflict(error: unknown): boolean {
@@ -161,9 +161,12 @@ export function makeSharedFilesService(
   ) {
     const marks = marksFor(threadId);
     for (const [key, tabId] of after) {
-      if (before.has(key)) continue;
+      // An ID repair also emits a panel addition. Do not record it as
+      // a fresh user open that could override a concurrent close.
+      if (before.get(key) === tabId) continue;
       const version = ledgerFor(projectId).tick();
-      setBounded(marks, key, { state: "open", tabId, version }, MARK_LIMIT);
+      const state = before.has(key) ? "repaired" : "open";
+      setBounded(marks, key, { state, tabId, version }, MARK_LIMIT);
     }
     for (const key of before.keys()) {
       if (!after.has(key)) {
@@ -424,7 +427,7 @@ export function makeSharedFilesService(
         const key = keyOf(input.projectId, tab);
         if (!key || staleKeys.has(key)) return false;
         const mark = marks.get(key);
-        if (mark?.state === "open" && mark.tabId === tab.id) {
+        if (mark && mark.state !== "closed" && mark.tabId === tab.id) {
           // Our own copy, not a user action; drop it if the file closed since.
           const latest = ledger.latest(key);
           if (latest?.state === "closed" && latest.version > mark.version) {

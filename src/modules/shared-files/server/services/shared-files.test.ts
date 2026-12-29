@@ -893,3 +893,35 @@ it("only accepts inherited keys actually saved in this chat", async () => {
   expect(await service.watch({...at("b"), inheritedIds:["same", "old"]})).toMatchObject({ inheritedSaved: false });
   expect(await service.watch({...at("b"), inheritedIds:["same"]})).toMatchObject({ inheritedSaved: true });
 });
+
+it("does not propagate a close when BB reports a shared viewer ID repair", async () => {
+  const path = "docs/guide.md";
+  const source = { kind: "workspace", environmentId: "env-one", projectId: null, threadId: "a" };
+  const paramsJson = JSON.stringify({ path, source });
+  const tab = {
+    kind: "plugin-panel",
+    pluginId: "viewer",
+    actionId: "file-opener:markdown",
+    paramsJson,
+    id: "plugin-panel:" + encodeURIComponent("viewer:file-opener:markdown:" + paramsJson) + ":none",
+    fileOpenerOwner: {
+      ...source, kind: "workspace-file-preview",
+      tab: { path, source: { kind: "working-tree" } },
+    },
+  };
+  const { service, tabs } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tab], b: [tab] },
+  });
+  const target = { projectId: "project", threadId: "b" };
+  const { version } = await service.watch(target);
+  await service.pull(target);
+  const local = tabs.b![0]!;
+  expect(local.id).not.toBe(tab.id);
+  await service.changed({
+    ...target, paneId: "b", base: version,
+    added: [local.id], removed: [tab.id], visible: ["a"],
+  });
+  expect(tabs.a).toEqual([tab]);
+  expect(tabs.b).toEqual([local]);
+});
