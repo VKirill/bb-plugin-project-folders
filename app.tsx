@@ -1933,11 +1933,6 @@ function Tree(props: PluginThreadListProps) {
         onNewProject={() => setNewProject(true)}
         onNewProjectGroup={openNewProjectGroup}
       />
-      {prefs.view.composePopup && personalProject && (
-        <button type="button" className="pf-label mb-2" onClick={() => setPopup({ projectId: personalProject.id })}>
-          <Icon name="MessageCirclePlus" /> {t("Новый чат в окне")}
-        </button>
-      )}
       {popup && (
         <ComposePopup target={popup} folders={data.folders} close={() => setPopup(null)} />
       )}

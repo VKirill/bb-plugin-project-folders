@@ -361,7 +361,7 @@ export function ChatSettings() {
             onChange={(groupByMachine) => view({ groupByMachine })}
           />
         </SettingRow>
-        <SettingRow label={t("Создавать чат в окне поверх текущего")} hint={t("Создавайте чаты из дерева и панели управления без перехода. Для общего черновика выберите «Новый чат в окне».")} htmlFor="pf-composePopup">
+        <SettingRow label={t("Создавать чат в окне поверх текущего")} hint={t("Создавайте чаты из дерева и панели управления без перехода.")} htmlFor="pf-composePopup">
           <Switch id="pf-composePopup" label={t("Создавать чат в окне поверх текущего")} checked={prefs.view.composePopup === true} onChange={value => view({ composePopup: value })} />
         </SettingRow>
         <SettingRow label={t("Плотность списка")} htmlFor="pf-set-density">
