@@ -3,7 +3,7 @@
 [![BB](https://img.shields.io/badge/BB-%3E%3D0.51-blue.svg)](https://getbb.app)
 [![Plugin SDK](https://img.shields.io/badge/Plugin%20SDK-%3E%3D0.6.216-green.svg)](https://getbb.app)
 [![BB Marketplace](https://img.shields.io/badge/BB%20Marketplace-project--folders-6366f1.svg)](https://getbb.app/marketplace/project-folders)
-[![Languages](https://img.shields.io/badge/Languages-11-8b5cf6.svg)](#built-for-scale--11-languages)
+[![Languages](https://img.shields.io/badge/Languages-11-8b5cf6.svg)](#built-for-scale--11-languages--cross-os-sync)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/VKirill/bb-plugin-project-folders?color=orange)](https://github.com/VKirill/bb-plugin-project-folders/releases)
 

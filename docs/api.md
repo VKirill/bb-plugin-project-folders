@@ -157,7 +157,7 @@ The host contract operations are typed in `move-contract.ts:10-63`.
 
 [RPC and host contract behavior](api-contracts.md) covers `rpcContract`, `moveHostContract` and `removeSection`, including their branches and failures.
 
-Project relocation’s call sequence, preflight branches, journal outcomes and failures are documented under [`makeProjectMoves`](api-contracts.md#makeprojectmoves-steps-and-outcomes).
+Project relocation’s call sequence, preflight branches, journal outcomes and failures are documented under [`makeProjectMoves`](api-contracts-details.md#makeprojectmoves).
 
 ### `deleteProject`
 

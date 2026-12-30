@@ -74,7 +74,7 @@ If the configured directory is unavailable, the dialog warns and uses the home d
 
 These distinctions are encoded in `Folder.kind` and section-environment checks (`server.ts:126-135`, `server.ts:3697-3757`).
 
-Hidden state is a presentation preference stored with the project or section’s item style. It filters the sidebar tree, not the underlying project, section, chats or work; the setting to show hidden items is part of [Chat list and activity](chat-list.md#modes) (`preferences.ts:59-64`, `app.tsx:2231-2245`, `app.tsx:2563-2574`).
+Hidden state is a presentation preference stored with the project or section’s item style. It filters the sidebar tree, not the underlying project, section, chats or work; the setting to show hidden items is part of [Chat list and activity](chat-list.md) (`preferences.ts:59-64`, `app.tsx:2231-2245`, `app.tsx:2563-2574`).
 
 ## Failures
 
