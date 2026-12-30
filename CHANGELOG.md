@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.7 — 2026-12-30
+
+- docs: fix broken internal section links (#58, @Aws-Abdulsattar)
+
 ## 0.26.6 — 2026-12-28
 
 - Keep shared file tabs visible when switching chats (#55, @Karatt)
