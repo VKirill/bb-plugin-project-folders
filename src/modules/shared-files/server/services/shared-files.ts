@@ -60,8 +60,21 @@ const MARK_LIMIT = 500;
 
 /** What this service last did to a file in a chat; its pane will report it back. */
 type Mark =
-  | { state: "open"; tabId: string; version: number }
+  | { state: "open"; tabIds: Set<string>; version: number }
   | { state: "closed" };
+
+interface RepairAddition {
+  key: string;
+  version: number;
+  revision: number;
+  /** First observed revision after `revision` where the repaired tab was absent. */
+  endedAtRevision?: number;
+}
+
+interface RetiredTab {
+  key: string;
+  revision: number;
+}
 
 function isRevisionConflict(error: unknown): boolean {
   const row = error as {
@@ -92,6 +105,8 @@ export function makeSharedFilesService(
   const ledgers = new Map<string, ReturnType<typeof makeFileLedger>>();
   const history = makeTabHistory();
   const marksByThread = new Map<string, Map<string, Mark>>();
+  const repairedAddedByThread = new Map<string, Map<string, RepairAddition>>();
+  const retiredByThread = new Map<string, Map<string, RetiredTab>>();
 
   function ledgerFor(projectId: string) {
     let ledger = ledgers.get(projectId);
@@ -110,6 +125,34 @@ export function makeSharedFilesService(
     }
     return marks;
   }
+
+  function repairedAddedFor(threadId: string) {
+    let added = repairedAddedByThread.get(threadId);
+    if (!added) {
+      added = new Map();
+      repairedAddedByThread.set(threadId, added);
+    }
+    return added;
+  }
+
+  function retiredFor(threadId: string) {
+    let retired = retiredByThread.get(threadId);
+    if (!retired) {
+      retired = new Map();
+      retiredByThread.set(threadId, retired);
+    }
+    return retired;
+  }
+
+  const closedKeyOf = (threadId: string) => (tabId: string) => {
+    const closedKey = history.closedFile(threadId, tabId);
+    if (closedKey) {
+      options.debug?.(
+        `[FIX] shared-files checked pending close for thread ${threadId}`,
+      );
+    }
+    return closedKey;
+  };
 
   const announce = (projectId: string) =>
     options.announce?.(projectId, ledgerFor(projectId).version());
@@ -143,30 +186,114 @@ export function makeSharedFilesService(
     return identity ? identityKey(identity) : null;
   };
 
-  /** File key → id of the first tab showing it. */
+  /** File key → all tab ids currently showing it. */
   const filesIn = (projectId: string, tabs: readonly SharedFileTab[]) => {
-    const files = new Map<string, string>();
+    const files = new Map<string, Set<string>>();
     for (const tab of tabs) {
       const key = keyOf(projectId, tab);
-      if (key && !files.has(key)) files.set(key, tab.id);
+      if (!key) continue;
+      let ids = files.get(key);
+      if (!ids) {
+        ids = new Set();
+        files.set(key, ids);
+      }
+      ids.add(tab.id);
     }
     return files;
   };
 
+  function observe(
+    projectId: string,
+    threadId: string,
+    snapshot: SharedFilesTabSnapshot,
+    pluginWrite = false,
+  ) {
+    history.observe(projectId, threadId, snapshot, pluginWrite);
+    const ids = new Set(snapshot.tabs.map((tab) => tab.id));
+    const repairedAdded = repairedAddedByThread.get(threadId);
+    if (repairedAdded) {
+      for (const [tabId, entry] of repairedAdded) {
+        if (
+          snapshot.revision > entry.revision &&
+          !ids.has(tabId) &&
+          (entry.endedAtRevision === undefined ||
+            snapshot.revision < entry.endedAtRevision)
+        ) {
+          entry.endedAtRevision = snapshot.revision;
+        }
+      }
+    }
+    const retired = retiredByThread.get(threadId);
+    if (retired) {
+      for (const [tabId, entry] of retired) {
+        if (snapshot.revision > entry.revision && ids.has(tabId)) {
+          retired.delete(tabId);
+        }
+      }
+    }
+  }
+
   function mark(
     projectId: string,
     threadId: string,
-    before: ReadonlyMap<string, string>,
-    after: ReadonlyMap<string, string>,
+    before: ReadonlyMap<string, ReadonlySet<string>>,
+    after: ReadonlyMap<string, ReadonlySet<string>>,
+    revision: number,
   ) {
     const marks = marksFor(threadId);
-    for (const [key, tabId] of after) {
-      if (before.has(key)) continue;
-      const version = ledgerFor(projectId).tick();
-      setBounded(marks, key, { state: "open", tabId, version }, MARK_LIMIT);
+    const repairedAdded = repairedAddedFor(threadId);
+    const retired = retiredFor(threadId);
+    for (const [key, afterIds] of after) {
+      const beforeIds = before.get(key);
+      // Any tab present in the new state starts or continues a live lifetime;
+      // invalidate any prior retirement for that ID.
+      for (const tabId of afterIds) retired.delete(tabId);
+      if (!beforeIds) {
+        const version = ledgerFor(projectId).tick();
+        setBounded(
+          marks,
+          key,
+          { state: "open", tabIds: new Set(afterIds), version },
+          MARK_LIMIT,
+        );
+        continue;
+      }
+      const existingMark = marks.get(key);
+      let addedCount = 0;
+      let retiredCount = 0;
+      for (const tabId of beforeIds) {
+        if (afterIds.has(tabId)) continue;
+        history.clearClosed(threadId, tabId, key, revision);
+        setBounded(retired, tabId, { key, revision }, MARK_LIMIT);
+        repairedAdded.delete(tabId);
+        if (existingMark?.state === "open") {
+          existingMark.tabIds.delete(tabId);
+          if (existingMark.tabIds.size === 0) marks.delete(key);
+        }
+        retiredCount += 1;
+      }
+      // Track only tab IDs newly introduced by a repair, not existing tabs
+      // that remained after dropping an older duplicate.
+      for (const tabId of afterIds) {
+        if (beforeIds.has(tabId)) continue;
+        const version = ledgerFor(projectId).tick();
+        setBounded(
+          repairedAdded,
+          tabId,
+          { key, version, revision },
+          MARK_LIMIT,
+        );
+        addedCount += 1;
+      }
+      if (addedCount > 0 || retiredCount > 0) {
+        options.debug?.(
+          `[FIX] shared-files repair tracked ${addedCount} added and ${retiredCount} retired tab id(s) for thread ${threadId}`,
+        );
+      }
     }
-    for (const key of before.keys()) {
+    for (const [key, beforeIds] of before) {
       if (!after.has(key)) {
+        for (const tabId of beforeIds) repairedAdded.delete(tabId);
         setBounded(marks, key, { state: "closed" }, MARK_LIMIT);
       }
     }
@@ -177,6 +304,8 @@ export function makeSharedFilesService(
     if (history.projectOf(threadId) !== projectId) return;
     history.forget(threadId);
     marksByThread.delete(threadId);
+    repairedAddedByThread.delete(threadId);
+    retiredByThread.delete(threadId);
   }
 
   async function activeRows(
@@ -238,7 +367,7 @@ export function makeSharedFilesService(
       const fresh = await freshActiveRow(projectId, row.id);
       if (!fresh) return null;
       const snapshot = await repository.getTabs(row.id);
-      history.observe(projectId, row.id, snapshot);
+      observe(projectId, row.id, snapshot);
       const next = change(snapshot.tabs, fresh.environmentId);
       if (next === snapshot.tabs) return snapshot;
       try {
@@ -249,12 +378,13 @@ export function makeSharedFilesService(
           expectedRevision: snapshot.revision,
           tabs: next,
         });
-        history.observe(projectId, row.id, updated, true);
+        observe(projectId, row.id, updated, true);
         mark(
           projectId,
           row.id,
           filesIn(projectId, snapshot.tabs),
           filesIn(projectId, next),
+          updated.revision,
         );
         announce(projectId);
         return updated;
@@ -286,13 +416,15 @@ export function makeSharedFilesService(
         for (const key of filesIn(input.projectId, tabs).keys()) seen.add(key);
       };
       const start = await repository.getTabs(current.id, Boolean(removedPaths?.size));
-      history.observe(input.projectId, current.id, start);
+      observe(input.projectId, current.id, start);
       look(start.tabs);
 
       const pendingPaths = unresolvedStoragePaths(start.tabs, current.id);
       const startIds = new Set(start.tabs.map((tab) => tab.id));
+      const retired = retiredFor(current.id);
       for (const id of excluded) {
         if (startIds.has(id)) continue;
+        if (retired.has(id)) continue;
         const closedKey = history.closedFile(current.id, id);
         if (closedKey) {
           seen.add(closedKey);
@@ -318,7 +450,7 @@ export function makeSharedFilesService(
         async (row) => {
           if (!(await freshActiveRow(input.projectId, row.id))) return;
           const snapshot = await repository.getTabs(row.id);
-          history.observe(input.projectId, row.id, snapshot);
+          observe(input.projectId, row.id, snapshot);
           for (const tab of snapshot.tabs) {
             if (excluded.has(tab.id)) continue;
             if (incoming.size >= 200) break;
@@ -347,6 +479,7 @@ export function makeSharedFilesService(
           return mergeFileTabs(tabs, missing, input.projectId, environmentId, {
             threadId: current.id,
             pendingPaths,
+            closedKeyOf: closedKeyOf(current.id),
             root: repository.storageRootHint?.(current.id, environmentId),
           });
         });
@@ -370,7 +503,7 @@ export function makeSharedFilesService(
 
       const addedIds = new Set(input.added);
       let snapshot = await repository.getTabs(current.id);
-      history.observe(input.projectId, current.id, snapshot);
+      observe(input.projectId, current.id, snapshot);
       for (const delay of [80, 220, 500]) {
         const ids = new Set(snapshot.tabs.map((tab) => tab.id));
         const additionsSaved = input.added.every((id) => ids.has(id));
@@ -381,21 +514,31 @@ export function makeSharedFilesService(
           return result(input.projectId, false);
         }
         snapshot = await repository.getTabs(current.id);
-        history.observe(input.projectId, current.id, snapshot);
+        observe(input.projectId, current.id, snapshot);
       }
       if (!(await freshActiveRow(input.projectId, current.id))) {
         return result(input.projectId, false);
       }
       const ledger = ledgerFor(input.projectId);
       const marks = marksFor(current.id);
+      const repairedAdded = repairedAddedFor(current.id);
+      const retired = retiredFor(current.id);
       const closedKeys = new Set<string>();
       /** Files to drop from this chat, because a close outranks its tab. */
       const staleKeys = new Set<string>();
 
       for (const id of input.removed) {
+        repairedAdded.delete(id);
         // Without a certain file and revision the close stays in this chat.
         const key = history.takeClosedFile(current.id, id);
-        if (!key) continue;
+        if (!key) {
+          if (retired.has(id)) {
+            options.debug?.(
+              `[FIX] shared-files suppressed retired repair removal echo for thread ${current.id}`,
+            );
+          }
+          continue;
+        }
         const mark = marks.get(key);
         const live = snapshot.tabs.filter(
           (tab) => keyOf(input.projectId, tab) === key,
@@ -405,7 +548,7 @@ export function makeSharedFilesService(
           live.length > 0 &&
           mark?.state === "open" &&
           mark.version > input.base &&
-          live.every((tab) => tab.id === mark.tabId);
+          live.every((tab) => mark.tabIds.has(tab.id));
         // Otherwise a saved tab means a viewer switch, not a close.
         if (!copiedSince && (live.length || snapshot.tabs.some((tab) => tab.id === id)))
           continue;
@@ -423,8 +566,30 @@ export function makeSharedFilesService(
         if (!addedIds.has(tab.id)) return false;
         const key = keyOf(input.projectId, tab);
         if (!key || staleKeys.has(key)) return false;
+        const repaired = repairedAdded.get(tab.id);
+        if (repaired) {
+          if (
+            repaired.endedAtRevision !== undefined &&
+            snapshot.revision >= repaired.endedAtRevision
+          ) {
+            repairedAdded.delete(tab.id);
+          } else if (snapshot.revision >= repaired.revision) {
+            // Keep suppression for every snapshot from the repaired tab's
+            // lifetime, even if a concurrent refresh already saw a later close.
+            if (repaired.endedAtRevision === undefined && repaired.key === key) {
+              const latest = ledger.latest(key);
+              if (latest?.state === "closed" && latest.version > repaired.version) {
+                staleKeys.add(key);
+              }
+            }
+            options.debug?.(
+              `[FIX] shared-files suppressed repair addition echo for thread ${current.id}`,
+            );
+            return false;
+          }
+        }
         const mark = marks.get(key);
-        if (mark?.state === "open" && mark.tabId === tab.id) {
+        if (mark?.state === "open" && mark.tabIds.has(tab.id)) {
           // Our own copy, not a user action; drop it if the file closed since.
           const latest = ledger.latest(key);
           if (latest?.state === "closed" && latest.version > mark.version) {
@@ -434,6 +599,7 @@ export function makeSharedFilesService(
         }
         if (ledger.record(key, "open", input.base, input.paneId)) {
           marks.delete(key);
+          retired.delete(tab.id);
           return true;
         }
         if (ledger.latest(key)?.state === "closed") staleKeys.add(key);
@@ -450,6 +616,7 @@ export function makeSharedFilesService(
             await modifyTabs(input.projectId, row, (tabs, environmentId) =>
               mergeFileTabs(tabs, opened, input.projectId, environmentId, {
                 threadId: row.id,
+                closedKeyOf: closedKeyOf(row.id),
                 root: repository.storageRootHint?.(row.id, environmentId),
               }),
             );
@@ -489,7 +656,7 @@ export function makeSharedFilesService(
     const current = await freshActiveRow(input.projectId, input.threadId);
     if (!current) return result(input.projectId, false);
     const snapshot = await repository.getTabs(current.id);
-    history.observe(input.projectId, current.id, snapshot);
+    observe(input.projectId, current.id, snapshot);
     const response = result(input.projectId, true);
     if (!input.inheritedIds) return response;
     const saved = new Set(snapshot.tabs.map((tab) => tab.id));
@@ -502,7 +669,7 @@ export function makeSharedFilesService(
     if (!projectId) return;
     const snapshot = await repository.getTabs(threadId);
     if (history.projectOf(threadId) === projectId) {
-      history.observe(projectId, threadId, snapshot);
+      observe(projectId, threadId, snapshot);
     }
   }
 

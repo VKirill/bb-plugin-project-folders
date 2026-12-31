@@ -240,12 +240,57 @@ function storageRelativePath(
   return index < 0 ? undefined : parts.slice(index + 2).join("/");
 }
 
+// BB includes the opening thread in the native file-opener ID. In the
+// same workspace, use the ID a local click would produce. Host and storage
+// previews must retain their original thread for routing.
+function localWorkspaceViewer(
+  tab: SharedFileTab,
+  identity: SharedFileIdentity | null,
+  environmentId: string | null,
+  threadId: string,
+): SharedFileTab {
+  if (
+    tab.kind !== "plugin-panel" ||
+    identity?.kind !== "workspace-file-preview" ||
+    identity.environmentId !== environmentId ||
+    identity.sourceKind !== "working-tree" ||
+    typeof tab.pluginId !== "string" ||
+    typeof tab.actionId !== "string" ||
+    !tab.actionId.startsWith("file-opener:") ||
+    !tab.paramsJson
+  ) return tab;
+  const owner = record(tab.fileOpenerOwner);
+  if (
+    !owner || !text(owner.threadId) || owner.threadId === threadId ||
+    owner.environmentId !== environmentId ||
+    record(owner.tab)?.path !== identity.path
+  ) return tab;
+  const panelId = (json: string) =>
+    "plugin-panel:" + encodeURIComponent(tab.pluginId + ":" + tab.actionId + ":" + json) + ":none";
+  if (tab.id !== panelId(tab.paramsJson)) return tab;
+  // pluginIdentity has already validated the workspace parameters.
+  const params = JSON.parse(tab.paramsJson);
+  if (params.source.threadId !== owner.threadId) return tab;
+  const paramsJson = JSON.stringify({
+    ...params, source: { ...params.source, threadId },
+  });
+  return {
+    ...tab, paramsJson, id: panelId(paramsJson),
+    fileOpenerOwner: { ...owner, threadId },
+  };
+}
+
 export function mergeFileTabs(
   tabs: readonly SharedFileTab[],
   incoming: Iterable<SharedFileTab>,
   project: string,
   environmentId: string | null,
-  destination?: { threadId: string; root?: string; pendingPaths?: ReadonlySet<string> },
+  destination?: {
+    threadId: string;
+    root?: string;
+    pendingPaths?: ReadonlySet<string>;
+    closedKeyOf?: (tabId: string) => string | undefined;
+  },
 ): SharedFileTab[] {
   const deferred = destination
     ? unresolvedStoragePaths(tabs, destination.threadId)
@@ -281,6 +326,39 @@ export function mergeFileTabs(
     keys.add(key);
     next.push(tab);
     changed = true;
+  }
+  if (destination) {
+    // Repair saved copies too. Prefer the actual local tab, including its
+    // position and state. An ID collision alone never proves a duplicate.
+    const byId = new Map(next.map((tab) => [tab.id, tab]));
+    const repaired: SharedFileTab[] = [];
+    for (const tab of next) {
+      const identity = fileIdentity(tab, project);
+      const local = localWorkspaceViewer(tab, identity, environmentId, destination.threadId);
+      if (local !== tab && identity) {
+        const key = identityKey(identity);
+        const existing = byId.get(local.id);
+        if (!existing) {
+          // Do not reuse a local ID while it still tracks an unresolved close
+          // for another revision; tab history would discard that pending close.
+          const pendingClosedKey = destination.closedKeyOf?.(local.id);
+          if (!pendingClosedKey || pendingClosedKey === key) {
+            byId.set(local.id, local);
+            repaired.push(local);
+            changed = true;
+            continue;
+          }
+        } else {
+          const other = fileIdentity(existing, project);
+          if (other && identityKey(other) === key) {
+            changed = true;
+            continue;
+          }
+        }
+      }
+      repaired.push(tab);
+    }
+    if (changed) return repaired;
   }
   return changed ? next : (tabs as SharedFileTab[]);
 }
