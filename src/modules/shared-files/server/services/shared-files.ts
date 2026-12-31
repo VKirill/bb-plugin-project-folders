@@ -67,6 +67,8 @@ interface RepairAddition {
   key: string;
   version: number;
   revision: number;
+  /** First observed revision after `revision` where the repaired tab was absent. */
+  endedAtRevision?: number;
 }
 
 interface RetiredTab {
@@ -211,8 +213,13 @@ export function makeSharedFilesService(
     const repairedAdded = repairedAddedByThread.get(threadId);
     if (repairedAdded) {
       for (const [tabId, entry] of repairedAdded) {
-        if (snapshot.revision > entry.revision && !ids.has(tabId)) {
-          repairedAdded.delete(tabId);
+        if (
+          snapshot.revision > entry.revision &&
+          !ids.has(tabId) &&
+          (entry.endedAtRevision === undefined ||
+            snapshot.revision < entry.endedAtRevision)
+        ) {
+          entry.endedAtRevision = snapshot.revision;
         }
       }
     }
@@ -561,18 +568,25 @@ export function makeSharedFilesService(
         if (!key || staleKeys.has(key)) return false;
         const repaired = repairedAdded.get(tab.id);
         if (repaired) {
-          // Keep suppression for the repaired tab's lifetime so every pane
-          // reporting the same repair is ignored idempotently.
-          if (repaired.key === key) {
-            const latest = ledger.latest(key);
-            if (latest?.state === "closed" && latest.version > repaired.version) {
-              staleKeys.add(key);
+          if (
+            repaired.endedAtRevision !== undefined &&
+            snapshot.revision >= repaired.endedAtRevision
+          ) {
+            repairedAdded.delete(tab.id);
+          } else if (snapshot.revision >= repaired.revision) {
+            // Keep suppression for every snapshot from the repaired tab's
+            // lifetime, even if a concurrent refresh already saw a later close.
+            if (repaired.endedAtRevision === undefined && repaired.key === key) {
+              const latest = ledger.latest(key);
+              if (latest?.state === "closed" && latest.version > repaired.version) {
+                staleKeys.add(key);
+              }
             }
+            options.debug?.(
+              `[FIX] shared-files suppressed repair addition echo for thread ${current.id}`,
+            );
+            return false;
           }
-          options.debug?.(
-            `[FIX] shared-files suppressed repair addition echo for thread ${current.id}`,
-          );
-          return false;
         }
         const mark = marks.get(key);
         if (mark?.state === "open" && mark.tabIds.has(tab.id)) {

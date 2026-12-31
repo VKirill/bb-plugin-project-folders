@@ -1147,3 +1147,74 @@ it("still ignores a delayed repair echo after a retired ID is pulled back while 
   expect(tabs.a).toEqual([tabA]);
   expect(tabs.b).toEqual([localHead, tabA]);
 });
+
+it("keeps repair suppression for an in-flight echo when refresh observes a close before changed resumes", async () => {
+  const tabA = markdownViewer("a");
+  const { service, repository, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tabA], b: [tabA] },
+  });
+  const aWatch = await service.watch(at("a"));
+  const bWatch = await service.watch(at("b"));
+  save("a", []);
+  await service.pull(at("b"));
+  const localB = tabs.b![0]!;
+  expect(localB.id).toBe(markdownViewer("b").id);
+
+  // Pause the final active-thread lookup inside changed() after the snapshot is read.
+  const getThread = repository.getThread;
+  let bLookups = 0;
+  let releaseFinalLookup!: () => void;
+  let reachedFinalLookup!: () => void;
+  const finalLookupReached = new Promise<void>((resolve) => {
+    reachedFinalLookup = resolve;
+  });
+  const finalLookupGate = new Promise<void>((resolve) => {
+    releaseFinalLookup = resolve;
+  });
+  repository.getThread = async (threadId) => {
+    if (threadId === "b") {
+      bLookups += 1;
+      if (bLookups === 2) {
+        reachedFinalLookup();
+        await finalLookupGate;
+      }
+    }
+    return getThread(threadId);
+  };
+
+  const echo = service.changed({
+    ...at("b"),
+    paneId: "pane-b1",
+    base: bWatch.version,
+    added: [localB.id],
+    removed: [tabA.id],
+    visible: ["a"],
+  });
+  await finalLookupReached;
+  // Close the repaired tab and run refresh() while changed() is paused.
+  save("b", []);
+  await service.refresh("b");
+  releaseFinalLookup();
+  await echo;
+  repository.getThread = getThread;
+
+  const closed = await service.changed(
+    report("a", { removed: [tabA.id], base: aWatch.version }),
+  );
+  expect(tabs.a).toEqual([]);
+  expect(tabs.b).toEqual([]);
+
+  // A subsequent genuine reopen at a newer revision is not suppressed.
+  save("b", [localB]);
+  await service.changed({
+    ...at("b"),
+    paneId: "pane-b1",
+    base: closed.version,
+    added: [localB.id],
+    removed: [],
+    visible: ["a"],
+  });
+  expect(tabs.a).toEqual([tabA]);
+  expect(tabs.b).toEqual([localB]);
+});
