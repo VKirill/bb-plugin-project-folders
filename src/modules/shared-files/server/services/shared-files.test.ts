@@ -1053,3 +1053,97 @@ it("does not suppress a queued local open when repair removes an older duplicate
   expect(tabs.a).toEqual([info, tabA]);
   expect(tabs.b).toEqual([info, localB]);
 });
+
+it("suppresses repair addition echoes from two panes without overriding a concurrent close", async () => {
+  const tabA = markdownViewer("a");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tabA], b: [tabA] },
+  });
+  const aWatch = await service.watch(at("a"));
+  const bWatch = await service.watch(at("b"));
+  save("a", []);
+  await service.pull(at("b"));
+  const localB = tabs.b![0]!;
+  expect(localB.id).toBe(markdownViewer("b").id);
+  await service.changed({
+    ...at("b"),
+    paneId: "pane-b1",
+    base: bWatch.version,
+    added: [localB.id],
+    removed: [tabA.id],
+    visible: ["a"],
+  });
+  await service.changed({
+    ...at("b"),
+    paneId: "pane-b2",
+    base: bWatch.version,
+    added: [localB.id],
+    removed: [tabA.id],
+    visible: ["a"],
+  });
+  const closed = await service.changed(
+    report("a", { removed: [tabA.id], base: aWatch.version }),
+  );
+  expect(tabs.a).toEqual([]);
+  expect(tabs.b).toEqual([]);
+  // After the repaired tab's lifetime ends, reopening it behaves as a real user open.
+  save("b", [localB]);
+  await service.changed({
+    ...at("b"),
+    paneId: "pane-b1",
+    base: closed.version,
+    added: [localB.id],
+    removed: [],
+    visible: ["a"],
+  });
+  expect(tabs.a).toEqual([tabA]);
+  expect(tabs.b).toEqual([localB]);
+});
+
+it("propagates a genuine close after a retired ID is pulled back without a prior repair echo", async () => {
+  const tabA = markdownViewer("a");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tabA], b: [tabA] },
+  });
+  await service.watch(at("b"));
+  await service.pull(at("b"));
+  const localHead = markdownViewer("b", "head");
+  // Original repair echo never arrives; B switches to HEAD and pulls working copy back.
+  save("b", [localHead]);
+  const pulled = await service.pull(at("b"));
+  expect(tabs.b).toEqual([localHead, tabA]);
+  // User genuinely closes the pulled working-tree tab.
+  save("b", [localHead]);
+  await service.changed(
+    report("b", { removed: [tabA.id], base: pulled.version }),
+  );
+  expect(tabs.a).toEqual([]);
+  expect(tabs.b).toEqual([localHead]);
+});
+
+it("still ignores a delayed repair echo after a retired ID is pulled back while open", async () => {
+  const tabA = markdownViewer("a");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tabA], b: [tabA] },
+  });
+  const { version: base } = await service.watch(at("b"));
+  await service.pull(at("b"));
+  const localB = tabs.b![0]!;
+  const localHead = markdownViewer("b", "head");
+  save("b", [localHead]);
+  await service.pull(at("b"));
+  expect(tabs.b).toEqual([localHead, tabA]);
+  await service.changed({
+    ...at("b"),
+    paneId: "pane-b1",
+    base,
+    added: [localB.id],
+    removed: [tabA.id],
+    visible: ["a"],
+  });
+  expect(tabs.a).toEqual([tabA]);
+  expect(tabs.b).toEqual([localHead, tabA]);
+});
