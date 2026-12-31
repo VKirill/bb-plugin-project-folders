@@ -285,7 +285,12 @@ export function mergeFileTabs(
   incoming: Iterable<SharedFileTab>,
   project: string,
   environmentId: string | null,
-  destination?: { threadId: string; root?: string; pendingPaths?: ReadonlySet<string> },
+  destination?: {
+    threadId: string;
+    root?: string;
+    pendingPaths?: ReadonlySet<string>;
+    closedKeyOf?: (tabId: string) => string | undefined;
+  },
 ): SharedFileTab[] {
   const deferred = destination
     ? unresolvedStoragePaths(tabs, destination.threadId)
@@ -331,17 +336,24 @@ export function mergeFileTabs(
       const identity = fileIdentity(tab, project);
       const local = localWorkspaceViewer(tab, identity, environmentId, destination.threadId);
       if (local !== tab && identity) {
+        const key = identityKey(identity);
         const existing = byId.get(local.id);
         if (!existing) {
-          byId.set(local.id, local);
-          repaired.push(local);
-          changed = true;
-          continue;
-        }
-        const other = fileIdentity(existing, project);
-        if (other && identityKey(other) === identityKey(identity)) {
-          changed = true;
-          continue;
+          // Do not reuse a local ID while it still tracks an unresolved close
+          // for another revision; tab history would discard that pending close.
+          const pendingClosedKey = destination.closedKeyOf?.(local.id);
+          if (!pendingClosedKey || pendingClosedKey === key) {
+            byId.set(local.id, local);
+            repaired.push(local);
+            changed = true;
+            continue;
+          }
+        } else {
+          const other = fileIdentity(existing, project);
+          if (other && identityKey(other) === key) {
+            changed = true;
+            continue;
+          }
         }
       }
       repaired.push(tab);

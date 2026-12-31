@@ -894,21 +894,29 @@ it("only accepts inherited keys actually saved in this chat", async () => {
   expect(await service.watch({...at("b"), inheritedIds:["same"]})).toMatchObject({ inheritedSaved: true });
 });
 
-it("does not propagate a close when BB reports a shared viewer ID repair", async () => {
+function markdownViewer(
+  threadId: string,
+  kind: "working-tree" | "head" = "working-tree",
+): SharedFileTab {
   const path = "docs/guide.md";
-  const source = { kind: "workspace", environmentId: "env-one", projectId: null, threadId: "a" };
+  const source = { kind: "workspace", environmentId: "env-one", projectId: null, threadId };
   const paramsJson = JSON.stringify({ path, source });
-  const tab = {
+  return {
     kind: "plugin-panel",
     pluginId: "viewer",
     actionId: "file-opener:markdown",
     paramsJson,
     id: "plugin-panel:" + encodeURIComponent("viewer:file-opener:markdown:" + paramsJson) + ":none",
     fileOpenerOwner: {
-      ...source, kind: "workspace-file-preview",
-      tab: { path, source: { kind: "working-tree" } },
+      ...source,
+      kind: "workspace-file-preview",
+      tab: { path, source: { kind } },
     },
   };
+}
+
+it("does not propagate a close when BB reports a shared viewer ID repair", async () => {
+  const tab = markdownViewer("a");
   const { service, tabs } = setup({
     rows: [row("a"), row("b")],
     tabs: { a: [tab], b: [tab] },
@@ -924,4 +932,124 @@ it("does not propagate a close when BB reports a shared viewer ID repair", async
   });
   expect(tabs.a).toEqual([tab]);
   expect(tabs.b).toEqual([local]);
+});
+
+it("does not close another chat's working copy when a delayed repair echo arrives after switching to HEAD", async () => {
+  const tab = markdownViewer("a");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tab], b: [tab] },
+  });
+  const target = { projectId: "project", threadId: "b" };
+  const { version } = await service.watch(target);
+  await service.pull(target);
+  const local = tabs.b![0]!;
+  const localHead = markdownViewer("b", "head");
+  expect(localHead.id).toBe(local.id);
+  save("b", [localHead]);
+  await service.changed({
+    ...target, paneId: "b", base: version,
+    added: [local.id], removed: [tab.id], visible: ["a"],
+  });
+  expect(tabs.a).toEqual([tab]);
+  expect(tabs.b).toEqual([localHead]);
+});
+
+it("preserves a pending HEAD close when a pull copies another chat's working-tree viewer", async () => {
+  const workingA = markdownViewer("a", "working-tree");
+  const headB = markdownViewer("b", "head");
+  const headC = markdownViewer("c", "head");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b"), row("c")],
+    tabs: { a: [workingA], b: [headB], c: [headC] },
+  });
+  const { version: base } = await service.watch(at("b"));
+  save("b", []);
+  await service.pull(at("b"));
+  await service.changed(report("b", { removed: [headB.id], base }));
+  expect(tabs.a).toEqual([workingA]);
+  expect(tabs.b).toEqual([workingA]);
+  expect(tabs.c).toEqual([]);
+  // Once the pending close resolves, a subsequent pull can safely rekey locally.
+  await service.pull(at("b"));
+  expect(tabs.b).toEqual([markdownViewer("b", "working-tree")]);
+});
+
+it("preserves a pending HEAD close when another chat pushes a working-tree viewer", async () => {
+  const workingA = markdownViewer("a", "working-tree");
+  const headB = markdownViewer("b", "head");
+  const headC = markdownViewer("c", "head");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b"), row("c")],
+    tabs: { a: [], b: [headB], c: [headC] },
+  });
+  const { version: base } = await service.watch(at("b"));
+  save("b", []);
+  save("a", [workingA]);
+  await service.changed(
+    report("a", { added: [workingA.id], visible: ["b"] }),
+  );
+  await service.changed(report("b", { removed: [headB.id], base }));
+  expect(tabs.a).toEqual([workingA]);
+  expect(tabs.b).toEqual([workingA]);
+  expect(tabs.c).toEqual([]);
+});
+
+it("suppresses a repair addition echo even when another tab for the same file comes first", async () => {
+  const tabA = markdownViewer("a");
+  const nativeGuide: SharedFileTab = {
+    kind: "workspace-file-preview",
+    id: "native-guide",
+    environmentId: "env-one",
+    projectId: null,
+    path: "docs/guide.md",
+    source: { kind: "working-tree" },
+    lineRange: null,
+    statusLabel: null,
+  };
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [tabA], b: [nativeGuide, tabA] },
+  });
+  const aWatch = await service.watch(at("a"));
+  const bWatch = await service.watch(at("b"));
+  save("a", []);
+  await service.pull(at("b"));
+  const localB = tabs.b![1]!;
+  expect(localB.id).toBe(markdownViewer("b").id);
+  await service.changed(
+    report("b", {
+      added: [localB.id],
+      removed: [tabA.id],
+      visible: ["a"],
+      base: bWatch.version,
+    }),
+  );
+  await service.changed(
+    report("a", { removed: [tabA.id], base: aWatch.version }),
+  );
+  expect(tabs.a).toEqual([]);
+  expect(tabs.b).toEqual([]);
+});
+
+it("does not suppress a queued local open when repair removes an older duplicate before it", async () => {
+  const tabA = markdownViewer("a");
+  const localB = markdownViewer("b");
+  const { service, tabs, save } = setup({
+    rows: [row("a"), row("b")],
+    tabs: { a: [info], b: [info, tabA] },
+  });
+  const { version: base } = await service.watch(at("b"));
+  save("b", [info, tabA, localB]);
+  await service.pull(at("b"));
+  expect(tabs.b).toEqual([info, localB]);
+  await service.changed(
+    report("b", { added: [localB.id], visible: ["a"], base }),
+  );
+  expect(tabs.a).toEqual([info, tabA]);
+  await service.changed(
+    report("b", { removed: [tabA.id], visible: ["a"], base }),
+  );
+  expect(tabs.a).toEqual([info, tabA]);
+  expect(tabs.b).toEqual([info, localB]);
 });

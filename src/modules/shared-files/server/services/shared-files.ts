@@ -60,8 +60,13 @@ const MARK_LIMIT = 500;
 
 /** What this service last did to a file in a chat; its pane will report it back. */
 type Mark =
-  | { state: "open" | "repaired"; tabId: string; version: number }
+  | { state: "open"; tabIds: Set<string>; version: number }
   | { state: "closed" };
+
+interface RepairAddition {
+  key: string;
+  version: number;
+}
 
 function isRevisionConflict(error: unknown): boolean {
   const row = error as {
@@ -92,6 +97,8 @@ export function makeSharedFilesService(
   const ledgers = new Map<string, ReturnType<typeof makeFileLedger>>();
   const history = makeTabHistory();
   const marksByThread = new Map<string, Map<string, Mark>>();
+  const repairedAddedByThread = new Map<string, Map<string, RepairAddition>>();
+  const retiredByThread = new Map<string, Map<string, string>>();
 
   function ledgerFor(projectId: string) {
     let ledger = ledgers.get(projectId);
@@ -110,6 +117,34 @@ export function makeSharedFilesService(
     }
     return marks;
   }
+
+  function repairedAddedFor(threadId: string) {
+    let added = repairedAddedByThread.get(threadId);
+    if (!added) {
+      added = new Map();
+      repairedAddedByThread.set(threadId, added);
+    }
+    return added;
+  }
+
+  function retiredFor(threadId: string) {
+    let retired = retiredByThread.get(threadId);
+    if (!retired) {
+      retired = new Map();
+      retiredByThread.set(threadId, retired);
+    }
+    return retired;
+  }
+
+  const closedKeyOf = (threadId: string) => (tabId: string) => {
+    const closedKey = history.closedFile(threadId, tabId);
+    if (closedKey) {
+      options.debug?.(
+        `[FIX] shared-files checked pending close for thread ${threadId}`,
+      );
+    }
+    return closedKey;
+  };
 
   const announce = (projectId: string) =>
     options.announce?.(projectId, ledgerFor(projectId).version());
@@ -143,12 +178,18 @@ export function makeSharedFilesService(
     return identity ? identityKey(identity) : null;
   };
 
-  /** File key → id of the first tab showing it. */
+  /** File key → all tab ids currently showing it. */
   const filesIn = (projectId: string, tabs: readonly SharedFileTab[]) => {
-    const files = new Map<string, string>();
+    const files = new Map<string, Set<string>>();
     for (const tab of tabs) {
       const key = keyOf(projectId, tab);
-      if (key && !files.has(key)) files.set(key, tab.id);
+      if (!key) continue;
+      let ids = files.get(key);
+      if (!ids) {
+        ids = new Set();
+        files.set(key, ids);
+      }
+      ids.add(tab.id);
     }
     return files;
   };
@@ -156,20 +197,57 @@ export function makeSharedFilesService(
   function mark(
     projectId: string,
     threadId: string,
-    before: ReadonlyMap<string, string>,
-    after: ReadonlyMap<string, string>,
+    before: ReadonlyMap<string, ReadonlySet<string>>,
+    after: ReadonlyMap<string, ReadonlySet<string>>,
   ) {
     const marks = marksFor(threadId);
-    for (const [key, tabId] of after) {
-      // An ID repair also emits a panel addition. Do not record it as
-      // a fresh user open that could override a concurrent close.
-      if (before.get(key) === tabId) continue;
-      const version = ledgerFor(projectId).tick();
-      const state = before.has(key) ? "repaired" : "open";
-      setBounded(marks, key, { state, tabId, version }, MARK_LIMIT);
+    const repairedAdded = repairedAddedFor(threadId);
+    const retired = retiredFor(threadId);
+    for (const [key, afterIds] of after) {
+      const beforeIds = before.get(key);
+      for (const tabId of afterIds) {
+        if (retired.get(tabId) !== key) retired.delete(tabId);
+      }
+      if (!beforeIds) {
+        const version = ledgerFor(projectId).tick();
+        setBounded(
+          marks,
+          key,
+          { state: "open", tabIds: new Set(afterIds), version },
+          MARK_LIMIT,
+        );
+        continue;
+      }
+      const existingMark = marks.get(key);
+      let addedCount = 0;
+      let retiredCount = 0;
+      for (const tabId of beforeIds) {
+        if (afterIds.has(tabId)) continue;
+        setBounded(retired, tabId, key, MARK_LIMIT);
+        repairedAdded.delete(tabId);
+        if (existingMark?.state === "open") {
+          existingMark.tabIds.delete(tabId);
+          if (existingMark.tabIds.size === 0) marks.delete(key);
+        }
+        retiredCount += 1;
+      }
+      // Track only tab IDs newly introduced by a repair, not existing tabs
+      // that remained after dropping an older duplicate.
+      for (const tabId of afterIds) {
+        if (beforeIds.has(tabId)) continue;
+        const version = ledgerFor(projectId).tick();
+        setBounded(repairedAdded, tabId, { key, version }, MARK_LIMIT);
+        addedCount += 1;
+      }
+      if (addedCount > 0 || retiredCount > 0) {
+        options.debug?.(
+          `[FIX] shared-files repair tracked ${addedCount} added and ${retiredCount} retired tab id(s) for thread ${threadId}`,
+        );
+      }
     }
-    for (const key of before.keys()) {
+    for (const [key, beforeIds] of before) {
       if (!after.has(key)) {
+        for (const tabId of beforeIds) repairedAdded.delete(tabId);
         setBounded(marks, key, { state: "closed" }, MARK_LIMIT);
       }
     }
@@ -180,6 +258,8 @@ export function makeSharedFilesService(
     if (history.projectOf(threadId) !== projectId) return;
     history.forget(threadId);
     marksByThread.delete(threadId);
+    repairedAddedByThread.delete(threadId);
+    retiredByThread.delete(threadId);
   }
 
   async function activeRows(
@@ -294,10 +374,12 @@ export function makeSharedFilesService(
 
       const pendingPaths = unresolvedStoragePaths(start.tabs, current.id);
       const startIds = new Set(start.tabs.map((tab) => tab.id));
+      const retired = retiredFor(current.id);
       for (const id of excluded) {
         if (startIds.has(id)) continue;
         const closedKey = history.closedFile(current.id, id);
         if (closedKey) {
+          if (retired.get(id) === closedKey) continue;
           seen.add(closedKey);
           continue;
         }
@@ -350,6 +432,7 @@ export function makeSharedFilesService(
           return mergeFileTabs(tabs, missing, input.projectId, environmentId, {
             threadId: current.id,
             pendingPaths,
+            closedKeyOf: closedKeyOf(current.id),
             root: repository.storageRootHint?.(current.id, environmentId),
           });
         });
@@ -391,13 +474,26 @@ export function makeSharedFilesService(
       }
       const ledger = ledgerFor(input.projectId);
       const marks = marksFor(current.id);
+      const repairedAdded = repairedAddedFor(current.id);
+      const retired = retiredFor(current.id);
       const closedKeys = new Set<string>();
       /** Files to drop from this chat, because a close outranks its tab. */
       const staleKeys = new Set<string>();
 
       for (const id of input.removed) {
+        repairedAdded.delete(id);
         // Without a certain file and revision the close stays in this chat.
         const key = history.takeClosedFile(current.id, id);
+        const retiredKey = retired.get(id);
+        if (retiredKey) {
+          retired.delete(id);
+          if (!key || retiredKey === key) {
+            options.debug?.(
+              `[FIX] shared-files suppressed retired repair removal echo for thread ${current.id}`,
+            );
+            continue;
+          }
+        }
         if (!key) continue;
         const mark = marks.get(key);
         const live = snapshot.tabs.filter(
@@ -408,7 +504,7 @@ export function makeSharedFilesService(
           live.length > 0 &&
           mark?.state === "open" &&
           mark.version > input.base &&
-          live.every((tab) => tab.id === mark.tabId);
+          live.every((tab) => mark.tabIds.has(tab.id));
         // Otherwise a saved tab means a viewer switch, not a close.
         if (!copiedSince && (live.length || snapshot.tabs.some((tab) => tab.id === id)))
           continue;
@@ -425,9 +521,26 @@ export function makeSharedFilesService(
       const opened = snapshot.tabs.filter((tab) => {
         if (!addedIds.has(tab.id)) return false;
         const key = keyOf(input.projectId, tab);
-        if (!key || staleKeys.has(key)) return false;
+        if (!key || staleKeys.has(key)) {
+          repairedAdded.delete(tab.id);
+          return false;
+        }
+        const repaired = repairedAdded.get(tab.id);
+        if (repaired) {
+          repairedAdded.delete(tab.id);
+          if (repaired.key === key) {
+            const latest = ledger.latest(key);
+            if (latest?.state === "closed" && latest.version > repaired.version) {
+              staleKeys.add(key);
+            }
+          }
+          options.debug?.(
+            `[FIX] shared-files suppressed repair addition echo for thread ${current.id}`,
+          );
+          return false;
+        }
         const mark = marks.get(key);
-        if (mark && mark.state !== "closed" && mark.tabId === tab.id) {
+        if (mark?.state === "open" && mark.tabIds.has(tab.id)) {
           // Our own copy, not a user action; drop it if the file closed since.
           const latest = ledger.latest(key);
           if (latest?.state === "closed" && latest.version > mark.version) {
@@ -437,6 +550,7 @@ export function makeSharedFilesService(
         }
         if (ledger.record(key, "open", input.base, input.paneId)) {
           marks.delete(key);
+          retired.delete(tab.id);
           return true;
         }
         if (ledger.latest(key)?.state === "closed") staleKeys.add(key);
@@ -453,6 +567,7 @@ export function makeSharedFilesService(
             await modifyTabs(input.projectId, row, (tabs, environmentId) =>
               mergeFileTabs(tabs, opened, input.projectId, environmentId, {
                 threadId: row.id,
+                closedKeyOf: closedKeyOf(row.id),
                 root: repository.storageRootHint?.(row.id, environmentId),
               }),
             );

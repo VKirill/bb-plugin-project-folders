@@ -227,3 +227,35 @@ it("repairs old shared copies while keeping local viewer state and distinct revi
     mergeFileTabs(foreign, [], "project", "env-two", { threadId: "b" }),
   ).toBe(foreign);
 });
+
+it("defers rekeying while the local ID has a pending close for another revision", () => {
+  const from = markdown("a");
+  const local = markdown("b");
+  const headKey = identityKey(fileIdentity(markdown("b", "head"), "project")!);
+  const workingKey = identityKey(fileIdentity(from, "project")!);
+  const closedHead = (id: string) => (id === local.id ? headKey : undefined);
+  const closedWorking = (id: string) =>
+    id === local.id ? workingKey : undefined;
+
+  expect(
+    mergeFileTabs([], [from], "project", "env-one", {
+      threadId: "b",
+      closedKeyOf: closedHead,
+    }),
+  ).toEqual([from]);
+
+  const saved = [from];
+  expect(
+    mergeFileTabs(saved, [], "project", "env-one", {
+      threadId: "b",
+      closedKeyOf: closedHead,
+    }),
+  ).toBe(saved);
+
+  expect(
+    mergeFileTabs([], [from], "project", "env-one", {
+      threadId: "b",
+      closedKeyOf: closedWorking,
+    }),
+  ).toEqual([local]);
+});
